@@ -1,0 +1,410 @@
+/* ============================================================
+   视图层：题库 / 检索 / 数据 + 详情抽屉
+   ============================================================ */
+
+let LIB = { q: '', topic: '', sort: 'no' };
+let SRCH = { mode: 'fwd', q: '', ran: false };
+const sheetState = { id: null };
+
+function libItems() {
+  let arr = BANK.items.slice();
+  if (LIB.topic) arr = arr.filter(i => i.topic === LIB.topic);
+  if (LIB.q) {
+    const t = LIB.q.toLowerCase();
+    arr = arr.filter(i => (i.title + ' ' + i.question + ' ' + i.keywords.join(' ') + ' ' + i.answer.map(a => a.text).join(' ')).toLowerCase().includes(t));
+  }
+  const order = BANK.topics.map(t => t.id);
+  const s = LIB.sort;
+  arr.sort((a, b) => {
+    if (s === 'no') return a.no - b.no;
+    if (s === 'topic') return order.indexOf(a.topic) - order.indexOf(b.topic) || a.no - b.no;
+    if (s === 'weak') {
+      const ca = PH.cards[a.id] || {}, cb = PH.cards[b.id] || {};
+      const aa = ca.a ? ca.c / ca.a : -1, ab = cb.a ? cb.c / cb.a : -1;
+      return aa - ab || a.no - b.no;
+    }
+    if (s === 'recent') {
+      const ta = (PH.cards[a.id] || {}).t || 0, tb = (PH.cards[b.id] || {}).t || 0;
+      return tb - ta || a.no - b.no;
+    }
+    return a.no - b.no;
+  });
+  return arr;
+}
+
+function viewLibrary() {
+  const arr = libItems();
+  const counts = BANK.topics.map(t => ({ ...t, n: BANK.items.filter(i => i.topic === t.id).length }));
+  return `
+  <section class="card">
+    <div class="sec-head">
+      <div><h2>题库</h2><p class="muted small" style="margin-top:4px">按主题归类，可排序、可检索，点开即是完整答案与解题思路。</p></div>
+      <span class="chip chip-brand">${arr.length} 条</span>
+    </div>
+    <div class="toolbar">
+      <div class="searchbox">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="libQ" placeholder="在题库中过滤：标题 / 关键词 / 答案" value="${esc(LIB.q)}">
+      </div>
+      <select id="libSort" style="width:auto;min-width:132px">
+        <option value="no" ${LIB.sort === 'no' ? 'selected' : ''}>按编号</option>
+        <option value="topic" ${LIB.sort === 'topic' ? 'selected' : ''}>按主题</option>
+        <option value="weak" ${LIB.sort === 'weak' ? 'selected' : ''}>掌握度最低</option>
+        <option value="recent" ${LIB.sort === 'recent' ? 'selected' : ''}>最近练习</option>
+      </select>
+    </div>
+    <div class="chips" style="margin-top:13px">
+      <button class="chip chip-btn" data-libtopic="" aria-pressed="${!LIB.topic}">全部 ${BANK.items.length}</button>
+      ${counts.map(t => `<button class="chip chip-btn" data-libtopic="${t.id}" aria-pressed="${LIB.topic === t.id}">${esc(t.name)} ${t.n}</button>`).join('')}
+    </div>
+  </section>
+
+  <section class="card tight">
+    ${arr.length ? `<div class="lib-list">${arr.map(i => {
+    const st = itemStatus(i.id), c = PH.cards[i.id];
+    const acc = accOf(c);
+    return `<button class="lib-row" data-open="${i.id}">
+        <span class="r-id">${i.id}</span>
+        <span>
+          <span class="r-title">${esc(i.title)}${(c && c.f) ? '<span class="chip sm chip-warn">标记</span>' : ''}</span>
+          <span class="r-sub"><span class="chip sm">${esc(topicName(i.topic))}</span><span>${i.answer.length} 要点 · ${i.steps.length} 步</span>${c && c.a ? `<span>${tsLabel(c.t)}练过</span>` : '<span>未练习</span>'}</span>
+        </span>
+        <span class="r-right"><span class="dot ${st === 'ok' ? 'ok' : st === 'bad' ? 'bad' : st === 'mid' ? 'warn' : ''}"></span>${acc != null ? acc + '%' : '—'}</span>
+      </button>`;
+  }).join('')}</div>` : `<div class="empty"><b>没有匹配的条目</b>换个关键词，或清除主题筛选。</div>`}
+  </section>`;
+}
+
+/* ---------------- 检索 ---------------- */
+function searchTerms(q) {
+  return String(q).trim().split(/\s+/).filter(Boolean).slice(0, 8);
+}
+const FIELD_LABEL = { title: '标题', question: '题目', keywords: '关键词', phrasings: '常见问法', answer: '标准答案', steps: '操作步骤', special: '特殊情况' };
+const FWD_W = { title: 6, keywords: 5, question: 3.6, phrasings: 3, answer: 2, steps: 1.6, special: 1.3 };
+const REV_W = { answer: 6, steps: 4.2, special: 3.2, phrasings: 2.8, question: 1.2, title: 1.2, keywords: 1 };
+
+let SIDX = null;
+function gramSet(s) {
+  const n = norm(s), out = new Set();
+  for (let i = 0; i < n.length - 1; i++) out.add(n.slice(i, i + 2));
+  return out;
+}
+function buildIndex(force) {
+  if (SIDX && !force) return SIDX;
+  const docs = BANK.items.map(item => {
+    const fields = {
+      title: item.title,
+      question: item.question,
+      keywords: item.keywords.join(' '),
+      phrasings: item.phrasings.join(' '),
+      answer: item.answer.map(a => a.text).join('\n'),
+      steps: item.steps.map(s => s.text).join('\n'),
+      special: item.special.map(s => s.text).join('\n')
+    };
+    const grams = {};
+    Object.keys(fields).forEach(k => { grams[k] = gramSet(fields[k]); });
+    const all = new Set();
+    Object.values(grams).forEach(g => g.forEach(x => all.add(x)));
+    const plain = (fields.title + '\n' + fields.question + '\n' + fields.keywords + '\n' + fields.phrasings + '\n' + fields.answer + '\n' + fields.steps + '\n' + fields.special).toLowerCase();
+    return { item, fields, grams, all, plain };
+  });
+  const df = new Map();
+  docs.forEach(d => d.all.forEach(g => df.set(g, (df.get(g) || 0) + 1)));
+  SIDX = { docs, df, N: docs.length };
+  return SIDX;
+}
+
+function exactRows(q, W) {
+  const idx = buildIndex();
+  const terms = searchTerms(q).map(t => t.toLowerCase());
+  const rows = [];
+  idx.docs.forEach(d => {
+    let score = 0, bestField = null, bestVal = 0;
+    let hit = false;
+    terms.forEach(t => {
+      Object.keys(d.fields).forEach(f => {
+        if (d.fields[f].toLowerCase().indexOf(t) >= 0) {
+          hit = true;
+          score += W[f] * 1.4;
+          if (W[f] > bestVal) { bestVal = W[f]; bestField = f; }
+        }
+      });
+    });
+    if (!hit) return;
+    if (d.fields.title.toLowerCase().indexOf(terms[0]) >= 0) score += 10;
+    rows.push({ item: d.item, score, best: { f: bestField || 'answer' }, fields: d.fields });
+  });
+  rows.sort((a, b) => b.score - a.score);
+  return rows.slice(0, 20);
+}
+
+function searchRun(q, mode) {
+  const idx = buildIndex();
+  const terms = searchTerms(q);
+  if (!terms.length) return [];
+  const W = mode === 'rev' ? REV_W : FWD_W;
+  const raw = q.trim();
+
+  // 纯数字/时间/编号：只做精确子串匹配，避免 “23:00” 被电话号里的 23/00 干扰
+  if (/^[\d:：\-—+.\s/]{2,}$/.test(raw)) {
+    const rows = exactRows(raw.replace(/：/g, ':'), W);
+    if (rows.length) return rows;
+  }
+  // 纯英文/缩写（AED、Lenel、Cost Center）：精确匹配优先，命中不足再退回模糊
+  if (/^[A-Za-z0-9\-. _/&]{2,}$/.test(raw)) {
+    const rows = exactRows(raw, W);
+    if (rows.length) return rows;
+  }
+
+  const qn = norm(q);
+  const qGrams = Array.from(new Set((() => { const s = []; for (let i = 0; i < qn.length - 1; i++) s.push(qn.slice(i, i + 2)); return s; })()));
+  const idf = b => Math.log((idx.N + 1) / ((idx.df.get(b) || 0) + 0.6));
+  // 只取信息量最高的几个双字片段作为“核心词”，避免口语填充词拉低命中率
+  const known = qGrams.filter(b => (idx.df.get(b) || 0) > 0);
+  const core = (known.length ? known : qGrams).slice().sort((a, b) => idf(b) - idf(a)).slice(0, 5);
+  const qMass = core.reduce((s, b) => s + idf(b), 0) || 1;
+
+  const rows = [];
+  idx.docs.forEach(d => {
+    let mass = 0, bestField = null, bestVal = 0, matched = 0;
+    core.forEach(b => {
+      let maxW = 0, field = null;
+      Object.keys(d.grams).forEach(f => {
+        if (d.grams[f].has(b) && W[f] > maxW) { maxW = W[f]; field = f; }
+      });
+      if (maxW) {
+        matched++;
+        mass += idf(b) * maxW;
+        if (maxW > bestVal) { bestVal = maxW; bestField = field; }
+      }
+    });
+    let score = (mass / qMass) * 12;
+    // 原样短语命中：强信号
+    let exact = 0;
+    terms.forEach(t => {
+      const tt = t.toLowerCase();
+      if (tt.length >= 2 && d.plain.indexOf(tt) >= 0) {
+        exact++;
+        Object.keys(d.fields).forEach(f => { if (d.fields[f].toLowerCase().indexOf(tt) >= 0) score += W[f] * 0.9; });
+        if (!bestField) {
+          Object.keys(d.fields).forEach(f => { if (d.fields[f].toLowerCase().indexOf(tt) >= 0 && (!bestField || W[f] > W[bestField])) bestField = f; });
+        }
+      }
+    });
+    if (exact) score += 6;
+    if (d.fields.title.toLowerCase().indexOf(qn) >= 0) score += 8;
+    // 长查询只命中一个高频片段时视为噪声（如乱码里夹一个常见词）
+    if (qGrams.length >= 3 && matched < 2 && !exact) return;
+    if (score < 8) return;
+    rows.push({ item: d.item, score, best: { f: bestField || 'answer' }, fields: d.fields });
+  });
+  rows.sort((a, b) => b.score - a.score);
+  return rows.slice(0, 20);
+}
+
+function snippet(text, terms, idx) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  let at = -1;
+  for (const term of terms) { const i = t.toLowerCase().indexOf(term.toLowerCase()); if (i >= 0) { at = i; break; } }
+  if (at < 0) at = idx || 0;
+  const start = Math.max(0, at - 46), end = Math.min(t.length, at + 96);
+  let s = esc(t.slice(start, end));
+  terms.forEach(term => {
+    if (!term) return;
+    const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    s = s.replace(re, m => `<mark>${m}</mark>`);
+  });
+  return (start > 0 ? '…' : '') + s + (end < t.length ? '…' : '');
+}
+
+function viewSearch() {
+  const q = SRCH.q;
+  const rows = SRCH.ran && q ? searchRun(q, SRCH.mode) : [];
+  const hot = ['访客', '门禁', '监控调阅', 'AED', '户口', '钥匙', '23:00', '停车', '禁烟', '报销'].slice(0, 12);
+  const top = rows[0];
+  const related = [];
+  if (SRCH.mode === 'rev' && top) {
+    const rel = new Set(top.item.related);
+    const kws = new Set(top.item.keywords);
+    BANK.items.forEach(i => {
+      if (i.id === top.item.id) return;
+      let n = 0; i.keywords.forEach(k => { if (kws.has(k)) n++; });
+      if (n >= 2) rel.add(i.id);
+    });
+    rel.forEach(id => { const it = itemById(id); if (it) related.push(it); });
+  }
+
+  return `
+  <section class="card">
+    <div class="sec-head">
+      <div><h2>${SRCH.mode === 'fwd' ? '正向查询' : '反向查询'}</h2>
+      <p class="muted small" style="margin-top:4px">${SRCH.mode === 'fwd'
+      ? '按关键词找题：命中标题、关键词、题干、答案与步骤，按字段权重排序。'
+      : '按答案或现象找题：从答案、步骤、常见问法反查对应条目，并列出相关条目。'}</p></div>
+    </div>
+    <div class="seg" style="margin-bottom:13px">
+      <button data-srmode="fwd" aria-pressed="${SRCH.mode === 'fwd'}">正向 · 关键词找题</button>
+      <button data-srmode="rev" aria-pressed="${SRCH.mode === 'rev'}">反向 · 答案/现象找题</button>
+    </div>
+    <div class="toolbar">
+      <div class="searchbox">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="srQ" placeholder="${SRCH.mode === 'fwd' ? '例如：访客限额 / 23:00 / 监控调阅 / Lenel' : '例如：有人晕倒 / 每天最多 3 名访客 / 迁移证过期怎么办'}" value="${esc(q)}">
+      </div>
+      <button class="btn btn-primary" data-act="doSearch">搜索</button>
+      ${q ? '<button class="btn btn-ghost" data-act="clearSearch">清空</button>' : ''}
+    </div>
+    <div class="chips" style="margin-top:12px">
+      <span class="tiny muted">常见检索：</span>
+      ${hot.map(h => `<button class="chip chip-btn sm" data-hot="${esc(h)}">${esc(h)}</button>`).join('')}
+    </div>
+  </section>
+
+  ${SRCH.ran && q ? `
+  <section class="card">
+    <div class="sec-head"><h2>${rows.length ? `命中 ${rows.length} 条` : '无命中'}</h2><span class="hint">${esc(q)}</span></div>
+    ${rows.length ? rows.map(r => `
+      <div class="res">
+        <div class="res-h">
+          <span class="q-id">${r.item.id}</span>
+          <b>${esc(r.item.title)}</b>
+          <span class="chip sm">${esc(topicName(r.item.topic))}</span>
+        </div>
+        <p class="res-snippet">${snippet(r.fields[r.best.f], searchTerms(q), r.best.idx)}</p>
+        <div class="res-meta">
+          <span class="chip sm chip-brand">命中字段：${FIELD_LABEL[r.best.f] || r.best.f}</span>
+          ${r.item.keywords.slice(0, 4).map(k => `<span class="chip sm">${esc(k)}</span>`).join('')}
+          <span class="spacer"></span>
+          <button class="chip chip-btn sm" data-open="${r.item.id}">查看全文 →</button>
+        </div>
+      </div>`).join('') : `<div class="empty"><b>没有找到匹配条目</b>试试更短的关键词，或切换到${SRCH.mode === 'fwd' ? '反向查询' : '正向查询'}。</div>`}
+  </section>` : ''}
+
+  ${SRCH.mode === 'rev' && related.length ? `
+  <section class="card">
+    <div class="sec-head"><h2>相关条目</h2><span class="hint">来自关联 FAQ 与共享关键词</span></div>
+    <div class="chips">
+      ${related.slice(0, 12).map(i => `<button class="chip chip-btn" data-open="${i.id}">${i.id} ${esc(i.title)}</button>`).join('')}
+    </div>
+  </section>` : ''}`;
+}
+
+/* ---------------- 数据 ---------------- */
+function viewData() {
+  const bytes = (() => { let n = 0; try { for (const k in localStorage) if (k.startsWith('e118.')) n += (localStorage[k] || '').length; } catch (e) { } return n; })();
+  return `
+  <section class="card">
+    <div class="sec-head">
+      <div><h2>导出</h2><p class="muted small" style="margin-top:4px">导出内容与题库同源，格式完整可回读。</p></div>
+      <select id="expRange" style="width:auto;min-width:150px">
+        <option value="all">全部题库（${BANK.items.length} 条）</option>
+        <option value="wrong">错题与薄弱条目</option>
+        <option value="progress">学习进度报告</option>
+      </select>
+    </div>
+    <div class="fmt-grid">
+      <button class="fmt" data-exp="md"><b>Markdown</b><small>.md · 可回读、可版本管理</small></button>
+      <button class="fmt" data-exp="docx"><b>Word</b><small>.docx · 带标题层级与样式</small></button>
+      <button class="fmt" data-exp="pdf"><b>PDF</b><small>打印排版 · 另存为 PDF</small></button>
+      <button class="fmt" data-exp="png"><b>PNG</b><small>当前条目卡片图</small></button>
+    </div>
+    <p class="tiny muted" style="margin-top:10px">PNG 导出针对「当前打开的条目」；未打开条目时导出题库概览卡。</p>
+  </section>
+
+  <section class="card">
+    <div class="sec-head"><div><h2>导入</h2><p class="muted small" style="margin-top:4px">导入后替换当前题库，进度按条目编号继续沿用。</p></div></div>
+    <div class="dropzone" id="drop">
+      <b>拖入文件，或点击选择</b>
+      <small>支持 .md / .txt / .docx / .json / .pdf；.png 作为图片资料归档，不解析为题目</small>
+      <div class="chips" style="justify-content:center;margin-top:12px">
+        <span class="chip sm">MD</span><span class="chip sm">DOCX</span><span class="chip sm">PDF（文本层）</span><span class="chip sm">TXT</span><span class="chip sm">JSON 备份</span><span class="chip sm">PNG 资料</span>
+      </div>
+    </div>
+    <div id="importStatus" class="small muted" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card">
+    <div class="sec-head"><h2>备份与存储</h2><span class="hint">${(bytes / 1024).toFixed(1)} KB</span></div>
+    <div class="row wrap">
+      <button class="btn btn-soft btn-sm" data-act="backup">导出进度备份（JSON）</button>
+      <button class="btn btn-ghost btn-sm" data-act="restore">恢复备份</button>
+      <button class="btn btn-ghost btn-sm" data-act="resetBank">恢复内置题库</button>
+      <button class="btn btn-danger btn-sm" data-act="resetProgress">清空学习进度</button>
+    </div>
+    <div class="divider"></div>
+    <dl class="kv">
+      <dt>题库来源</dt><dd>${esc(BANK.source.file || 'MD指挥中心业务复习手册V6')}${BANK.source.supplement ? ' ＋ ' + esc(BANK.source.supplement) : ''}</dd>
+      <dt>文档编号</dt><dd>${esc(BANK.source.code || 'NYUSH-SAFETY-201')}</dd>
+      <dt>条目 / 主题</dt><dd>${BANK.items.length} / ${BANK.topics.length}</dd>
+      <dt>累计作答</dt><dd>${PH.total.a} 次</dd>
+      <dt>已掌握</dt><dd>${masteredCount()} 条</dd>
+      <dt>题目内搜索</dt><dd>前端全文索引，离线可用</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <div class="sec-head"><h2>云同步</h2><span class="hint">手机与电脑合并进度</span></div>
+    <div id="cloudCard"><p class="small muted">检测中…</p></div>
+  </section>
+
+  <section class="card">
+    <div class="sec-head"><h2>图片资料</h2><span class="hint">PNG 导入归档</span></div>
+    <div id="imgList" class="chips"><span class="muted small">加载中…</span></div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary style="cursor:pointer;font-weight:650;font-size:14px">数据结构与存储位置</summary>
+      <div class="divider"></div>
+      <dl class="kv" style="text-align:left">
+        <dt>题库</dt><dd style="text-align:left">内嵌于 HTML（首次打开即可用）；导入后写入 localStorage <code>e118.bank.v1</code></dd>
+        <dt>学习进度</dt><dd style="text-align:left"><code>e118.progress.v1</code> — cards[id] = {{a 作答数, c 掌握数, g 最近判定, t 时间, f 标记, best 最高分}}</dd>
+        <dt>本轮断点</dt><dd style="text-align:left"><code>e118.session.v1</code> — 题目序列、当前位置、作答结果、草稿</dd>
+        <dt>偏好设置</dt><dd style="text-align:left"><code>e118.settings.v1</code> — 外观、题型、范围、题量、顺序</dd>
+        <dt>图片资料</dt><dd style="text-align:left">IndexedDB <code>e118img / img</code> — 原始文件 Blob，不进入题库</dd>
+        <dt>条目字段</dt><dd style="text-align:left">id · title · topic · question · phrasings[] · keywords[] · answer[] · steps[] · special[] · related[] · links[] · anchors[]</dd>
+      </dl>
+    </details>
+  </section>
+
+  <p class="tiny muted">规则判分基于「要点字符覆盖率 + 关键数字」计算，仅用于自测定位；答案原文以《指挥中心业务复习手册 V6》为准。所有数据保存在本机浏览器，清除浏览器数据会丢失进度，请定期导出备份。</p>`;
+}
+
+/* ---------------- 详情抽屉 ---------------- */
+function openSheet(id) {
+  const item = itemById(id);
+  if (!item) return;
+  sheetState.id = id;
+  const c = PH.cards[id] || {};
+  const st = itemStatus(id);
+  $('#sheetTitle').textContent = item.id + ' · ' + item.title;
+  $('#sheetBody').innerHTML = `
+    <div class="row wrap" style="margin-bottom:14px">
+      <span class="chip chip-brand">${esc(topicName(item.topic))}</span>
+      <span class="chip ${st === 'ok' ? 'chip-ok' : st === 'bad' ? 'chip-bad' : st === 'mid' ? 'chip-warn' : ''}">${st === 'ok' ? '已掌握' : st === 'bad' ? '待加强' : st === 'mid' ? '学习中' : '未练习'}</span>
+      ${c.a ? `<span class="chip">练过 ${c.a} 次 · ${accOf(c)}%</span>` : ''}
+      ${c.f ? '<span class="chip chip-warn">已标记</span>' : ''}
+      <span class="spacer"></span>
+      <span class="tiny muted">${c.t ? tsLabel(c.t) : ''}</span>
+    </div>
+    <h3 style="font-size:18px;margin-bottom:8px">${esc(item.title)}</h3>
+    <p class="q-stem" style="font-size:14.5px">${esc(item.question)}</p>
+    ${item.phrasings.length ? `<div class="hint-zone" style="margin-top:12px"><div class="h-label">常见问法</div><ul>${item.phrasings.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
+    <div style="margin-top:16px">${revealHTML(item, null)}</div>`;
+  const foot = $('#sheetFoot');
+  foot.hidden = false;
+  foot.innerHTML = `
+    <button class="btn btn-primary btn-sm" data-act="practiceOne" data-id="${id}">练这一题</button>
+    <button class="btn btn-ghost btn-sm" data-act="flagItem" data-id="${id}">${c.f ? '取消标记' : '标记待复习'}</button>
+    <button class="btn btn-ghost btn-sm" data-act="pngItem" data-id="${id}">导出 PNG</button>`;
+  $('#sheet').hidden = false;
+  $('#scrim').hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+function closeSheet() {
+  $('#sheet').hidden = true;
+  $('#scrim').hidden = true;
+  sheetState.id = null;
+  document.body.style.overflow = '';
+}

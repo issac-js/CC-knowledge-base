@@ -1,0 +1,27 @@
+# 构建产物
+/E118指挥中心业务知识库.html
+/dist/
+
+# 完整题库与解析中间产物（含内部业务内容，不随仓库分发）
+/build/data.json
+/build/parsed.json
+
+# WorkBuddy 应用标记与本地记忆
+.wbapp_*.genie
+.workbuddy/
+
+# 第三方 SDK（build.py 自动下载）与本地草稿
+/vendor/
+build/mm_leaves.json
+build/mm_parse.py
+
+# 依赖与缓存
+node_modules/
+__pycache__/
+*.pyc
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

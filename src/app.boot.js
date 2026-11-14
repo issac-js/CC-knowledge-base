@@ -1,0 +1,558 @@
+/* ============================================================
+   控制层：路由 / 事件 / 导入导出入口 / 初始化
+   ============================================================ */
+
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', ST.theme);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', ST.theme === 'dark' ? '#12101a' : '#57068C');
+}
+function cycleTheme() {
+  ST.theme = ST.theme === 'auto' ? 'light' : ST.theme === 'light' ? 'dark' : 'auto';
+  saveSettings(); applyTheme();
+  toast({ auto: '外观：跟随系统', light: '外观：浅色', dark: '外观：深色' }[ST.theme]);
+}
+
+let lastView = null;
+function render() {
+  const v = currentView();
+  renderNav();
+  const host = $('#view');
+  let html = '';
+  if (v === 'home') html = viewHome();
+  else if (v === 'practice') html = viewPractice();
+  else if (v === 'library') html = viewLibrary();
+  else if (v === 'search') html = viewSearch();
+  else html = viewData();
+
+  host.innerHTML = html;
+
+  if (v === 'search') {
+    const q = $('#srQ');
+    if (q && !q.value) setTimeout(() => q.focus({ preventScroll: true }), 60);
+  }
+  if (v === 'data') { renderImgList(); if (typeof renderCloudBits === 'function') renderCloudBits(); }
+  if (lastView !== v) window.scrollTo({ top: 0, behavior: 'auto' });
+  lastView = v;
+}
+
+/* ---------------- 刷题动作 ---------------- */
+function amendGrade(id, oldG, newG, dayKey) {
+  if (oldG === newG) return;
+  const c = PH.cards[id];
+  if (!c) return;
+  const delta = (newG === 2 ? 1 : 0) - (oldG === 2 ? 1 : 0);
+  c.c = clamp((c.c || 0) + delta, 0, c.a || 0);
+  PH.total.c = Math.max(0, (PH.total.c || 0) + delta);
+  const d = PH.days[dayKey || todayKey()];
+  if (d) d.c = Math.max(0, Math.min(d.a || 0, (d.c || 0) + delta));
+  saveProgress();
+}
+function setGrade(g) {
+  if (!SES) return;
+  const id = SES.ids[SES.idx];
+  const prev = SES.results[id];
+  const pct = g === 2 ? 100 : g === 1 ? 60 : 20;
+  if (prev) {
+    if (prev.enginePct == null && prev.auto !== false) prev.enginePct = prev.pct;
+    amendGrade(id, prev.g, g, prev.day);
+    prev.g = g; prev.auto = false; prev.pct = pct; prev.per = null;
+    if (!prev.day) prev.day = todayKey();
+  } else {
+    SES.results[id] = { g, pct, per: null, auto: false, day: todayKey() };
+    recordAnswer(id, g, pct);
+  }
+  saveSession();
+  render();
+}
+function submitAnswer() {
+  if (!SES) return;
+  const id = SES.ids[SES.idx];
+  const item = itemById(id);
+  const box = $('#answerBox');
+  const txt = box ? box.value : '';
+  if (!txt.trim()) { toast('先写下你的答案，或用「不会，直接看答案」'); if (box) box.focus(); return; }
+  const r = scoreItem(item, txt);
+  SES.results[id] = { g: r.grade, pct: r.pct, per: r.per, auto: true, text: txt, day: todayKey() };
+  recordAnswer(id, r.grade, r.pct);
+  saveSession();
+  render();
+}
+function revealAnswer() {
+  if (!SES) return;
+  SES.revealed = SES.revealed || {};
+  SES.revealed[SES.ids[SES.idx]] = true;
+  saveSession(); render();
+}
+function moveQ(delta) {
+  if (!SES) return;
+  const next = SES.idx + delta;
+  if (next < 0) return;
+  SES.idx = Math.min(next, SES.ids.length);
+  saveSession(); render();
+}
+function startSession(idsOverride) {
+  const ids = idsOverride || buildIds();
+  if (!ids.length) { toast('该范围没有可练的题目，换个范围试试'); return; }
+  SES = {
+    ids, idx: 0, results: {}, drafts: {}, revealed: {}, startedAt: Date.now(),
+    mode: ST.mode, order: ST.order, range: ST.range, topic: ST.topic || ''
+  };
+  saveSession();
+  go('#/practice');
+  render();
+}
+
+/* ---------------- 文件处理 ---------------- */
+let pendingPdfText = '';
+function setImportStatus(html, kind) {
+  const el = $('#importStatus');
+  if (!el) return;
+  el.innerHTML = html;
+  el.style.color = kind === 'bad' ? 'var(--bad)' : kind === 'ok' ? 'var(--ok)' : '';
+}
+async function handleFile(file) {
+  if (!file) return;
+  const name = file.name || 'file';
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  try {
+    if (ext === 'md' || ext === 'markdown' || ext === 'txt') {
+      const raw = await file.text();
+      setImportStatus('正在解析 ' + esc(name) + ' …');
+      window.__lastParseFallback = false;
+      const n = await importText(raw, name);
+      setImportStatus(window.__lastParseFallback
+        ? `未识别 FAQ 结构，已按标题切分为 ${n} 条（${esc(name)}）。建议使用标准 FAQ 格式的 MD 以获得完整字段。`
+        : `已导入 ${n} 条，来自 ${esc(name)}。`, 'ok');
+      toast(`导入成功：${n} 条`);
+      go('#/library'); render();
+      return;
+    }
+    if (ext === 'json') {
+      const raw = await file.text();
+      const j = JSON.parse(raw);
+      if (j.items && j.topics) {
+        const n = applyBank(j, name);
+        setImportStatus(`已恢复题库 ${n} 条。`, 'ok');
+        toast('题库已恢复');
+        go('#/library'); render();
+      } else if (j.cards) {
+        const next = sanitizeProgress(j);
+        const cnt = Object.keys(next.cards).length;
+        if (!cnt) throw new Error('文件里没有有效的学习记录');
+        const prevPH = PH;
+        PH = next;
+        if (!saveProgress()) { PH = prevPH; throw new Error('进度写入本地存储失败（空间不足）'); }
+        setImportStatus(`已恢复 ${cnt} 条学习记录。`, 'ok');
+        toast('进度已恢复');
+        render();
+      } else {
+        throw new Error('无法识别的 JSON 结构');
+      }
+      return;
+    }
+    if (ext === 'docx') {
+      setImportStatus('正在读取 Word 文件…');
+      const buf = await file.arrayBuffer();
+      const text = await docxToText(buf);
+      if (!text.trim()) throw new Error('Word 中没有可读文本');
+      const n = await importText(text, name);
+      setImportStatus(`已从 Word 导入 ${n} 条。`, 'ok');
+      toast(`导入成功：${n} 条`);
+      go('#/library'); render();
+      return;
+    }
+    if (ext === 'pdf') {
+      setImportStatus('正在提取 PDF 文本层…（扫描件无法识别）');
+      const buf = await file.arrayBuffer();
+      const text = await pdfToText(buf);
+      const cjk = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
+      if (cjk < 40) throw new Error('未提取到有效中文文本：该 PDF 可能是扫描件或使用了不支持的字体编码，请改用 MD / DOCX');
+      pendingPdfText = text;
+      const parsed = pdfToHandbook(text, name);
+      if (!parsed || !parsed.length) throw new Error('提取到文本但未识别出 FAQ 结构，请改用 MD / DOCX');
+      const n = applyBank(normalizeImported(parsed, name), name);
+      setImportStatus(`已从 PDF 文本层提取 ${cjk} 个汉字，识别 ${n} 条${n < 75 ? '（有少量条目因字体编码缺失未识别）' : ''}。PDF 为版式重建，可能有个别字符偏差，关键条款请以 MD / DOCX 核对。`, 'ok');
+      toast(`导入成功：${n} 条`);
+      go('#/library'); render();
+      return;
+    }
+    if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+      const id = 'img-' + Date.now();
+      await imgPut({ id, name, blob: file, ts: Date.now() });
+      setImportStatus(`已归档图片 ${esc(name)}（不参与题目解析）。`, 'ok');
+      toast('图片已归档');
+      render();
+      return;
+    }
+    throw new Error('不支持的文件类型：.' + ext);
+  } catch (e) {
+    setImportStatus('导入失败：' + esc(e.message || String(e)), 'bad');
+    toast('导入失败：' + (e.message || e).toString().slice(0, 60), 3200);
+  }
+}
+
+/* ---------------- 全局事件 ---------------- */
+function bindGlobal() {
+  document.addEventListener('click', async (e) => {
+    const segBtn = e.target.closest('[data-seg] button');
+    if (segBtn) {
+      const seg = segBtn.closest('[data-seg]').dataset.seg;
+      const val = segBtn.dataset.v;
+      if (seg === 'range') ST.range = val;
+      if (seg === 'order') ST.order = val;
+      if (seg === 'size') ST.size = val === 'all' ? 'all' : parseInt(val, 10);
+      if (seg === 'mode') ST.mode = val;
+      saveSettings(); render(); return;
+    }
+
+    const nav = e.target.closest('[data-nav]');
+    if (nav) { go('#/' + nav.dataset.nav); return; }
+
+    const grade = e.target.closest('[data-grade]');
+    if (grade) { setGrade(parseInt(grade.dataset.grade, 10)); return; }
+
+    const open = e.target.closest('[data-open]');
+    if (open) { openSheet(open.dataset.open); return; }
+    if (e.target.closest('#sheetClose') || e.target.id === 'scrim') { closeSheet(); return; }
+
+    const topicRow = e.target.closest('[data-topic]');
+    if (topicRow) { LIB.topic = topicRow.dataset.topic; LIB.q = ''; go('#/library'); return; }
+
+    const libTopic = e.target.closest('[data-libtopic]');
+    if (libTopic) { LIB.topic = libTopic.dataset.libtopic; render(); return; }
+
+    const srmode = e.target.closest('[data-srmode]');
+    if (srmode) { SRCH.mode = srmode.dataset.srmode; SRCH.ran = !!SRCH.q; render(); return; }
+
+    const hot = e.target.closest('[data-hot]');
+    if (hot) { SRCH.q = hot.dataset.hot; SRCH.ran = true; render(); return; }
+
+    const exp = e.target.closest('[data-exp]');
+    if (exp) {
+      const range = ($('#expRange') || {}).value || 'all';
+      const fmt = exp.dataset.exp;
+      if (fmt === 'md') exportMD(range);
+      if (fmt === 'docx') exportDOCX(range);
+      if (fmt === 'pdf') exportPDF(range);
+      if (fmt === 'png') renderPNG(sheetState.id ? itemById(sheetState.id) : null);
+      return;
+    }
+
+    const img = e.target.closest('[data-img]');
+    if (img) {
+      const list = await imgAll();
+      const rec = list.find(r => r.id === img.dataset.img);
+      if (rec) {
+        const url = URL.createObjectURL(rec.blob);
+        $('#sheetTitle').textContent = rec.name;
+        $('#sheetBody').innerHTML = `<img src="${url}" alt="${esc(rec.name)}" style="width:100%;border-radius:12px;border:1px solid var(--line)">
+          <div class="row wrap" style="margin-top:14px">
+            <a class="btn btn-soft btn-sm" href="${url}" download="${esc(rec.name)}">下载原图</a>
+            <button class="btn btn-danger btn-sm" data-act="delImg" data-id="${rec.id}">删除</button>
+          </div>`;
+        $('#sheet').hidden = false; $('#scrim').hidden = false;
+      }
+      return;
+    }
+
+    const act = e.target.closest('[data-act]');
+    if (!act) {
+      const drop = e.target.closest('#drop');
+      if (drop) $('#fileInput').click();
+      return;
+    }
+    const a = act.dataset.act;
+    switch (a) {
+      case 'gotoPractice': go('#/practice'); break;
+      case 'gotoLibrary': go('#/library'); break;
+      case 'gotoHome': go('#/home'); break;
+      case 'resume': go('#/practice'); break;
+      case 'newSession': SES = null; saveSession(); go('#/practice'); render(); break;
+      case 'start': startSession(); break;
+      case 'quick': {
+        ST.range = act.dataset.range; ST.order = act.dataset.range === 'all' ? 'rand' : 'seq';
+        ST.size = act.dataset.range === 'all' ? 20 : 'all';
+        saveSettings();
+        const ids = buildIds();
+        if (!ids.length) { toast('这个范围暂时没有题目'); break; }
+        startSession(ids);
+        break;
+      }
+      case 'submit': submitAnswer(); break;
+      case 'practiceOne': {
+        const id = act.dataset.id;
+        closeSheet();
+        startSession([id]);
+        break;
+      }
+      case 'flagItem': {
+        const id = act.dataset.id;
+        const f = toggleFlag(id);
+        toast(f ? '已加入待复习' : '已取消标记');
+        openSheet(id);
+        break;
+      }
+      case 'pngItem': {
+        const it = itemById(act.dataset.id);
+        if (it) renderPNG(it);
+        break;
+      }
+      case 'giveup': {
+        if (!SES) break;
+        const id = SES.ids[SES.idx];
+        SES.results[id] = { g: 0, pct: 0, per: itemById(id).answer.map(() => ({ score: 0, hit: false })), auto: true, text: '（未作答）', day: todayKey() };
+        recordAnswer(id, 0, 0); saveSession(); render(); break;
+      }
+      case 'reveal': revealAnswer(); break;
+      case 'flag': {
+        if (!SES) break;
+        const id = SES.ids[SES.idx];
+        const f = toggleFlag(id);
+        toast(f ? '已加入待复习' : '已取消标记');
+        render(); break;
+      }
+      case 'next': moveQ(1); break;
+      case 'prev': moveQ(-1); break;
+      case 'end': if (SES) { SES.idx = SES.ids.length; saveSession(); render(); } break;
+      case 'exitSession': go('#/home'); render(); toast('已保存本轮进度'); break;
+      case 'retryWrong': {
+        const wrong = SES.ids.filter(id => SES.results[id] && SES.results[id].g !== 2);
+        if (!wrong.length) { toast('本轮没有错题'); break; }
+        startSession(wrong);
+        break;
+      }
+      case 'doSearch': {
+        const el = $('#srQ');
+        SRCH.q = el ? el.value.trim() : '';
+        SRCH.ran = !!SRCH.q;
+        render();
+        if (SRCH.q && !searchRun(SRCH.q, SRCH.mode).length) toast('没有命中，试试更短的关键词');
+        break;
+      }
+      case 'clearSearch': SRCH.q = ''; SRCH.ran = false; render(); break;
+      case 'backup': {
+        const data = { bank: BANK, progress: PH, settings: ST, exportedAt: new Date().toISOString() };
+        download(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), `E118备份-${fileStamp()}.json`);
+        toast('备份已导出');
+        break;
+      }
+      case 'restore': {
+        const inp = document.createElement('input');
+        inp.type = 'file'; inp.accept = '.json';
+        inp.onchange = () => { if (inp.files[0]) handleRestore(inp.files[0]); };
+        inp.click();
+        break;
+      }
+      case 'resetBank': {
+        if (!confirm('恢复内置题库？导入的题库会被移除，学习进度按编号保留。')) break;
+        try {
+          localStorage.removeItem(LS.bank);
+        } catch (err) {
+          toast('无法清除已导入题库：' + (err.message || '存储不可写'), 3200);
+          break;
+        }
+        BANK = DEFAULT_BANK; SIDX = null;
+        SES = null; saveSession(); go('#/library'); render();
+        toast('已恢复内置题库');
+        break;
+      }
+      case 'resetProgress': {
+        if (!confirm('清空全部学习进度？此操作不可撤销，建议先导出备份。')) break;
+        const prevPH = PH;
+        PH = { v: 1, cards: {}, days: {}, total: { a: 0, c: 0 } };
+        if (!saveProgress()) { PH = prevPH; toast('清空失败：本地存储不可写', 3200); break; }
+        SES = null; saveSession(); render();
+        toast('进度已清空');
+        break;
+      }
+      case 'openAccount': openCloudSheet(); break;
+      case 'cloudLoginWechat': {
+        const r = await cloudLogin('wechat');
+        if (r.error) toast('登录失败：' + r.error.message, 3400);
+        break;
+      }
+      case 'cloudOpenLogin': openCloudSheet(); break;
+      case 'cloudSendCode': {
+        const phone = (($('#cloudPhone') || {}).value || '').trim();
+        const r = await cloudSendCode(phone);
+        const msg = $('#cloudMsg');
+        if (r.error) { if (msg) msg.textContent = r.error.message; else toast(r.error.message, 3000); }
+        else { if (msg) msg.textContent = '验证码已发送，请查看短信'; const c = $('#cloudCode'); if (c) c.focus(); }
+        break;
+      }
+      case 'cloudVerifyCode': {
+        const phone = (($('#cloudPhone') || {}).value || '').trim();
+        const code = (($('#cloudCode') || {}).value || '').trim();
+        const r = await cloudVerifyCode(phone, code);
+        if (r.error) { const msg = $('#cloudMsg'); if (msg) msg.textContent = r.error.message; else toast(r.error.message, 3000); }
+        else { closeSheet(); toast('已登录，进度已合并'); render(); }
+        break;
+      }
+      case 'cloudSyncNow': {
+        toast('正在同步…', 1200);
+        const ok = await cloudSync();
+        toast(ok ? '同步完成' : ('同步失败：' + (CLOUD.error || '网络异常')), 3000);
+        if (!$('#sheet').hidden && !CLOUD.user) closeSheet();
+        else if (!$('#sheet').hidden) openCloudSheet();
+        break;
+      }
+      case 'cloudLogout': {
+        if (!confirm('退出登录？本机进度会保留，只是不再与云端合并。')) break;
+        await cloudLogout();
+        closeSheet(); toast('已退出登录'); render();
+        break;
+      }
+      case 'delImg': {
+        await imgDel(act.dataset.id);
+        closeSheet(); render();
+        toast('已删除图片');
+        break;
+      }
+      case 'clearImgs': {
+        if (!confirm('清空全部图片资料？')) break;
+        const list = await imgAll();
+        for (const r of list) await imgDel(r.id);
+        render(); toast('图片已清空');
+        break;
+      }
+      default: break;
+    }
+  });
+
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'libQ') {
+      LIB.q = e.target.value;
+      clearTimeout(window.__libT);
+      window.__libT = setTimeout(() => {
+        const v = LIB.q;
+        render();
+        const box = $('#libQ'); if (box) { box.focus(); box.setSelectionRange(v.length, v.length); }
+      }, 220);
+    }
+    if (e.target.id === 'answerBox' && SES) {
+      SES.drafts[SES.ids[SES.idx]] = e.target.value;
+      clearTimeout(window.__draftT);
+      window.__draftT = setTimeout(saveSession, 500);
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'libSort') { LIB.sort = e.target.value; render(); }
+    if (e.target.id === 'setupTopic') { ST.topic = e.target.value; saveSettings(); render(); }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+    if (e.key === 'Escape') {
+      if (!$('#sheet').hidden) { closeSheet(); return; }
+      if (typing) e.target.blur();
+      return;
+    }
+    if (e.key === '/' && !typing) { e.preventDefault(); go('#/search'); setTimeout(() => { const q = $('#srQ'); if (q) q.focus(); }, 80); return; }
+    if (e.key === 'Enter' && e.target.id === 'srQ') {
+      e.preventDefault();
+      const btn = document.querySelector('[data-act="doSearch"]');
+      if (btn) btn.click();
+      return;
+    }
+    if (typing) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.target.id === 'answerBox') { e.preventDefault(); submitAnswer(); }
+      return;
+    }
+    if (currentView() !== 'practice' || !SES) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); moveQ(1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); moveQ(-1); }
+    if (e.key === ' ' && ST.mode === 'recall') { e.preventDefault(); revealAnswer(); }
+    if (['1', '2', '3'].includes(e.key)) {
+      const g = { 1: 0, 2: 1, 3: 2 }[e.key];
+      setGrade(g);
+    }
+  });
+
+  $('#btnTheme').addEventListener('click', cycleTheme);
+  $('#btnAccount').addEventListener('click', () => openCloudSheet());
+  $('#btnSearchJump').addEventListener('click', () => go('#/search'));
+  $('#fileInput').addEventListener('change', (e) => {
+    if (e.target.files[0]) handleFile(e.target.files[0]);
+    e.target.value = '';
+  });
+  document.addEventListener('dragover', (e) => {
+    const dz = e.target.closest('#drop');
+    if (dz) { e.preventDefault(); dz.classList.add('over'); }
+  });
+  document.addEventListener('dragleave', (e) => {
+    const dz = e.target.closest('#drop');
+    if (dz) dz.classList.remove('over');
+  });
+  document.addEventListener('drop', (e) => {
+    const dz = e.target.closest('#drop');
+    if (!dz) return;
+    e.preventDefault(); dz.classList.remove('over');
+    if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+
+  window.addEventListener('hashchange', render);
+}
+
+function sanitizeSettings(raw) {
+  const s = (raw && typeof raw === 'object') ? raw : {};
+  return {
+    theme: ['auto', 'light', 'dark'].indexOf(s.theme) >= 0 ? s.theme : 'auto',
+    mode: ['write', 'recall'].indexOf(s.mode) >= 0 ? s.mode : 'write',
+    order: ['seq', 'rand'].indexOf(s.order) >= 0 ? s.order : 'seq',
+    size: s.size === 'all' ? 'all' : ([10, 20, 50].indexOf(+s.size) >= 0 ? +s.size : 20),
+    range: ['all', 'unmastered', 'wrong', 'flagged'].indexOf(s.range) >= 0 ? s.range : 'all',
+    topic: typeof s.topic === 'string' && s.topic.length < 40 ? s.topic : '',
+    showHints: !!s.showHints
+  };
+}
+
+async function handleRestore(file) {
+  try {
+    if (file.size > 8 * 1024 * 1024) throw new Error('备份文件超过 8MB，已拒绝');
+    const txt = await file.text();
+    const j = JSON.parse(txt);
+    if (!j || typeof j !== 'object') throw new Error('不是有效的备份文件');
+
+    // 全部先校验，避免恢复一半
+    const rawCardCount = (j.progress && j.progress.cards && typeof j.progress.cards === 'object') ? Object.keys(j.progress.cards).length : 0;
+    const nextProgress = j.progress ? sanitizeProgress(j.progress) : null;
+    const nextSettings = j.settings ? sanitizeSettings(j.settings) : null;
+    let bankCount = 0;
+    if (j.bank) {
+      if (!j.bank.items || !j.bank.items.length) throw new Error('备份中的题库为空');
+      bankCount = validateBank(j.bank, '备份恢复').items.length;
+    }
+    const recoveredCards = nextProgress ? Object.keys(nextProgress.cards).length : 0;
+    if (rawCardCount && !recoveredCards) throw new Error('备份中的学习记录格式不正确，未做任何改动');
+    if (!bankCount && !recoveredCards && !nextSettings) throw new Error('备份里没有可恢复的内容');
+
+    if (bankCount) bankCount = applyBank(j.bank, '备份恢复');
+    if (recoveredCards) {
+      const prevPH = PH;
+      PH = nextProgress;
+      if (!saveProgress()) { PH = prevPH; throw new Error('进度写入本地存储失败（空间不足）'); }
+    }
+    if (nextSettings) { ST = Object.assign(ST, nextSettings); saveSettings(); applyTheme(); }
+    SES = null; saveSession();
+    const parts = [];
+    if (bankCount) parts.push(`题库 ${bankCount} 条`);
+    if (recoveredCards) parts.push(`学习记录 ${recoveredCards} 条`);
+    if (nextSettings) parts.push('偏好设置');
+    toast('备份已恢复：' + parts.join(' · '));
+    render();
+  } catch (e) {
+    toast('恢复失败：' + ((e && e.message) || '文件格式不正确'), 3600);
+  }
+}
+
+/* ---------------- 启动 ---------------- */
+(function boot() {
+  applyTheme();
+  bindGlobal();
+  render();
+  if (!location.hash) location.replace('#/home');
+  if (typeof cloudBoot === 'function') cloudBoot();
+})();

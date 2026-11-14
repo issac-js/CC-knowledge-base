@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="E118 指挥中心业务知识库：刷题、题库浏览、正向检索与反查、多格式导入导出。数据来自《指挥中心业务复习手册 V6》。">
+<meta name="theme-color" content="#57068C">
+<meta name="format-detection" content="telephone=no">
+<title>E118 指挥中心业务知识库</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+
+<header class="appbar">
+  <div class="appbar-in">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">E118</span>
+      <span class="brand-text">
+        <b>指挥中心业务知识库</b>
+        <small>NYUSH-SAFETY-201 · V6</small>
+      </span>
+    </div>
+    <nav class="tabs" id="tabs" aria-label="主导航"></nav>
+    <div class="appbar-actions">
+      <button class="icon-btn" id="btnSearchJump" title="检索（/）" aria-label="打开检索">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+      </button>
+      <button class="icon-btn" id="btnAccount" title="云同步" aria-label="云同步">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"></circle><path d="M5 20c0-3.4 3.1-5.6 7-5.6s7 2.2 7 5.6"></path></svg>
+      </button>
+      <button class="icon-btn" id="btnTheme" title="切换外观" aria-label="切换外观">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"></path><circle cx="12" cy="12" r="4"></circle></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main" class="page-wrap" tabindex="-1">
+  <div id="view" class="view"></div>
+</main>
+
+<nav class="tabbar" id="tabbar" aria-label="底部导航"></nav>
+
+<footer class="foot">
+  数据来源：《指挥中心业务复习手册 V6》（NYUSH-SAFETY-201）· 全部内容在本机运行，学习进度保存在当前浏览器 · 规则判分仅用于自测定位，不替代人工核对与正式流程。
+</footer>
+
+<noscript><p style="padding:24px;text-align:center">此应用需要启用 JavaScript 才能运行。</p></noscript>
+
+<div class="sheet-scrim" id="scrim" hidden></div>
+<aside class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheet-head">
+    <h2 id="sheetTitle">详情</h2>
+    <button class="icon-btn" id="sheetClose" aria-label="关闭">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+    </button>
+  </div>
+  <div class="sheet-body" id="sheetBody"></div>
+  <div class="sheet-foot" id="sheetFoot" hidden></div>
+</aside>
+
+<div class="toast-wrap" id="toast" aria-live="polite"></div>
+<input type="file" id="fileInput" hidden>
+
+<script id="wb-cloud-sdk">/*__SDK__*/</script>
+<script id="bank-data" type="application/json">__BANK_JSON__</script>
+<script>/*__APP__*/</script>
+</body>
+</html>
