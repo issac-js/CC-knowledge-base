@@ -11,6 +11,7 @@ const LS = {
   session: 'e118.session.v1'
 };
 
+let storageBlocked = false;
 /* ---------- 通用工具 ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -27,10 +28,11 @@ function shuffle(arr) {
   return a;
 }
 function loadJSON(key, fallback) {
-  try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
+  try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { if(Object.values(LS).includes(key))storageBlocked=true;return fallback; }
 }
 let __storeWarned = false;
 function saveJSON(key, val) {
+  if(storageBlocked){toast('本机原记录需要修复，已暂停写入；请先在数据页导出原始备份',4200);return false;}
   try {
     localStorage.setItem(key, JSON.stringify(val));
     return true;
@@ -85,15 +87,17 @@ let ST = Object.assign({
 let SES = loadJSON(LS.session, null);
 if (SES && (!SES.ids || !SES.ids.length)) SES = null;
 
-const TOPIC_MAP = {};
-BANK.topics.forEach(t => { TOPIC_MAP[t.id] = t; });
+const TOPIC_MAP = Object.create(null);
+(BANK.topics || []).forEach(t => { TOPIC_MAP[t.id] = t; });
 
 function itemById(id) { return BANK.items.find(i => i.id === id); }
 function topicName(id) { return (TOPIC_MAP[id] || {}).name || id || '未分类'; }
 function itemStatus(id) {
   const c = PH.cards[id];
+  const review = learningState().schedule[scheduleKey(id)];
+  if (review && review.reps >= 2 && review.stability >= 7 && Date.parse(review.due) > Date.now()) return 'ok';
   if (!c || !c.a) return 'new';
-  if (c.g === 2 && c.a && c.c / c.a >= 0.7) return 'ok';
+  // Historical lexical scores alone are not mastery evidence.
   if (c.g === 0) return 'bad';
   return 'mid';
 }
@@ -122,7 +126,7 @@ function streakDays() {
 }
 function saveProgress() { return saveJSON(LS.progress, PH); }
 function saveSettings() { return saveJSON(LS.settings, ST); }
-function saveSession() { return SES ? saveJSON(LS.session, SES) : (localStorage.removeItem(LS.session), true); }
+function saveSession() { if(SES)return saveJSON(LS.session,SES);if(storageBlocked)return false;try{localStorage.removeItem(LS.session);return true;}catch(e){toast('会话未能保存，请先导出备份');return false;} }
 
 /* ---------- 高亮渲染（重点加粗上色）---------- */
 const NUM_PAT = '\\d{1,2}:\\d{2}|\\d{3,4}-\\d{7,8}|\\d+(?:\\.\\d+)?\\s*(?:单|名|人|天|小时|分钟|分|秒|点|层|元|米|号|台|个|张|次|行|楼|周|月|年|岁|间|倍|码|公里|处|盏|套|份|批|项|条|家|所|辆|平方米)';
@@ -183,8 +187,16 @@ function scoreItem(item, answerText) {
   });
   const total = per.length ? per.reduce((s, x) => s + x.score, 0) / per.length : 0;
   const pct = clamp(Math.round(total / 0.55 * 100), 0, 100);
-  const grade = pct >= 75 ? 2 : pct >= 45 ? 1 : 0;
-  return { pct, grade, per, total };
+  const reference = item.answer.map(b => b.text).join('；');
+  const reasons = [];
+  // Conservative cue, not a semantic classifier: uncertainty is shown explicitly.
+  if (/(必须|不得|禁止|严禁|授权|核验|无需|不必)/.test(reference) && /(不必|不用|无需|可以|直接|不得|禁止)/.test(answerText) && norm(reference) !== u) reasons.push('核对否定、授权与行动条件');
+  const expected = reference.match(/\d+(?:\.\d+)?/g) || [];
+  const given = answerText.match(/\d+(?:\.\d+)?/g) || [];
+  if (expected.length && (expected.some(n=>!given.includes(n)) || given.some(n=>!expected.includes(n)))) reasons.push('核对关键数字及单位');
+  const reviewRequired = reasons.length > 0;
+  const grade = reviewRequired ? 0 : pct >= 75 ? 2 : pct >= 45 ? 1 : 0;
+  return { pct, grade, per, total, reviewRequired, reasons };
 }
 
 /* ---------- 进度写入 ---------- */
@@ -202,14 +214,14 @@ function recordAnswer(id, grade, pct) {
   d.a += 1; if (grade === 2) d.c += 1;
   PH.days[k] = d;
   PH.total.a += 1; if (grade === 2) PH.total.c += 1;
-  saveProgress();
   if (typeof cloudTouch === 'function') cloudTouch();
 }
 function toggleFlag(id) {
+  const previous=PH.cards[id]?{...PH.cards[id]}:null;
   const c = PH.cards[id] || { a: 0, c: 0, g: null, t: 0, best: 0 };
-  c.f = !c.f;
+  c.f = !c.f; c.flagAt = Date.now();
   PH.cards[id] = c;
-  saveProgress();
+  if(!saveProgress()){if(previous)PH.cards[id]=previous;else delete PH.cards[id];return previous?previous.f:false;}
   if (typeof cloudTouch === 'function') cloudTouch();
   return c.f;
 }

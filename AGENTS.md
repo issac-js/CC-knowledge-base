@@ -75,3 +75,12 @@ python build.py --no-dist  # 只出根目录文件
 - PDF 导入靠文本层重建，字体缺 ToUnicode 时会漏条目，不要为此引入 OCR 依赖。
 - PNG 导入只做图片归档，不解析为题目。
 - 产物必须保持单文件可 `file://` 打开；任何改动后都要验证这一点。
+
+## v2 开发与交付
+
+- `src/app.learning.js` 管理首次原话、订正、复测、官方FSRS与虚构条件变式；排程评级独立于文字覆盖分。新日志默认不上传，云同步须明确开启。
+- `src/lib/` 是带许可与摘要的固定第三方源文件。构建不访问CDN，不使用vendor缓存；不要绕过摘要校验。
+- 运行 `python tools/check.py`，浏览器回归 `node tests/browser.cjs`，隔离SQL契约 `node tests/sync-sql.cjs`（依赖位置可通过环境变量指定）。测试不得访问生产库。
+- `python tools/package_release.py` 在隔离目录只用8条样例打包；dist与根产物继续不入库。不要把基准Git SHA冒充未提交修改的提交号；交付清单包含实际源码摘要。
+- 新云写入必须用 `release/sync-v2.sql` 的CAS RPC；不能回退盲写旧RPC。数据库SQL、WorkBuddy草稿导入与发布均为不同动作；仅凭本地测试不声称完成线上验证。
+- 旧判分阈值保留为覆盖参考；检测疑似反义/数字问题时记为待复核，不能自动增加独立掌握。旧版逐字段取最大值合并已停用。

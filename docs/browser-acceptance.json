@@ -1,0 +1,24 @@
+{
+  "passed": 18,
+  "results": [
+    "sample boot",
+    "first answer archived",
+    "repeat submit is idempotent",
+    "amend keeps first evidence",
+    "correction separate and deduplicated",
+    "explicit FSRS rating",
+    "reference reading does not inflate SRS",
+    "learning reload persistence",
+    "recall self grading",
+    "correction due queue",
+    "later independent retest closes correction",
+    "scenario draft resumes after reload",
+    "condition variation uses a separate card",
+    "imported markup cannot execute",
+    "full backup roundtrip retains learning",
+    "saved first answers remain accessible after session",
+    "390px layout has no horizontal overflow",
+    "no page exceptions and valid totals"
+  ],
+  "fileProtocol": "blocked by browser administrator policy"
+}

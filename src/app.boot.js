@@ -19,7 +19,8 @@ function render() {
   renderNav();
   const host = $('#view');
   let html = '';
-  if (v === 'home') html = viewHome();
+  if (v === 'scenario') html = viewScenario();
+  else if (v === 'home') html = viewHome();
   else if (v === 'practice') html = viewPractice();
   else if (v === 'library') html = viewLibrary();
   else if (v === 'search') html = viewSearch();
@@ -42,41 +43,45 @@ function amendGrade(id, oldG, newG, dayKey) {
   const c = PH.cards[id];
   if (!c) return;
   const delta = (newG === 2 ? 1 : 0) - (oldG === 2 ? 1 : 0);
+  if(SES && c.t>=SES.startedAt)c.g=newG;
   c.c = clamp((c.c || 0) + delta, 0, c.a || 0);
   PH.total.c = Math.max(0, (PH.total.c || 0) + delta);
   const d = PH.days[dayKey || todayKey()];
   if (d) d.c = Math.max(0, Math.min(d.a || 0, (d.c || 0) + delta));
-  saveProgress();
 }
-function setGrade(g) {
-  if (!SES) return;
+function setGrade(g) { progressAction(()=>setGradeInner(g)); }
+function setGradeInner(g) {
+  if (!SES || !itemById(SES.ids[SES.idx])) return;
   const id = SES.ids[SES.idx];
   const prev = SES.results[id];
+  if (!prev && !(SES.revealed && SES.revealed[id])) return;
   const pct = g === 2 ? 100 : g === 1 ? 60 : 20;
   if (prev) {
     if (prev.enginePct == null && prev.auto !== false) prev.enginePct = prev.pct;
     amendGrade(id, prev.g, g, prev.day);
     prev.g = g; prev.auto = false; prev.pct = pct; prev.per = null;
     if (!prev.day) prev.day = todayKey();
+    if (typeof cloudTouch === 'function') cloudTouch();
   } else {
-    SES.results[id] = { g, pct, per: null, auto: false, day: todayKey() };
+    const attempt=addAttempt(id,'recall','',{g,pct},(!!(SES.assisted||{})[id]||ST.showHints));
+    SES.results[id] = { g, pct, per: null, auto: false, day: todayKey(),attemptId:attempt.id };
     recordAnswer(id, g, pct);
   }
-  saveSession();
-  render();
 }
-function submitAnswer() {
+function submitAnswer() { progressAction(submitAnswerInner); }
+function submitAnswerInner() {
   if (!SES) return;
   const id = SES.ids[SES.idx];
   const item = itemById(id);
+  if (!item || SES.results[id]) return;
   const box = $('#answerBox');
   const txt = box ? box.value : '';
   if (!txt.trim()) { toast('先写下你的答案，或用「不会，直接看答案」'); if (box) box.focus(); return; }
   const r = scoreItem(item, txt);
-  SES.results[id] = { g: r.grade, pct: r.pct, per: r.per, auto: true, text: txt, day: todayKey() };
+  let attempt;
+  try { attempt=addAttempt(id,'recall',txt,{g:r.grade,pct:r.pct,reviewRequired:r.reviewRequired},(!!(SES.assisted||{})[id]||ST.showHints)); } catch(e){toast(e.message);return;}
+  SES.results[id] = { g: r.grade, pct: r.pct, per: r.per, auto: true, text: txt, day: todayKey(), attemptId:attempt.id, reviewRequired:r.reviewRequired };
   recordAnswer(id, r.grade, r.pct);
-  saveSession();
-  render();
 }
 function revealAnswer() {
   if (!SES) return;
@@ -95,12 +100,11 @@ function startSession(idsOverride) {
   const ids = idsOverride || buildIds();
   if (!ids.length) { toast('该范围没有可练的题目，换个范围试试'); return; }
   SES = {
-    ids, idx: 0, results: {}, drafts: {}, revealed: {}, startedAt: Date.now(),
+    ids, idx: 0, results: {}, drafts: {}, revealed: {}, startedAt: Date.now(), assisted:{}, correctionDrafts:{},
     mode: ST.mode, order: ST.order, range: ST.range, topic: ST.topic || ''
   };
   saveSession();
   go('#/practice');
-  render();
 }
 
 /* ---------------- 文件处理 ---------------- */
@@ -116,6 +120,7 @@ async function handleFile(file) {
   const name = file.name || 'file';
   const ext = (name.split('.').pop() || '').toLowerCase();
   try {
+    if (file.size > 8*1024*1024) throw new Error('文件超过8MB，请拆分后导入');
     if (ext === 'md' || ext === 'markdown' || ext === 'txt') {
       const raw = await file.text();
       setImportStatus('正在解析 ' + esc(name) + ' …');
@@ -140,9 +145,7 @@ async function handleFile(file) {
         const next = sanitizeProgress(j);
         const cnt = Object.keys(next.cards).length;
         if (!cnt) throw new Error('文件里没有有效的学习记录');
-        const prevPH = PH;
-        PH = next;
-        if (!saveProgress()) { PH = prevPH; throw new Error('进度写入本地存储失败（空间不足）'); }
+        commitStorage({[LS.progress]:next,[LS.session]:null},'导入进度');PH=next;SES=null;
         setImportStatus(`已恢复 ${cnt} 条学习记录。`, 'ok');
         toast('进度已恢复');
         render();
@@ -263,6 +266,7 @@ function bindGlobal() {
       return;
     }
     const a = act.dataset.act;
+    if (learningAction(act)) return;
     switch (a) {
       case 'gotoPractice': go('#/practice'); break;
       case 'gotoLibrary': go('#/library'); break;
@@ -298,12 +302,7 @@ function bindGlobal() {
         if (it) renderPNG(it);
         break;
       }
-      case 'giveup': {
-        if (!SES) break;
-        const id = SES.ids[SES.idx];
-        SES.results[id] = { g: 0, pct: 0, per: itemById(id).answer.map(() => ({ score: 0, hit: false })), auto: true, text: '（未作答）', day: todayKey() };
-        recordAnswer(id, 0, 0); saveSession(); render(); break;
-      }
+      case 'giveup': giveUpAnswer(); break;
       case 'reveal': revealAnswer(); break;
       case 'flag': {
         if (!SES) break;
@@ -332,7 +331,7 @@ function bindGlobal() {
       }
       case 'clearSearch': SRCH.q = ''; SRCH.ran = false; render(); break;
       case 'backup': {
-        const data = { bank: BANK, progress: PH, settings: ST, exportedAt: new Date().toISOString() };
+        const data = storageBlocked ? {repairSnapshot:storageSnapshot(),exportedAt:new Date().toISOString()} : { schemaVersion:2, appVersion:APP_VERSION, bank: BANK, progress: PH, settings: ST, exportedAt: new Date().toISOString() };
         download(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), `E118备份-${fileStamp()}.json`);
         toast('备份已导出');
         break;
@@ -346,14 +345,8 @@ function bindGlobal() {
       }
       case 'resetBank': {
         if (!confirm('恢复内置题库？导入的题库会被移除，学习进度按编号保留。')) break;
-        try {
-          localStorage.removeItem(LS.bank);
-        } catch (err) {
-          toast('无法清除已导入题库：' + (err.message || '存储不可写'), 3200);
-          break;
-        }
-        BANK = DEFAULT_BANK; SIDX = null;
-        SES = null; saveSession(); go('#/library'); render();
+        try {applyBank(DEFAULT_BANK,'恢复内置题库');}catch(e){toast(e.message);break;}
+        go('#/library'); render();
         toast('已恢复内置题库');
         break;
       }
@@ -361,7 +354,8 @@ function bindGlobal() {
         if (!confirm('清空全部学习进度？此操作不可撤销，建议先导出备份。')) break;
         const prevPH = PH;
         PH = { v: 1, cards: {}, days: {}, total: { a: 0, c: 0 } };
-        if (!saveProgress()) { PH = prevPH; toast('清空失败：本地存储不可写', 3200); break; }
+        PH.learning=emptyLearning();
+        try {commitStorage({[LS.progress]:PH,[LS.session]:null},'清空进度');} catch(e){PH=prevPH;toast('清空失败，原记录保留');break;}
         SES = null; saveSession(); render();
         toast('进度已清空');
         break;
@@ -386,8 +380,19 @@ function bindGlobal() {
         const code = (($('#cloudCode') || {}).value || '').trim();
         const r = await cloudVerifyCode(phone, code);
         if (r.error) { const msg = $('#cloudMsg'); if (msg) msg.textContent = r.error.message; else toast(r.error.message, 3000); }
-        else { closeSheet(); toast('已登录，进度已合并'); render(); }
+        else { closeSheet(); toast('已登录，请查看同步状态'); render(); }
         break;
+      }
+      case 'cloudLearning': {
+        if(!CLOUD.user)break;
+        const meta=cloudMeta(),enable=!meta.includeLearning;
+        if(enable&&!confirm('开启后，首次答案、订正与复习排程会上传到此账号的云端。请只同步脱敏学习内容。继续？'))break;
+        if(saveJSON(cloudMetaKey(),{includeLearning:enable})){toast(enable?'已开启，请手动同步核对两份记录':'已关闭；云端已有内容不会自动删除');render();}
+        break;
+      }
+      case 'cloudUseLocal': case 'cloudUseRemote': {
+        if(!confirm(a==='cloudUseLocal'?'用本机快照替换云端？请先导出完整备份。':'用云端记录替换本机？将先保存本机回滚副本。'))break;
+        await cloudSync(a==='cloudUseLocal'?'local':'remote');render();break;
       }
       case 'cloudSyncNow': {
         toast('正在同步…', 1200);
@@ -430,6 +435,9 @@ function bindGlobal() {
         const box = $('#libQ'); if (box) { box.focus(); box.setSelectionRange(v.length, v.length); }
       }, 220);
     }
+    if (e.target.id === 'scenarioAnswer' && scenarioState) {scenarioState.draft=e.target.value;saveScenario();}
+    if (e.target.id === 'scenarioRetryBox' && scenarioState) {scenarioState.retry=e.target.value;saveScenario();}
+    if (e.target.id === 'correctionBox' && SES) { SES.correctionDrafts||={};const r=SES.results[SES.ids[SES.idx]];if(r)SES.correctionDrafts[r.attemptId]=e.target.value;saveSession(); }
     if (e.target.id === 'answerBox' && SES) {
       SES.drafts[SES.ids[SES.idx]] = e.target.value;
       clearTimeout(window.__draftT);
@@ -464,7 +472,7 @@ function bindGlobal() {
     if (currentView() !== 'practice' || !SES) return;
     if (e.key === 'ArrowRight') { e.preventDefault(); moveQ(1); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); moveQ(-1); }
-    if (e.key === ' ' && ST.mode === 'recall') { e.preventDefault(); revealAnswer(); }
+    if (e.key === ' ' && (SES.mode||ST.mode) === 'recall') { e.preventDefault(); revealAnswer(); }
     if (['1', '2', '3'].includes(e.key)) {
       const g = { 1: 0, 2: 1, 3: 2 }[e.key];
       setGrade(g);
@@ -493,6 +501,8 @@ function bindGlobal() {
     if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
   });
 
+  document.addEventListener('toggle',e=>{if(e.target.isConnected && e.target.matches('.hint-zone') && e.target.open && SES){SES.assisted||={};SES.assisted[SES.ids[SES.idx]]=true;saveSession();}},true);
+  window.addEventListener('pagehide',()=>{if(SES)saveSession();});
   window.addEventListener('hashchange', render);
 }
 
@@ -503,7 +513,7 @@ function sanitizeSettings(raw) {
     mode: ['write', 'recall'].indexOf(s.mode) >= 0 ? s.mode : 'write',
     order: ['seq', 'rand'].indexOf(s.order) >= 0 ? s.order : 'seq',
     size: s.size === 'all' ? 'all' : ([10, 20, 50].indexOf(+s.size) >= 0 ? +s.size : 20),
-    range: ['all', 'unmastered', 'wrong', 'flagged'].indexOf(s.range) >= 0 ? s.range : 'all',
+    range: ['all', 'unmastered', 'wrong', 'flagged','due','retest'].indexOf(s.range) >= 0 ? s.range : 'all',
     topic: typeof s.topic === 'string' && s.topic.length < 40 ? s.topic : '',
     showHints: !!s.showHints
   };
@@ -516,32 +526,7 @@ async function handleRestore(file) {
     const j = JSON.parse(txt);
     if (!j || typeof j !== 'object') throw new Error('不是有效的备份文件');
 
-    // 全部先校验，避免恢复一半
-    const rawCardCount = (j.progress && j.progress.cards && typeof j.progress.cards === 'object') ? Object.keys(j.progress.cards).length : 0;
-    const nextProgress = j.progress ? sanitizeProgress(j.progress) : null;
-    const nextSettings = j.settings ? sanitizeSettings(j.settings) : null;
-    let bankCount = 0;
-    if (j.bank) {
-      if (!j.bank.items || !j.bank.items.length) throw new Error('备份中的题库为空');
-      bankCount = validateBank(j.bank, '备份恢复').items.length;
-    }
-    const recoveredCards = nextProgress ? Object.keys(nextProgress.cards).length : 0;
-    if (rawCardCount && !recoveredCards) throw new Error('备份中的学习记录格式不正确，未做任何改动');
-    if (!bankCount && !recoveredCards && !nextSettings) throw new Error('备份里没有可恢复的内容');
-
-    if (bankCount) bankCount = applyBank(j.bank, '备份恢复');
-    if (recoveredCards) {
-      const prevPH = PH;
-      PH = nextProgress;
-      if (!saveProgress()) { PH = prevPH; throw new Error('进度写入本地存储失败（空间不足）'); }
-    }
-    if (nextSettings) { ST = Object.assign(ST, nextSettings); saveSettings(); applyTheme(); }
-    SES = null; saveSession();
-    const parts = [];
-    if (bankCount) parts.push(`题库 ${bankCount} 条`);
-    if (recoveredCards) parts.push(`学习记录 ${recoveredCards} 条`);
-    if (nextSettings) parts.push('偏好设置');
-    toast('备份已恢复：' + parts.join(' · '));
+    restoreBackup(j);applyTheme();toast('备份已恢复；上次记录可在数据页回滚');
     render();
   } catch (e) {
     toast('恢复失败：' + ((e && e.message) || '文件格式不正确'), 3600);
@@ -550,6 +535,8 @@ async function handleRestore(file) {
 
 /* ---------------- 启动 ---------------- */
 (function boot() {
+  try { recoverTransaction(); BANK=loadJSON(LS.bank,null)||DEFAULT_BANK;BANK=validateBank(BANK,'本机题库');PH=sanitizeProgress(loadJSON(LS.progress,null)||{});ST=Object.assign(ST,sanitizeSettings(loadJSON(LS.settings,{})));SES=loadJSON(LS.session,null);if(SES&&(!Array.isArray(SES.ids)||!SES.results))SES=null;Object.keys(TOPIC_MAP).forEach(k=>delete TOPIC_MAP[k]);BANK.topics.forEach(t=>{TOPIC_MAP[t.id]=t;}); } catch(e){storageBlocked=true;BANK=DEFAULT_BANK;PH={v:2,cards:{},days:{},total:{a:0,c:0},learning:emptyLearning()};SES=null;toast('本机记录需要修复，已暂停写入；请先导出原始备份：'+e.message,6000);}
+  scenarioState=loadScenario();
   applyTheme();
   bindGlobal();
   render();

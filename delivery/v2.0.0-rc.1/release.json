@@ -1,0 +1,16 @@
+{
+  "version": "2.0.0-rc.1",
+  "status": "local candidate; not uploaded or published",
+  "base_commit": "ee6766d92e4eea1ec4a73af9bbf2156d5c0db232",
+  "source_sha256": "3e77f0db34fbcbacedb83f931fb3f294e75fc3735247eac8a076a0576d681978",
+  "sample_only": true,
+  "sample_count": 8,
+  "required_before_cloud_release": "apply sync-v2.sql and verify with isolated accounts at the existing authorized Origin",
+  "files": {
+    "index.html": "ad0c523106bcc288c794bb0099b88ff5cfee6f816276e9b19c13eb25628742e5",
+    "sync-v2.sql": "5826e21cd479439b3afaf2a976543b1f18bc018c9b8f8d59926ca842cdbbadf1",
+    "WORKBUDDY_HANDOFF.md": "afab903f1e7c253e433c795253654b1eeff37306a855eedd398df800dab71bc0",
+    "licenses/workbuddy-cloud-sdk.js.LICENSE": "39d600a7fe7101309ac9aba2d7f454779709689fa239b9c253cf5c693dda2d41",
+    "licenses/ts-fsrs.js.LICENSE": "8b83a73dd2894ff553d6de6113064b3ad9dfad3f839837b61f3b183881131d01"
+  }
+}

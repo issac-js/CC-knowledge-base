@@ -498,3 +498,12 @@ details.hint-zone[open] summary::before{transform:rotate(90deg)}
 .flow-i{font-size:12px; font-weight:650; background:var(--surface-2); border:1px solid var(--line); border-radius:7px; padding:3px 8px; color:var(--ink-2)}
 .flow-a{color:var(--muted-2); font-size:12px}
 .bullets .sep{color:var(--muted-2); font-weight:400; margin-right:2px}
+
+/* Learning flow: use existing theme tokens, keep touch controls readable. */
+.learning-panel { border:1px solid var(--line); border-radius:12px; padding:16px; margin:16px 0; background:var(--surface); }
+.learning-panel p, .knowledge p { margin:10px 0; }
+.preserve { white-space:pre-wrap; overflow-wrap:anywhere; }
+.learning-panel textarea, #scenarioAnswer, #scenarioRetryBox { width:100%; min-height:100px; font-size:16px; }
+.learning-panel button, .knowledge summary { min-height:44px; }
+.knowledge { margin:12px 0; padding:12px; border:1px solid var(--line); border-radius:12px; }
+@media(max-width:480px) { .learning-panel{padding:12px;} .learning-panel .row button{flex:1 1 40%;} }

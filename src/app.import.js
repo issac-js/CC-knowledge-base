@@ -226,7 +226,7 @@ function validateBank(raw, fileName) {
   if (items.length > 5000) throw new Error('条目过多（' + items.length + ' 条，上限 5000），请拆分后导入');
 
   let topics = asArray(raw.topics)
-    .filter(t => t && typeof t.id === 'string' && t.id && typeof t.name === 'string' && t.name)
+    .filter(t => t && validId(t.id) && typeof t.name === 'string' && t.name)
     .map(t => ({ id: t.id.slice(0, 32), name: t.name.slice(0, 40), desc: String(t.desc || '').slice(0, 80) }));
   if (!topics.length) topics = [{ id: 'general', name: '未分类', desc: '导入条目' }];
   const topicIds = new Set(topics.map(t => t.id));
@@ -240,7 +240,7 @@ function validateBank(raw, fileName) {
     const question = String(r.question || '').slice(0, 4000).trim();
     if (!answer.length && !question) { dropped++; return; }
     let id = String(r.id || '').trim();
-    if (!/^[A-Za-z0-9_-]{1,32}$/.test(id) || seen.has(id)) id = 'IMP-' + String(out.length + 1).padStart(3, '0');
+    if (!validId(id) || seen.has(id)) { let n=out.length+1; do { id='IMP-'+String(n++).padStart(3,'0'); } while(seen.has(id)); }
     seen.add(id);
     const topic = topicIds.has(r.topic) ? r.topic : topics[0].id;
     const steps = asArray(r.steps).map(normBullet).filter(Boolean);
@@ -251,6 +251,7 @@ function validateBank(raw, fileName) {
     out.push({
       id, no: Number.isFinite(+r.no) ? +r.no : out.length + 1,
       title: String(r.title || '未命名条目').slice(0, 60),
+      knowledge: Object.fromEntries(['conditions','rationale','authority','exceptions','sourceVersion','reviewedAt','contrast'].map(k=>[k, String((r.knowledge || {})[k] || '').slice(0,2000)])),
       topic, question, phrasings: asArray(r.phrasings).map(x => String(x || '').slice(0, 200)).filter(Boolean).slice(0, 20),
       keywords, answer, steps, special,
       related: asArray(r.related).map(x => String(x || '')).filter(x => /^[A-Za-z0-9_-]{1,32}$/.test(x)).slice(0, 12),
@@ -261,28 +262,29 @@ function validateBank(raw, fileName) {
   });
   if (!out.length) throw new Error('没有可用条目（字段缺失或被过滤），请检查内容格式');
 
-  const source = Object.assign({ file: fileName || '导入题库', code: 'IMPORTED', count: out.length }, (raw.source && typeof raw.source === 'object') ? raw.source : {});
+  const source = Object.fromEntries(['file','code','supplement','version','reviewedAt'].map(k=>[k,String((raw.source || {})[k] || (k==='file' ? fileName || '导入题库' : k==='code' ? 'IMPORTED' : '')).slice(0,200)]));
   source.count = out.length;
   if (dropped) source.dropped = dropped;
   return { source, topics: topics.filter(t => out.some(i => i.topic === t.id)), items: out };
 }
 
 function sanitizeProgress(raw) {
-  const out = { v: 1, cards: {}, days: {}, total: { a: 0, c: 0 } };
+  if(raw && raw.v && ![1,2].includes(raw.v))throw new Error('此版本无法读取更新版本的进度，请先升级应用');
+  const out = { v: 2, cards: {}, days: {}, total: { a: 0, c: 0 }, learning: sanitizeLearning(raw && raw.learning) };
   const cards = raw && typeof raw === 'object' ? raw.cards : null;
   if (cards && typeof cards === 'object' && !Array.isArray(cards)) {
     Object.keys(cards).slice(0, 5000).forEach(id => {
-      if (!/^[A-Za-z0-9_-]{1,32}$/.test(id)) return;
+      if (!validId(id)) return;
       const c = cards[id];
       if (!c || typeof c !== 'object') return;
-      const a = Math.max(0, Math.floor(+c.a || 0));
-      if (!a) return;
-      const cc = clamp(Math.floor(+c.c || 0), 0, a);
+      const a = finiteCount(c.a);
+      if (!a && !c.f && !c.flagAt) return;
+      const cc = clamp(finiteCount(c.c), 0, a);
       out.cards[id] = {
         a, c: cc,
         g: [0, 1, 2].indexOf(c.g) >= 0 ? c.g : null,
         t: Math.max(0, +c.t || 0),
-        f: !!c.f,
+        f: !!c.f, flagAt: finiteCount(0) + (Number.isFinite(c.flagAt) ? c.flagAt : 0),
         best: clamp(Math.floor(+c.best || 0), 0, 100),
         title: typeof c.title === 'string' ? c.title.slice(0, 80) : ''
       };
@@ -295,8 +297,8 @@ function sanitizeProgress(raw) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
       const d = days[k];
       if (!d || typeof d !== 'object') return;
-      const a = Math.max(0, Math.floor(+d.a || 0));
-      out.days[k] = { a, c: clamp(Math.floor(+d.c || 0), 0, a) };
+      const a = finiteCount(d.a);
+      out.days[k] = { a, c: clamp(finiteCount(d.c), 0, a) };
     });
   }
   return out;
@@ -305,31 +307,12 @@ function sanitizeProgress(raw) {
 function applyBank(bank, fileName) {
   const clean = validateBank(bank, fileName);
 
-  // 先落盘：写入失败就中止，不改变当前题库
-  if (!saveJSON(LS.bank, clean)) throw new Error('题库写入本地存储失败（可能空间不足），请清理后重试');
-
-  // 条目编号相同但标题不同的进度会被丢弃，避免换库后成绩错位
-  const byId2 = {};
-  clean.items.forEach(x => { byId2[x.id] = x; });
-  let dropped = 0;
-  Object.keys(PH.cards).forEach(id => {
-    const card = PH.cards[id];
-    if (!byId2[id] || (card.title && byId2[id].title !== card.title)) { delete PH.cards[id]; dropped++; }
-  });
-  if (dropped) {
-    PH.total = { a: 0, c: 0 };
-    Object.values(PH.cards).forEach(x => { PH.total.a += x.a || 0; PH.total.c += x.c || 0; });
-    PH.days = {};
-    Object.values(PH.cards).forEach(x => {
-      const k = todayKey(new Date(x.t || Date.now()));
-      const d = PH.days[k] || { a: 0, c: 0 };
-      d.a += x.a || 0; d.c += x.c || 0;
-      PH.days[k] = d;
-    });
-    saveProgress();
-  }
+  // Stable IDs survive title/content revisions; removed records remain archived.
+  commitStorage({[LS.bank]: clean,[LS.session]:null}, '换题库');
   BANK = clean;
-  SIDX = null;
+  Object.keys(TOPIC_MAP).forEach(k=>delete TOPIC_MAP[k]);
+  BANK.topics.forEach(t=>{TOPIC_MAP[t.id]=t;});
+  SES=null; SIDX = null;
   return clean.items.length;
 }
 

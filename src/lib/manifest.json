@@ -1,0 +1,14 @@
+{
+  "workbuddy-cloud-sdk.js": {
+    "package": "@tencent-ai/workbuddy-cloud-sdk",
+    "version": "0.1.4-dev.ca27990.202610161713",
+    "sha256": "fd82877f6c3ac9836e604ad400ac5d84b26a39e98d1d871536781046a7ac3d27",
+    "integrity": "sha512-HyrXFiilbYFxDGF5pvl1MhBYvE9QnK39uJjiiefX07k7ppl2UPKfl6KWaN9yIzD1DtAGycl3fXaYOzHmvlIMpg=="
+  },
+  "ts-fsrs.js": {
+    "package": "ts-fsrs",
+    "version": "5.4.2",
+    "sha256": "59b7444121d0aae5bb969097ed95df38eff4a4f878e459703c63720f6b6a176b",
+    "integrity": "sha512-z4qop4pzTcyTzuJ566d9EaX/4bZZzhYfeaPImfVr+xcYT65c5oBgFDijUhCE/D+C78eaolHIhKRZ04/RwF+v2g=="
+  }
+}

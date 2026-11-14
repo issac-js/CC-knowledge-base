@@ -55,7 +55,7 @@ function viewLibrary() {
     </div>
     <div class="chips" style="margin-top:13px">
       <button class="chip chip-btn" data-libtopic="" aria-pressed="${!LIB.topic}">全部 ${BANK.items.length}</button>
-      ${counts.map(t => `<button class="chip chip-btn" data-libtopic="${t.id}" aria-pressed="${LIB.topic === t.id}">${esc(t.name)} ${t.n}</button>`).join('')}
+      ${counts.map(t => `<button class="chip chip-btn" data-libtopic="${esc(t.id)}" aria-pressed="${LIB.topic === t.id}">${esc(t.name)} ${t.n}</button>`).join('')}
     </div>
   </section>
 
@@ -294,6 +294,7 @@ function viewSearch() {
 function viewData() {
   const bytes = (() => { let n = 0; try { for (const k in localStorage) if (k.startsWith('e118.')) n += (localStorage[k] || '').length; } catch (e) { } return n; })();
   return `
+  ${learningHistoryHTML()}
   <section class="card">
     <div class="sec-head">
       <div><h2>导出</h2><p class="muted small" style="margin-top:4px">导出内容与题库同源，格式完整可回读。</p></div>
@@ -335,7 +336,7 @@ function viewData() {
     <div class="divider"></div>
     <dl class="kv">
       <dt>题库来源</dt><dd>${esc(BANK.source.file || 'MD指挥中心业务复习手册V6')}${BANK.source.supplement ? ' ＋ ' + esc(BANK.source.supplement) : ''}</dd>
-      <dt>文档编号</dt><dd>${esc(BANK.source.code || 'NYUSH-SAFETY-201')}</dd>
+      <dt>运行版本</dt><dd>${APP_VERSION}</dd><dt>文档编号</dt><dd>${esc(BANK.source.code || 'NYUSH-SAFETY-201')}</dd>
       <dt>条目 / 主题</dt><dd>${BANK.items.length} / ${BANK.topics.length}</dd>
       <dt>累计作答</dt><dd>${PH.total.a} 次</dd>
       <dt>已掌握</dt><dd>${masteredCount()} 条</dd>
@@ -345,7 +346,7 @@ function viewData() {
 
   <section class="card">
     <div class="sec-head"><h2>云同步</h2><span class="hint">手机与电脑合并进度</span></div>
-    <div id="cloudCard"><p class="small muted">检测中…</p></div>
+    <button class="btn btn-soft" data-act="rollback">恢复上次操作前的记录</button><p class="tiny muted">换库、导入或清空前保存一份本机回滚副本；不会上传。</p><div id="cloudCard"><p class="small muted">检测中…</p></div>
   </section>
 
   <section class="card">

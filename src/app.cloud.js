@@ -1,7 +1,7 @@
 /* ============================================================
    云同步层：WorkBuddy 云服务（登录 + 进度快照）
    - 仅线上（http/https）启用；本地 file:// 保持纯本机
-   - 进度以「每张卡片最近一次作答」为准合并，冲突保守取作答次数较多的一份
+   - 按完整内容基准检测冲突；服务端CAS拒绝过期写入
    ============================================================ */
 
 const CLOUD_CFG = {
@@ -84,7 +84,7 @@ async function cloudBoot() {
     CLOUD.status = CLOUD.user ? 'synced' : 'anon';
     if (CLOUD.user) {
       cloudWireAuth();
-      await cloudSync(true);
+      await cloudSync();
     }
   } catch (e) {
     CLOUD.status = 'error';
@@ -139,120 +139,78 @@ async function cloudVerifyCode(phone, token) {
   CLOUD.user = cloudSessionUser(data);
   CLOUD.status = CLOUD.user ? 'synced' : 'anon';
   cloudWireAuth();
-  await cloudSync(true);
+  await cloudSync();
   return { ok: true };
 }
 
 async function cloudLogout() {
   try { await cloudClient.auth.signOut(); } catch (e) { /* 忽略 */ }
-  CLOUD.user = null; CLOUD.status = 'anon'; CLOUD.lastAt = 0;
+  clearTimeout(cloudPushTimer);CLOUD.user = null; CLOUD.status = 'anon'; CLOUD.lastAt = 0;
   renderCloudBits();
 }
 
 /* ---------- 合并 ---------- */
-function mergeCard(x, y) {
-  if (!x) return y;
-  if (!y) return x;
-  // 以作答次数较多的一份为准；相同次数取更近的一次
-  let base = x, other = y;
-  if ((y.a || 0) > (x.a || 0) || ((y.a || 0) === (x.a || 0) && (y.t || 0) > (x.t || 0))) { base = y; other = x; }
-  const a = Math.max(x.a || 0, y.a || 0);
-  const c = clamp(Math.max(x.c || 0, y.c || 0), 0, a);
-  return {
-    a, c,
-    g: base.g != null ? base.g : (other.g != null ? other.g : null),
-    t: Math.max(x.t || 0, y.t || 0),
-    f: !!(x.f || y.f),
-    best: Math.max(x.best || 0, y.best || 0),
-    title: base.title || other.title || ''
-  };
+function stableJSON(value) {
+  if(Array.isArray(value))return '['+value.map(stableJSON).join(',')+']';
+  if(value&&typeof value==='object')return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stableJSON(value[k])).join(',')+'}';
+  return JSON.stringify(value);
 }
-function mergeProgress(remote, local) {
-  const cards = {};
-  const ids = new Set(Object.keys((remote && remote.cards) || {}).concat(Object.keys((local && local.cards) || {})));
-  ids.forEach(id => {
-    const m = mergeCard((local.cards || {})[id], (remote.cards || {})[id]);
-    if (m && m.a) cards[id] = m;
-  });
-  const days = {};
-  const dks = new Set(Object.keys((remote && remote.days) || {}).concat(Object.keys((local && local.days) || {})));
-  dks.forEach(k => {
-    const a = Math.max(((local.days || {})[k] || {}).a || 0, ((remote.days || {})[k] || {}).a || 0);
-    if (!a) return;
-    const c = Math.max(((local.days || {})[k] || {}).c || 0, ((remote.days || {})[k] || {}).c || 0);
-    days[k] = { a, c: clamp(c, 0, a) };
-  });
-  const total = { a: 0, c: 0 };
-  Object.values(cards).forEach(x => { total.a += x.a || 0; total.c += x.c || 0; });
-  return { cards, days, total };
+function mergeCard(x,y) {
+ if(!x)return y;if(!y)return x;
+ if(stableJSON(x)!==stableJSON(y))throw new Error('记录冲突：请先备份，再选择保留哪份记录');
+ return x;
 }
-
-/* ---------- 同步 ---------- */
-function cloudPayload() {
-  return { v: 1, cards: PH.cards, days: PH.days, total: PH.total, updatedAt: Date.now() };
+function mergeProgress(remote,local) {
+ const r=sanitizeProgress(remote),l=sanitizeProgress(local),cards={};
+ for(const id of new Set([...Object.keys(r.cards),...Object.keys(l.cards)]))cards[id]=mergeCard(l.cards[id],r.cards[id]);
+ if(Object.keys(r.days).length&&Object.keys(l.days).length&&stableJSON(r.days)!==stableJSON(l.days))throw new Error('每日统计冲突');
+ const out=sanitizeProgress({cards,days:Object.keys(l.days).length?l.days:r.days});return out;
 }
-
-async function cloudPush(silent) {
-  if (!cloudClient || !CLOUD.user) return false;
-  if (!silent) CLOUD.status = 'syncing';
-  try {
-    const { error } = await cloudClient.database.rpc('e118_save_progress', { p_data: cloudPayload() });
-    if (error) throw error;
-    CLOUD.status = 'synced'; CLOUD.lastAt = Date.now(); CLOUD.error = '';
-    renderCloudBits();
-    return true;
-  } catch (e) {
-    CLOUD.status = 'error';
-    CLOUD.error = (e && e.message) || '同步失败';
-    CLOUD.pending = 1;
-    renderCloudBits();
-    return false;
+function cloudMetaKey(){return 'e118.sync.v2.'+CLOUD.user.id;}
+function cloudMeta(){return loadJSON(cloudMetaKey(),{});}
+function cloudPayload(){
+ const out=sanitizeProgress(PH);if(!cloudMeta().includeLearning)delete out.learning;return out;
+}
+function normalizedCloud(raw){const out=sanitizeProgress(raw||{});if(!cloudMeta().includeLearning)delete out.learning;return out;}
+async function cloudHash(value){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(stableJSON(value)));return Array.from(new Uint8Array(buf),v=>v.toString(16).padStart(2,'0')).join('');}
+function cloudConflict(){CLOUD.status='conflict';CLOUD.error='本机与云端记录不同，未覆盖任何一份。请先导出备份，再选择保留哪份。';return false;}
+async function cloudPush(snapshot,expectedAt,owner){
+ const {data,error}=await cloudClient.database.rpc('e118_save_progress_v2',{p_data:snapshot,p_expected_at:expectedAt});
+ if(error)throw error;
+ if(!data||!data.updated_at)throw new Error('同步服务未返回确认时间；请核对v2同步迁移');
+ if(!CLOUD.user||CLOUD.user.id!==owner)throw new Error('同步期间账号已改变，本机未替换');
+ return data;
+}
+async function cloudSync(choice){
+ if(!CLOUD.ready){await cloudBoot();return false;}if(!CLOUD.user||CLOUD.busy)return false;
+ CLOUD.busy=true;CLOUD.status='syncing';renderCloudBits();
+ const owner=CLOUD.user.id,local=cloudPayload(),start=stableJSON(local),meta=cloudMeta();
+ try{
+  const {data:remote,error}=await cloudClient.database.from('e118_progress').select('data, updated_at').maybeSingle();if(error)throw error;
+  if(!CLOUD.user||CLOUD.user.id!==owner||stableJSON(cloudPayload())!==start)throw new Error('同步期间本机记录或账号已改变，请重试');
+  const localHash=await cloudHash(local),remoteData=normalizedCloud(remote&&remote.data),remoteHash=await cloudHash(remoteData);
+  if(!CLOUD.user||CLOUD.user.id!==owner||stableJSON(cloudPayload())!==start)throw new Error('同步期间记录已变化，请重试');
+  let next=local;
+  if(remote && localHash!==remoteHash){
+   if(choice==='remote'||(meta.baseHash===localHash && choice!=='local')){
+    if((typeof currentView==='function'&&currentView()==='practice'&&SES)||scenarioState)throw new Error('请先退出练习，再采用云端记录');
+    next=sanitizeProgress({...remoteData,learning:meta.includeLearning?remoteData.learning:PH.learning});
+    commitStorage({[LS.progress]:next,[LS.session]:null},'采用云端记录');PH=next;SES=null;
+   }else if(choice!=='local' && meta.baseHash!==remoteHash){return cloudConflict();}
   }
+  // No read-then-blind-write: the server compares the exact timestamp under a lock.
+  if(!remote|| (localHash!==remoteHash && next===local))await cloudPush(!meta.includeLearning&&remote&&remote.data.learning?{...local,learning:remote.data.learning}:local,remote?remote.updated_at:null,owner);
+  const acknowledged=next===local?localHash:remoteHash;
+  if(!CLOUD.user||CLOUD.user.id!==owner)throw new Error('账号已改变，请重试');
+  if(!saveJSON(cloudMetaKey(),{...meta,baseHash:acknowledged}))throw new Error('同步基准未保存，请重试');
+  CLOUD.status='synced';CLOUD.error='';CLOUD.lastAt=Date.now();CLOUD.pending=stableJSON(cloudPayload())===(next===local?start:stableJSON(normalizedCloud(next)))?0:1;
+  return true;
+ }catch(e){CLOUD.status='error';CLOUD.error=e.message||'同步失败';CLOUD.pending=1;return false;}
+ finally{CLOUD.busy=false;renderCloudBits();}
 }
-
-function markCloudSynced() {
-  CLOUD.status = 'synced';
-  CLOUD.lastAt = Date.now();
-  CLOUD.error = '';
-  CLOUD.pending = 0;
-}
-
-async function cloudSync(initial) {
-  if (!CLOUD.ready) { cloudBoot(); return false; }
-  if (!CLOUD.user) { CLOUD.status = 'anon'; renderCloudBits(); return false; }
-  if (CLOUD.busy) return false;
-  CLOUD.busy = true;
-  CLOUD.status = 'syncing';
-  renderCloudBits();
-  let ok = false;
-  try {
-    const { data, error } = await cloudClient.database.from('e118_progress').select('data, updated_at').maybeSingle();
-    if (error) throw error;
-    if (data && data.data && data.data.cards) {
-      const merged = mergeProgress(data.data, { cards: PH.cards, days: PH.days });
-      PH.cards = merged.cards;
-      PH.days = merged.days;
-      PH.total = merged.total;
-      saveProgress();
-    }
-    // 无论首次还是手动，都把合并后的结果写回云端；失败时保留错误状态
-    ok = await cloudPush(true);
-    if (ok) markCloudSynced();
-  } catch (e) {
-    CLOUD.status = 'error';
-    CLOUD.error = (e && e.message) || '同步失败';
-    ok = false;
-  } finally {
-    CLOUD.busy = false;
-    renderCloudBits();
-  }
-  return ok;
-}
-
-function cloudTouch() {
-  if (!CLOUD.user) return;
-  clearTimeout(cloudPushTimer);
-  cloudPushTimer = setTimeout(() => { cloudPush(true); }, 1600);
+function cloudTouch(){
+ if(!CLOUD.user)return;CLOUD.pending=1;clearTimeout(cloudPushTimer);
+ cloudPushTimer=setTimeout(()=>cloudSync(),1600);
 }
 
 function cloudStatusText() {
@@ -260,6 +218,7 @@ function cloudStatusText() {
   if (!CLOUD.ready) return '未初始化';
   if (!CLOUD.user) return '未登录';
   if (CLOUD.status === 'syncing') return '同步中…';
+  if (CLOUD.status === 'conflict') return '记录有冲突';
   if (CLOUD.status === 'error') return '同步失败';
   return CLOUD.lastAt ? '已同步 · ' + tsLabel(CLOUD.lastAt) : '已登录';
 }
@@ -294,6 +253,7 @@ function cloudCardHTML() {
       ${CLOUD.pending ? '<span class="chip sm chip-warn">有改动待上传</span>' : ''}
     </div>
     ${CLOUD.error ? `<p class="tiny" style="color:var(--bad);margin-bottom:8px">${esc(CLOUD.error)}</p>` : ''}
+    ${CLOUD.user ? `<div class="row wrap"><button class="btn btn-soft" data-act="cloudLearning">${cloudMeta().includeLearning?'关闭':'开启'}答案与订正同步</button>${CLOUD.status==='conflict'?'<button class="btn btn-ghost" data-act="cloudUseLocal">保留本机，替换云端</button><button class="btn btn-ghost" data-act="cloudUseRemote">采用云端，备份本机</button>':''}</div>` : ''}
     <div class="row wrap">
       ${CLOUD.user
       ? `<button class="btn btn-soft btn-sm" data-act="cloudSyncNow">立即同步</button>
@@ -301,7 +261,7 @@ function cloudCardHTML() {
       : `<button class="btn btn-primary btn-sm" data-act="cloudLoginWechat">微信登录</button>
            <button class="btn btn-ghost btn-sm" data-act="cloudOpenLogin">手机号登录</button>`}
     </div>
-    <p class="tiny muted" style="margin-top:9px">登录后，答题进度、错题标记与每日统计在手机和电脑间合并同步；题库本身随应用发布，不占用云端空间。</p>`;
+    <p class="tiny muted" style="margin-top:9px">默认同步累计进度、标记与每日统计；首次答案、订正和排程仅在本机及完整备份中。单独开启后才会同步这些学习内容，请勿填写个人敏感信息。记录冲突时保留两份供选择。</p>`;
 }
 
 /* ---------- 登录面板 ---------- */
@@ -311,7 +271,7 @@ function openCloudSheet() {
   if (!CLOUD.enabled) {
     $('#sheetBody').innerHTML = `<div class="empty"><b>本地文件版不支持云同步</b>用发布链接打开即可登录；数据仍保存在本机浏览器。</div>`;
   } else if (CLOUD.user) {
-    $('#sheetBody').innerHTML = `
+    $('#sheetBody').innerHTML = cloudCardHTML() + `
       <div class="row wrap" style="margin-bottom:12px">
         <span class="chip chip-ok">已登录</span>
         <b>${esc(cloudUserLabel())}</b>
@@ -325,10 +285,10 @@ function openCloudSheet() {
         <button class="btn btn-primary btn-sm" data-act="cloudSyncNow">立即同步</button>
         <button class="btn btn-ghost btn-sm" data-act="cloudLogout">退出登录</button>
       </div>
-      <p class="tiny muted" style="margin-top:12px">退出后本机进度保留，只是不再与云端合并。</p>`;
+      <p class="tiny muted" style="margin-top:12px">退出后本机进度保留，只是不再与云端核对同步。</p>`;
   } else {
     $('#sheetBody').innerHTML = `
-      <p class="small" style="margin-bottom:14px">登录后，答题进度与错题标记会在手机、电脑之间自动合并。未登录也可正常刷题，数据留在本机。</p>
+      <p class="small" style="margin-bottom:14px">登录后，答题进度与错题标记会在手机、电脑之间核对同步。未登录也可正常刷题，数据留在本机。</p>
       <button class="btn btn-primary btn-block" data-act="cloudLoginWechat">微信扫码 / 一键登录</button>
       <div class="divider"></div>
       <label class="tiny muted" for="cloudPhone">手机号登录</label>

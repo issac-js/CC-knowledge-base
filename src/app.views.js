@@ -20,7 +20,7 @@ const NAVS = [
 function currentView() {
   const h = location.hash.replace(/^#\/?/, '');
   const seg = h.split('?')[0] || 'home';
-  return NAVS.some(n => n.id === seg) ? seg : 'home';
+  return seg==='scenario' && scenarioState ? 'scenario' : NAVS.some(n => n.id === seg) ? seg : 'home';
 }
 function queryParams() {
   const h = location.hash;
@@ -73,12 +73,13 @@ function viewHome() {
   const wrong = BANK.items.filter(i => { const c = PH.cards[i.id]; return c && c.a > 0 && c.c / c.a < 0.5; });
 
   return `
+  ${learningHomeHTML()}
   <section class="hero">
     <div class="hero-in">
       <div class="hero-main">
         <div class="hero-kicker">NYU Shanghai · Campus Safety · E118</div>
         <h1>指挥中心业务知识库</h1>
-        <p>${BANK.source.code || 'NYUSH-SAFETY-201'} · 共 ${total} 个业务条目、${BANK.topics.length} 个主题。刷题记进度、题库按主题梳理、正向检索与反查双向定位。</p>
+        <p>${esc(BANK.source.code || 'NYUSH-SAFETY-201')} · 共 ${total} 个业务条目、${BANK.topics.length} 个主题。刷题记进度、题库按主题梳理、正向检索与反查双向定位。</p>
         <div class="hero-actions">
           ${SES && nextItem
       ? `<button class="btn btn-light" data-act="resume">继续上次 · ${esc(nextItem.title)}</button>
@@ -89,14 +90,14 @@ function viewHome() {
       </div>
       <div class="hero-side">
         <div class="hero-ring" style="--pct:${pct}%">
-          <div><b>${pct}%</b><small>已掌握</small></div>
+          <div><b>${pct}%</b><small>回忆较稳</small></div>
         </div>
       </div>
     </div>
   </section>
 
   <section class="kpis">
-    <div class="kpi k-brand"><div class="k-label">已掌握</div><div class="k-val">${m}</div><div class="k-sub">共 ${total} 条 · ${pct}%</div></div>
+    <div class="kpi k-brand"><div class="k-label">回忆较稳</div><div class="k-val">${m}</div><div class="k-sub">共 ${total} 条 · ${pct}%</div></div>
     <div class="kpi k-warn"><div class="k-label">学习中</div><div class="k-val">${l}</div><div class="k-sub">练过但未稳固</div></div>
     <div class="kpi"><div class="k-label">未开始</div><div class="k-val">${nw}</div><div class="k-sub">尚未作答</div></div>
     <div class="kpi ${acc !== null && acc >= 75 ? 'k-ok' : ''}"><div class="k-label">总正确率</div><div class="k-val">${acc === null ? '—' : acc + '%'}</div><div class="k-sub">今日 ${ts.a} 题 · ${ts.a ? Math.round(ts.c / ts.a * 100) + '%' : '未开始'}</div></div>
@@ -109,7 +110,7 @@ function viewHome() {
         <button class="btn btn-sm btn-ghost" data-act="gotoLibrary">全部题库</button>
       </div>
       ${topics.map(t => `
-        <div class="topic-row" data-topic="${t.id}">
+        <div class="topic-row" data-topic="${esc(t.id)}">
           <div class="t-name">${esc(t.name)}<span class="chip sm">${t.count}</span></div>
           <div class="t-meta">${t.done}/${t.count} · ${t.p}%</div>
           <div class="bar ${t.p >= 80 ? 'ok' : ''}"><i style="width:${t.p}%"></i></div>
@@ -148,6 +149,7 @@ function setupHTML() {
   const scopeCount = buildIds(true).length;
   const ranges = [
     ['all', '全部题库', total],
+    ['due', '到期复习', dueIds().length], ['retest', '订正复测', retestIds().length],
     ['unmastered', '未掌握', BANK.items.filter(i => itemStatus(i.id) !== 'ok').length],
     ['wrong', '错题本', BANK.items.filter(i => { const c = PH.cards[i.id]; return c && c.a > 0 && c.c / c.a < 0.5; }).length],
     ['flagged', '标记', BANK.items.filter(i => (PH.cards[i.id] || {}).f).length]
@@ -173,7 +175,7 @@ function setupHTML() {
         <label>主题筛选（可选）</label>
         <select id="setupTopic">
           <option value="">不限主题</option>
-          ${BANK.topics.map(t => `<option value="${t.id}" ${ST.topic === t.id ? 'selected' : ''}>${esc(t.name)}（${BANK.items.filter(i => i.topic === t.id).length}）</option>`).join('')}
+          ${BANK.topics.map(t => `<option value="${esc(t.id)}" ${ST.topic === t.id ? 'selected' : ''}>${esc(t.name)}（${BANK.items.filter(i => i.topic === t.id).length}）</option>`).join('')}
         </select>
       </div>
       <div class="field">
@@ -193,11 +195,11 @@ function setupHTML() {
       <div class="field">
         <label>作答方式</label>
         <div class="seg" data-seg="mode">
-          <button data-v="write" aria-pressed="${ST.mode === 'write'}">作答判分</button>
+          <button data-v="write" aria-pressed="${ST.mode === 'write'}">要点核对</button>
           <button data-v="recall" aria-pressed="${ST.mode === 'recall'}">回忆自评</button>
         </div>
         <p class="tiny muted" style="margin-top:6px">${ST.mode === 'write'
-      ? '写下答案，规则引擎按「要点覆盖率」与关键数字判分，可人工改判。'
+      ? '写下答案，只核对文字覆盖与数字，不能理解完整语义；请结合参考复核。'
       : '先在心里回忆，再显示答案自评三档，适合快速过题。'}</p>
       </div>
     </div>
@@ -205,7 +207,7 @@ function setupHTML() {
     <div class="divider"></div>
     <div class="row wrap">
       <button class="btn btn-primary" data-act="start">开始练习</button>
-      <span class="small muted">判分为规则引擎（非 AI），用于自测定位，不替代人工核对。</span>
+      <span class="small muted">覆盖分仅供定位要点，不代表语义正确或实际处置能力。</span>
     </div>
   </section>`;
 }
@@ -213,7 +215,9 @@ function setupHTML() {
 function buildIds(countOnly) {
   let pool = BANK.items.slice();
   const r = ST.range;
-  if (r === 'unmastered') pool = pool.filter(i => itemStatus(i.id) !== 'ok');
+  if (r === 'due') pool = pool.filter(i=>dueIds().includes(i.id));
+  else if (r === 'retest') pool = pool.filter(i=>retestIds().includes(i.id));
+  else if (r === 'unmastered') pool = pool.filter(i => itemStatus(i.id) !== 'ok');
   else if (r === 'wrong') pool = pool.filter(i => { const c = PH.cards[i.id]; return c && c.a > 0 && c.c / c.a < 0.5; });
   else if (r === 'flagged') pool = pool.filter(i => (PH.cards[i.id] || {}).f);
   if (ST.topic) pool = pool.filter(i => i.topic === ST.topic);
@@ -223,17 +227,6 @@ function buildIds(countOnly) {
   return countOnly ? pool : pool.map(i => i.id);
 }
 
-function startSession() {
-  const ids = buildIds();
-  if (!ids.length) { toast('该范围没有可练的题目，换个范围试试'); return; }
-  SES = {
-    ids, idx: 0, results: {}, drafts: {}, startedAt: Date.now(),
-    mode: ST.mode, order: ST.order, range: ST.range, topic: ST.topic || ''
-  };
-  saveSession();
-  go('#/practice');
-  render();
-}
 
 function quizTopHTML() {
   const total = SES.ids.length;
@@ -267,6 +260,7 @@ function revealHTML(item, res) {
 
   return `
   <div class="reveal">
+  ${knowledgeHTML(item)}
     <div class="block">
       <div class="block-h">答题要点 <span class="sub">逐条对照${res && res.per ? '，绿底为已命中' : ''}</span></div>
       <ul class="bullets">
@@ -301,7 +295,7 @@ function revealHTML(item, res) {
           </div>
           <div class="reason-cell">
             <h4>特殊情况 · 易错陷阱</h4>
-            <ul>${(item.special.length ? item.special : [{ text: '本题无特殊情形，按标准答案执行即可。' }]).map(s => `<li>${esc(s.text)}</li>`).join('')}</ul>
+            <ul>${(item.special.length ? item.special : [{ text: '当前未列出特殊情形；请核对适用条件，不能据此排除例外。' }]).map(s => `<li>${esc(s.text)}</li>`).join('')}</ul>
           </div>
         </div>
       </div>
@@ -351,13 +345,13 @@ function viewPractice() {
   const card = PH.cards[id] || {};
   const topic = topicName(item.topic);
 
-  const gradeBtns = (cur) => [[2, '掌握'], [1, '模糊'], [0, '未掌握']]
+  const gradeBtns = (cur) => [[2, '自评正确'], [1, '模糊'], [0, '需重练']]
     .map(([g, l]) => `<button class="grade ${cur === g ? 'on' : ''}" data-grade="${g}" data-g="${g}">${l}</button>`).join('');
 
   const answerZone = MODE === 'write'
     ? (graded ? ''
       : `<div class="answer-foot">
-           <button class="btn btn-primary" data-act="submit">提交判分</button>
+           <button class="btn btn-primary" data-act="submit">提交核对</button>
            <button class="btn btn-ghost btn-sm" data-act="giveup">不会，直接看答案</button>
            <span class="tip">Ctrl / ⌘ + Enter 提交</span>
          </div>`)
@@ -378,7 +372,7 @@ function viewPractice() {
   const verdict = graded ? (() => {
     const v = res.g;
     const cls = v === 2 ? 'is-ok' : v === 1 ? 'is-mid' : 'is-bad';
-    const text = v === 2 ? '掌握' : v === 1 ? '模糊' : '未掌握';
+    const text = res.reviewRequired ? '表述待复核' : res.auto === false ? '人工评价' : '文字覆盖参考';
     const score = res.pct != null ? res.pct : (v === 2 ? 100 : v === 1 ? 60 : 20);
     let note;
     if (res.auto === false) note = res.enginePct != null ? `人工改判 · 引擎原判 ${res.enginePct} 分` : '人工自评，已计入进度';
@@ -420,10 +414,11 @@ function viewPractice() {
       </details>`}
     </div>
     <div class="answer-zone">
-      ${!showAnswer && MODE === 'write' ? `<textarea class="answer" id="answerBox" placeholder="用自己的话写出要点：结论 + 条件 + 数字。不确定也先写，判分会告诉你漏了哪几条。">${esc(SES.drafts[id] || '')}</textarea>` : ''}
+      ${!showAnswer && MODE === 'write' ? `<textarea class="answer" id="answerBox" maxlength="4000" placeholder="用自己的话写出要点：结论 + 条件 + 数字。不确定也先写，判分会告诉你漏了哪几条。">${esc(SES.drafts[id] || '')}</textarea>` : ''}
       ${answerZone}
       ${verdict}
       ${showAnswer ? revealHTML(item, graded ? res : null) : ''}
+      ${graded ? learningResultHTML(res) : ''}
     </div>
   </article>
 
