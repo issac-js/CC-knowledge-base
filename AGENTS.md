@@ -1,0 +1,77 @@
+# AGENTS.md
+
+给 AI 编码代理（Codex / Claude Code 等）的项目说明。人类请看 `README.md`。
+
+## 这是什么
+
+单页、零框架、可离线运行的业务知识库应用：刷题、题库浏览、正向/反向检索、多格式导入导出、云同步。
+产物是**一个 HTML 文件**（样式、脚本、题库、云 SDK 全部内联），构建脚本用 Python 拼接。
+
+## 构建与验证
+
+```bash
+python build.py            # → E118指挥中心业务知识库.html（并同步 dist/index.html）
+python build.py --no-dist  # 只出根目录文件
+```
+
+- 无第三方 Python 依赖，Python 3.9+。
+- 仓库内只有 `build/data.sample.json`（8 条样例）。有 `build/data.json` 时优先用它（本地完整题库，**不入库**）。
+- `vendor/workbuddy-cloud-sdk.js` 缺失时会自动从 jsdelivr 下载；离线失败则产物不含云能力，应用仍可本地使用。
+- 验证方式：直接用浏览器打开产物（`file://` 可用），控制台应无报错；至少走一遍「开始练习 → 提交/看答案 → 改判 → 下一题」。
+
+## 代码结构
+
+| 文件 | 职责 |
+|---|---|
+| `src/template.html` | 页面骨架，含 `/*__CSS__*/`、`/*__SDK__*/`、`__BANK_JSON__`、`/*__APP__*/` 四个占位符 |
+| `src/style.css` | 全部样式，CSS 变量双主题（`html[data-theme]`） |
+| `src/app.core.js` | 工具、状态、进度读写、高亮、判分引擎、存储键 |
+| `src/app.views.js` | 概览页、刷题页（会话、判定、解题思路） |
+| `src/app.views2.js` | 题库、检索、数据页、详情抽屉 |
+| `src/app.export.js` | MD / DOCX(手写 OOXML) / PDF(打印) / PNG(Canvas) |
+| `src/app.import.js` | MD/DOCX/PDF/JSON 导入 + 题库与进度校验 |
+| `src/app.cloud.js` | 云同步：登录、合并、上传 |
+| `src/app.boot.js` | 路由（hash）、事件委托、快捷键、启动 |
+
+拼接顺序见 `build.py` 的 `js_parts`，文件之间**共享顶层作用域**（同处一个 `<script>`），因此：
+- 不要重复声明同名 `const/let/function`；
+- 后面的文件可以直接调用前面文件的函数，反之依赖「函数声明提升」。
+
+## 编码约定
+
+- 无框架、无打包器、无 CDN 运行时依赖。新增依赖必须内联或说明理由。
+- DOM 事件统一走 `app.boot.js` 的委托（`[data-act]`、`[data-open]`、`[data-grade]` 等），不要在视图函数里绑全局监听。
+- 视图函数返回 HTML 字符串；渲染 = 重新生成整段 HTML。保持无状态。
+- 样式只用 CSS 变量（`--brand`、`--surface`、`--line`…），不要写死颜色，否则深色模式会坏。
+- 中文文案保持克口语化、短句；数字与专有名词用 `<b class="hl-num">` 一类高亮由 `rich()` 自动处理，勿手写高亮。
+
+## 数据与隐私红线
+
+- **绝不提交** `build/data.json`、`build/parsed.json`、`dist/`、根目录产物 HTML、`.workbuddy/`、`.wbapp_*.genie`。
+  完整题库含校内处置流程、岗位电话、人员分工，只存在于本机。
+- 样例数据只允许保留脱敏的 8 条；新增样例不要带入真实手机号/个人姓名。
+- 云配置里的 `publishableKey` 是**可公开**的前端标识（服务端按 Origin 校验），但不要打印到日志或提交新密钥。
+
+## 判分与检索的既有口径（改动需谨慎）
+
+- 判分：要点「字符二元组覆盖率 / 0.55」归一到 100；关键数字全错时该要点封顶 0.15；≥75 掌握、≥45 模糊。
+- 人工改判：分数直接映射 100/60/20，原引擎分保留在 `enginePct`，要点命中标记清空（`per = null`）。
+- 检索：字段加权 + 中文双字 IDF；纯数字/英文走精确子串；反向检索提高答案/步骤权重。
+- 任何改动都要跑一遍「写答案判分 + 改判 + 回忆自评」三条路径，确认 `PH.cards[id].c ≤ a` 且首页正确率不跳变。
+
+## 常见任务
+
+| 任务 | 改哪里 |
+|---|---|
+| 加/改题目 | `build/data.json`（本地）→ `python build.py`；仓库内改 `data.sample.json` 需同步 schema |
+| 调整主题分类 | `build/enrich.py` 的 `TOPICS` / `TMAP`，或 `data.json` 的 `topic` 字段 |
+| 改界面样式 | `src/style.css`（先改变量，再改组件） |
+| 改导出格式 | `src/app.export.js`（DOCX 是手写 OOXML + store ZIP，注意 CRC 与 XML 转义） |
+| 改导入解析 | `src/app.import.js`（`validateBank`/`sanitizeProgress` 是安全边界，不要绕过） |
+| 改云同步 | `src/app.cloud.js`（表 `e118_progress`，RLS 限本人；写入走 RPC `e118_save_progress`） |
+
+## 已知边界
+
+- PDF 导入靠文本层重建，字体缺 ToUnicode 时会漏条目，不要为此引入 OCR 依赖。
+- PNG 导入只做图片归档，不解析为题目。
+- 产物必须保持单文件可 `file://` 打开；任何改动后都要验证这一点。
