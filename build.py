@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 import hashlib
+import argparse
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(BASE, 'src')
@@ -22,7 +23,7 @@ BUILD = os.path.join(BASE, 'build')
 OUT = os.path.join(BASE, 'E118指挥中心业务知识库.html')
 
 js_parts = [
-    'lib/ts-fsrs.js', 'app.core.js', 'app.learning.js', 'app.views.js', 'app.views2.js', 'app.export.js',
+    'lib/ts-fsrs.js', 'app.core.js', 'app.learning.js', 'app.teaching.js', 'app.quick-data.js', 'app.quick.js', 'app.views.js', 'app.views2.js', 'app.export.js',
     'app.import.js', 'app.cloud.js', 'app.boot.js',
 ]
 
@@ -47,12 +48,21 @@ def ensure_sdk():
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--no-dist', action='store_true')
+    parser.add_argument('--require-full', action='store_true', help='生产构建必须存在本地完整题库')
+    parser.add_argument('--expected-count', type=int, help='核对预计题库条数，防止发布时误换库')
+    args = parser.parse_args()
     tpl = open(os.path.join(SRC, 'template.html'), encoding='utf-8').read()
     css = open(os.path.join(SRC, 'style.css'), encoding='utf-8').read()
     js = '\n\n'.join(open(os.path.join(SRC, f), encoding='utf-8').read() for f in js_parts)
 
     data_path, is_sample = pick_data()
+    if args.require_full and is_sample:
+        raise SystemExit('拒绝生产构建：缺少本地 build/data.json；样例包不能覆盖线上完整题库')
     data = json.load(open(data_path, encoding='utf-8'))
+    if args.expected_count is not None and len(data.get('items', [])) != args.expected_count:
+        raise SystemExit('题库条数与预期不符，已停止构建')
     payload = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
 
     sdk = ensure_sdk().replace('</script', '<\\/script')
@@ -71,7 +81,7 @@ def main():
         os.path.basename(OUT), len(html.encode('utf-8')) / 1024,
         len(data.get('items', [])), '样例题库' if is_sample else '完整题库'))
 
-    if '--no-dist' in sys.argv:
+    if args.no_dist:
         return
 
     dist = os.path.join(BASE, 'dist')

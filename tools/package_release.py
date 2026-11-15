@@ -42,7 +42,7 @@ def main():
     files = {'index.html':html, 'sync-v2.sql':sources['release/sync-v2.sql'], 'WORKBUDDY_HANDOFF.md':sources['release/WORKBUDDY_HANDOFF.md']}
     for p in (ROOT/'src/lib').glob('*.LICENSE'):
         files['licenses/'+p.name] = p.read_bytes()
-    manifest = {'version':version, 'status':'local candidate; not uploaded or published', 'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(), 'source_sha256':tree_hash,'sample_only':True,'sample_count':8,'required_before_cloud_release':'apply sync-v2.sql and verify with isolated accounts at the existing authorized Origin','files':{name:digest(data) for name,data in files.items()}}
+    manifest = {'version':version, 'status':'WorkBuddy candidate; not imported or published by this tool', 'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(), 'source_sha256':tree_hash,'sample_only':True,'sample_count':8,'required_before_cloud_release':'rebuild from source with authorized local full bank using --require-full --expected-count 107; preserve existing domain and v2 RPC', 'requires_new_database_migration':False,'files':{name:digest(data) for name,data in files.items()}}
     files['release.json']=(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode()
     out=ROOT/'dist';out.mkdir(exist_ok=True)
     archive(out/f'workbuddy-{version}.zip',files)

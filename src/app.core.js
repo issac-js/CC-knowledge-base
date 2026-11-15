@@ -131,36 +131,32 @@ function saveSession() { if(SES)return saveJSON(LS.session,SES);if(storageBlocke
 /* ---------- 高亮渲染（重点加粗上色）---------- */
 const NUM_PAT = '\\d{1,2}:\\d{2}|\\d{3,4}-\\d{7,8}|\\d+(?:\\.\\d+)?\\s*(?:单|名|人|天|小时|分钟|分|秒|点|层|元|米|号|台|个|张|次|行|楼|周|月|年|岁|间|倍|码|公里|处|盏|套|份|批|项|条|家|所|辆|平方米)';
 const LAT_PAT = '[A-Za-z][A-Za-z0-9\\-\\._/]{1,}';
-const EMPH_WORDS = ['第一时间', '立即上报', '必须', '严禁', '禁止', '不得', '仅限', '唯一', '立即', '无需', '不可', '只能', '全程', '当场'];
 
 const hlCache = new WeakMap();
 function hlRegex(item) {
   if (hlCache.has(item)) return hlCache.get(item);
-  const toks = (item.keywords || []).filter(k => k && k.length >= 3 && k.length <= 22)
-    .sort((a, b) => b.length - a.length)
-    .map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const parts = [];
-  if (toks.length) parts.push('(' + toks.join('|') + ')');
-  parts.push('(' + NUM_PAT + ')');
-  parts.push('(' + LAT_PAT + ')');
-  parts.push('(' + EMPH_WORDS.join('|') + ')');
-  const re = new RegExp(parts.join('|'), 'g');
-  hlCache.set(item, re);
-  return re;
+  const escapeRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const words=(item.keywords||[]).filter(k=>typeof k==='string'&&k.length>=3&&k.length<=22).sort((a,b)=>b.length-a.length).slice(0,40).map(escapeRe);
+  const boundaries='(?:未经[^，。；！？\\n]{0,12}(?:不得|不能)|(?:必须|严禁|禁止|不得|仅限|只有|除非|无需|不必)[^，。；！？\\n]{0,20})';
+  const parts=['(?<boundary>'+boundaries+')','(?<number>'+NUM_PAT+')'];
+  if(words.length)parts.push('(?<keyword>'+words.join('|')+')');
+  parts.push('(?<latin>'+LAT_PAT+')');
+  const re=new RegExp(parts.join('|'),'g');hlCache.set(item,re);return re;
 }
-function rich(text, item) {
-  const safe = esc(text);
-  if (!item) return safe;
-  const re = hlRegex(item);
-  re.lastIndex = 0;
-  return safe.replace(re, (m, kw, num, lat, emph) => {
-    if (kw) return '<b class="hl">' + m + '</b>';
-    if (num) return '<b class="hl-num">' + m + '</b>';
-    if (lat) return '<b class="hl-lat">' + m + '</b>';
-    if (emph) return '<b class="hl-emph">' + m + '</b>';
-    return m;
-  });
+function rich(text,item) {
+  const raw=String(text==null?'':text);if(!item)return esc(raw);
+  const re=hlRegex(item);re.lastIndex=0;
+  let result='',offset=0,count=0;
+  // Escape each source span before markup; never match inside escaped HTML entities.
+  for(const match of raw.matchAll(re)){
+    result+=esc(raw.slice(offset,match.index));
+    const group=match.groups,cls=group.boundary?'hl-emph':group.number?'hl-num':group.keyword?'hl':'hl-lat';
+    result+=count++<6?'<b class="'+cls+'">'+esc(match[0])+'</b>':esc(match[0]);
+    offset=match.index+match[0].length;
+  }
+  return result+esc(raw.slice(offset));
 }
+
 function stripMd(s) { return String(s || '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1'); }
 
 /* ---------- 判分引擎（规则型，非 AI）---------- */

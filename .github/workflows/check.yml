@@ -19,7 +19,9 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/cc-tools" playwright@1.58.2 @electric-sql/pglite@0.3.14 --no-audit --no-fund
           "$RUNNER_TEMP/cc-tools/node_modules/.bin/playwright" install --with-deps chromium
       - name: Browser acceptance
-        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/cc-tools/node_modules/playwright" node tests/browser.cjs
+        run: |
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/cc-tools/node_modules/playwright" node tests/browser.cjs
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/cc-tools/node_modules/playwright" node tests/quick-browser.cjs
       - name: SQL contract
         run: PGLITE_MODULE="$RUNNER_TEMP/cc-tools/node_modules/@electric-sql/pglite" node tests/sync-sql.cjs
       - run: python tools/package_release.py

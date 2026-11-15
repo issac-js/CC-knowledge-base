@@ -1,0 +1,17 @@
+{
+  "version": "2.1.0-rc.1",
+  "status": "WorkBuddy candidate; not imported or published by this tool",
+  "base_commit": "584b32e8507c8e0fb7c0b46acb044dada3170885",
+  "source_sha256": "e1618440f0ed2d669f9cd790a6e32a0622737cccec8db504c943bd94c9eb8933",
+  "sample_only": true,
+  "sample_count": 8,
+  "required_before_cloud_release": "rebuild from source with authorized local full bank using --require-full --expected-count 107; preserve existing domain and v2 RPC",
+  "requires_new_database_migration": false,
+  "files": {
+    "index.html": "9c63e5583194aa5093070d09b9b415c8f8e2f1c6a12be5da8fb7ba4a7f71349c",
+    "sync-v2.sql": "5826e21cd479439b3afaf2a976543b1f18bc018c9b8f8d59926ca842cdbbadf1",
+    "WORKBUDDY_HANDOFF.md": "40c304b14bdb8e21c482e875d8e8366595144c5574fe085a5e50a942d381c943",
+    "licenses/workbuddy-cloud-sdk.js.LICENSE": "39d600a7fe7101309ac9aba2d7f454779709689fa239b9c253cf5c693dda2d41",
+    "licenses/ts-fsrs.js.LICENSE": "8b83a73dd2894ff553d6de6113064b3ad9dfad3f839837b61f3b183881131d01"
+  }
+}

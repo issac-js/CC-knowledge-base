@@ -1,5 +1,5 @@
 /* Learning records stay local unless the user explicitly enables cloud learning sync. */
-const APP_VERSION = '2.0.0-rc.1';
+const APP_VERSION = '2.1.0-rc.1';
 const MAX_ATTEMPTS = 5000;
 function emptyLearning() { return { attempts: [], schedule: {} }; }
 function learningState() { return PH.learning || (PH.learning = emptyLearning()); }
@@ -74,13 +74,13 @@ function retestIds(now=Date.now()) {
 function learningHomeHTML() {
   const scenarioDue=SCENARIOS.filter(q=>{const c=learningState().schedule[scheduleKey(q.id,'scenario')];return c&&Date.parse(c.due)<=Date.now();}).length;
   const due=dueIds(),retest=retestIds(),fresh=BANK.items.filter(i=>!learningState().schedule[scheduleKey(i.id)]);
-  return `${storageBlocked?'<section class="card"><p>本机原记录需要修复，已暂停写入。请到数据页导出原始备份，修复后重新导入。</p></section>':''}<section class="card"><div class="sec-head"><h2>今天练什么</h2><span class="chip">${APP_VERSION}</span></div><p class="small muted">历史正确率只反映作答记录。回忆评级决定下次复习；情境练习单独记录。</p><div class="row wrap"><button class="btn btn-primary" data-act="learnDue" ${due.length?'':'disabled'}>到期复习 ${due.length}</button><button class="btn btn-soft" data-act="learnRetest" ${retest.length?'':'disabled'}>订正后复测 ${retest.length}</button><button class="btn btn-ghost" data-act="learnNew" ${fresh.length?'':'disabled'}>新复习卡 ${fresh.length}</button><button class="btn btn-ghost" data-act="scenarioStart">条件变式${scenarioDue ? ` · 到期 ${scenarioDue}` : ''}</button></div><p class="tiny muted">旧作答次数保留；新复习卡表示尚未明确评级，不代表从未学过。首次答案、订正与复习卡进入完整备份；云同步需单独开启。</p></section>`;
+  return `${storageBlocked?'<section class="card"><p>本机原记录需要修复，已暂停写入。请到数据页导出原始备份，修复后重新导入。</p></section>':''}<section class="card"><div class="sec-head"><h2>今天练什么</h2><span class="chip">${APP_VERSION}</span></div><p class="small muted">答过几次、答对几次，是练习记录。按这次记得怎样安排下次复习；情境练习另记。</p><div class="row wrap"><button class="btn btn-primary" data-act="learnDue" ${due.length?'':'disabled'}>到期复习 ${due.length}</button><button class="btn btn-soft" data-act="learnRetest" ${retest.length?'':'disabled'}>订正后复测 ${retest.length}</button><button class="btn btn-ghost" data-act="learnNew" ${fresh.length?'':'disabled'}>新复习卡 ${fresh.length}</button><button class="btn btn-ghost" data-act="scenarioStart">条件变式${scenarioDue ? ` · 到期 ${scenarioDue}` : ''}</button></div><p class="tiny muted">以前的记录保留。“新复习卡”表示还没选过记忆难度。首次答案和订正可导出备份；上传云端需单独开启。</p></section>`;
 }
 function learningResultHTML(res) {
   const a=attemptById(res.attemptId);if(!a)return '<p class="small muted">旧会话没有首次答案档案，可重新练习；历史成绩保留。</p>';
   const missing=(res.per||[]).map((p,i)=>!p.hit?`第${i+1}个要点`:null).filter(Boolean).slice(0,2);
   const draft=(SES.correctionDrafts||{})[a.id]||'';
-  return `<section class="learning-panel"><p class="small">${a.assisted?'使用提示或参考后完成':'首次独立作答'} · ${new Date(a.at).toLocaleString('zh-CN')}</p><details><summary>查看首次答案（保留原样）</summary><p class="preserve">${esc(a.text||'回忆自评，未记录原话')}</p></details>${res.reviewRequired?'<p class="chip chip-warn">否定、权限或数字表述需要核对；本次按重新学习排程，不自动认定正确。</p>':''}${missing.length?`<p>下一步：重点核对${esc(missing.join('、'))}的条件与行动，再收起参考用自己的话重说。</p>`:''}<p class="tiny muted">文字覆盖分不理解语义，不证明处置正确。纠正系统误判可用上方改判；看完答案后学会了请记为订正。</p><label for="correctionBox">我的订正</label><textarea id="correctionBox" class="answer" maxlength="4000" placeholder="写一个需要调整的地方、原因和下一步">${esc(draft)}</textarea><button class="btn btn-soft" data-act="saveCorrection" data-id="${a.id}">保存订正，24小时后复测</button>${a.corrections.map(c=>`<p class="small preserve">${esc(c.text)}<br><span class="muted">${c.resolvedBy?'已独立复测':`待复测：${new Date(c.due).toLocaleString('zh-CN')}`}</span></p>`).join('')}<p>按这次首次表现安排下次复习（不直接换算覆盖分）：</p>${a.rating?`<p>已评级 · ${['','重新学习','吃力','想起来了','轻松'][a.rating]} · 下次 ${new Date(learningState().schedule[scheduleKey(a.itemId,a.kind)].due).toLocaleString('zh-CN')}</p>`:`<div class="row wrap">${[[1,'重新学习'],[2,'吃力'],[3,'想起来了'],[4,'轻松']].map(([v,t])=>`<button class="btn btn-ghost" data-act="rateRecall" data-id="${a.id}" data-rating="${v}">${t}</button>`).join('')}</div>`}</section>`;
+  return `<section class="learning-panel"><p class="small">${a.assisted?'使用提示或参考后完成':'首次独立作答'} · ${new Date(a.at).toLocaleString('zh-CN')}</p><details><summary>查看首次答案（保留原样）</summary><p class="preserve">${esc(a.text||'回忆自评，未记录原话')}</p></details>${res.reviewRequired?'<p class="chip chip-warn">否定、权限或数字表述需要核对；本次按重新学习排程，不自动认定正确。</p>':''}${missing.length?`<p>下一步：重点核对${esc(missing.join('、'))}的条件与行动，再收起参考用自己的话重说。</p>`:''}<p class="tiny muted">系统只看文字要点有没有出现，可能看错。系统误判可用上方改判；看过答案才想起来的，记在订正里。</p><label for="correctionBox">我的订正</label><textarea id="correctionBox" class="answer" maxlength="4000" placeholder="写一个需要调整的地方、原因和下一步">${esc(draft)}</textarea><button class="btn btn-soft" data-act="saveCorrection" data-id="${a.id}">保存订正，24小时后复测</button>${a.corrections.map(c=>`<p class="small preserve">${esc(c.text)}<br><span class="muted">${c.resolvedBy?'已独立复测':`待复测：${new Date(c.due).toLocaleString('zh-CN')}`}</span></p>`).join('')}<p>回想你看答案前记得怎样，再选一次难度：</p>${a.rating?`<p>已评级 · ${['','重新学习','吃力','想起来了','轻松'][a.rating]} · 下次 ${new Date(learningState().schedule[scheduleKey(a.itemId,a.kind)].due).toLocaleString('zh-CN')}</p>`:`<div class="row wrap">${[[1,'重新学习'],[2,'吃力'],[3,'想起来了'],[4,'轻松']].map(([v,t])=>`<button class="btn btn-ghost" data-act="rateRecall" data-id="${a.id}" data-rating="${v}">${t}</button>`).join('')}</div>`}</section>`;
 }
 // Fictional teaching examples: no personal data or operational instructions.
 const SCENARIOS=[
@@ -125,7 +125,7 @@ function restoreBackup(j) {
  if(j.settings)values[LS.settings]=sanitizeSettings(j.settings);
  if(!Object.keys(values).length)throw new Error('备份里没有可恢复的内容');
  values[LS.session]=null;commitStorage(values,'恢复备份');storageBlocked=false;
- BANK=bank;PH=values[LS.progress]||PH;ST=values[LS.settings]||ST;SES=null;scenarioState=null;saveScenario();SIDX=null;
+ BANK=bank;PH=values[LS.progress]||PH;ST=values[LS.settings]||ST;SES=null;scenarioState=null;saveScenario();quickInvalidate();SIDX=null;
  Object.keys(TOPIC_MAP).forEach(k=>delete TOPIC_MAP[k]);BANK.topics.forEach(t=>{TOPIC_MAP[t.id]=t;});
 }
 function learningAction(act) {
@@ -163,7 +163,7 @@ function learningAction(act) {
 function knowledgeHTML(item) {
  const labels={conditions:'适用条件',rationale:'原因与依据',authority:'权限与升级',exceptions:'例外',sourceVersion:'来源版本',reviewedAt:'复核日期',contrast:'易混区别'};
  const fields=Object.entries(labels).filter(([k])=>(item.knowledge||{})[k]);
- return `<details class="knowledge"><summary>适用条件、依据与边界</summary>${fields.length?fields.map(([k,l])=>`<p><b>${l}</b>：${esc(item.knowledge[k])}</p>`).join(''):'<p class="muted">本条尚未补充结构化依据，请以当前适用文件和授权为准。</p>'}<p class="small">可选四问：还需确认什么？先做什么？何时升级？如何确认完成？</p></details>`;
+ return `<details class="knowledge"><summary>什么时候用、为什么、要注意什么</summary>${fields.length?fields.map(([k,l])=>`<p><b>${l}</b>：${rich(plainText(item.knowledge[k]),item)}</p>`).join(''):'<p class="muted">本条还没补充这些说明。请结合当前有效文件，确认自己可以处理的范围。</p>'}<p class="small">不确定时可以问自己：还需确认什么？先做什么？何时升级？如何确认完成？</p></details>`;
 }
 
 function saveScenario() {

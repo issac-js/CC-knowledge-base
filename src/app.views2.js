@@ -36,6 +36,7 @@ function viewLibrary() {
   const arr = libItems();
   const counts = BANK.topics.map(t => ({ ...t, n: BANK.items.filter(i => i.topic === t.id).length }));
   return `
+  ${quickEntryHTML()}
   <section class="card">
     <div class="sec-head">
       <div><h2>题库</h2><p class="muted small" style="margin-top:4px">按主题归类，可排序、可检索，点开即是完整答案与解题思路。</p></div>
@@ -238,14 +239,14 @@ function viewSearch() {
   return `
   <section class="card">
     <div class="sec-head">
-      <div><h2>${SRCH.mode === 'fwd' ? '正向查询' : '反向查询'}</h2>
+      <div><h2>${SRCH.mode === 'fwd' ? '按问题找' : '按答案找'}</h2>
       <p class="muted small" style="margin-top:4px">${SRCH.mode === 'fwd'
-      ? '按关键词找题：命中标题、关键词、题干、答案与步骤，按字段权重排序。'
-      : '按答案或现象找题：从答案、步骤、常见问法反查对应条目，并列出相关条目。'}</p></div>
+      ? '输入问题或关键词，在标题、题目、答案和步骤里找。'
+      : '记得一段答案或遇到一种情况？输入几个词，找对应条目和相关内容。'}</p></div>
     </div>
     <div class="seg" style="margin-bottom:13px">
-      <button data-srmode="fwd" aria-pressed="${SRCH.mode === 'fwd'}">正向 · 关键词找题</button>
-      <button data-srmode="rev" aria-pressed="${SRCH.mode === 'rev'}">反向 · 答案/现象找题</button>
+      <button data-srmode="fwd" aria-pressed="${SRCH.mode === 'fwd'}">按问题或关键词找</button>
+      <button data-srmode="rev" aria-pressed="${SRCH.mode === 'rev'}">按答案或情况找</button>
     </div>
     <div class="toolbar">
       <div class="searchbox">

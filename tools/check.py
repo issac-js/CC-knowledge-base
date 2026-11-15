@@ -10,7 +10,7 @@ def run(*args):
     subprocess.run(args, cwd=ROOT, check=True)
 
 def main():
-    for p in [ROOT / 'build.py', *ROOT.glob('tools/*.py')]:
+    for p in [ROOT / 'build.py', *ROOT.glob('tools/*.py'), *ROOT.glob('tests/*.py')]:
         ast.parse(p.read_text(encoding='utf-8'), filename=str(p))
     for p in [*ROOT.glob('src/*.js'), *ROOT.glob('tests/*.cjs')]:
         run('node', '--check', str(p))
@@ -24,6 +24,7 @@ def main():
         run('node', '--check', str(js))
     assert (ROOT / 'dist/index.html').read_bytes() == (ROOT / 'E118指挥中心业务知识库.html').read_bytes()
     run('node', '--test', 'tests/core.cjs')
+    run('python', 'tests/build_guards.py')
     print('PASS: syntax, pinned library integrity, single-file build, core regression checks')
 
 if __name__ == '__main__':

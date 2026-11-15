@@ -84,3 +84,12 @@ python build.py --no-dist  # 只出根目录文件
 - `python tools/package_release.py` 在隔离目录只用8条样例打包；dist与根产物继续不入库。不要把基准Git SHA冒充未提交修改的提交号；交付清单包含实际源码摘要。
 - 新云写入必须用 `release/sync-v2.sql` 的CAS RPC；不能回退盲写旧RPC。数据库SQL、WorkBuddy草稿导入与发布均为不同动作；仅凭本地测试不声称完成线上验证。
 - 旧判分阈值保留为覆盖参考；检测疑似反义/数字问题时记为待复核，不能自动增加独立掌握。旧版逐字段取最大值合并已停用。
+
+## v2.1 白话与快速刷题
+
+- `src/app.teaching.js` 是原文辅助阅读，数字、否定、授权与例外条件必须保留。使用rich渲染重要片段，插入DOM前转义；不要在转义后的实体中再次匹配。
+- `src/app.quick-data.js` 内置18道虚构基础判断题，不冒充107条业务题库的完整题集或正式SOP。`src/app.quick.js` 负责原生dialog与独立sessionStorage暂存，不写PH/FSRS/云数据。
+- 每题必须有明确答案、白话解释、逐项理由、可核对判断步骤、变化条件与记忆提醒。多选采用集合全对；提交后不修改首次选择，错题另开新轮。
+- 本地生产库可选plainGuide/quickQuiz字段，必须绑定itemSourceText的完整原文快照。原文变化时拒绝沿用旧解析；详见docs/QUICK_PRACTICE.md。严禁把本地完整库提交进仓库。
+- 新快练验收 `node tests/quick-browser.cjs`；`python tools/check.py` 运行31项核心回归与3项构建保护。
+- 生产更新必须使用 `python build.py --require-full --expected-count 107`（条数改变须先核对）。GitHub交付ZIP仍只含样例，不能直接覆盖线上完整题库。保留原应用、域名、账号及已安装的v2同步函数；v2.1不新增数据库迁移。

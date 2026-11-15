@@ -1,30 +1,24 @@
-# 2.0.0-rc.1 本地交付验收
+# 2.1.0-rc.1 候选验收
 
-交付状态：本地候选构建与测试完成，提供WorkBuddy导入包、源码包和增量SQL；尚未写入WorkBuddy平台草稿或发布，未执行生产SQL。当前会话只提供本地执行和环境配置工具，没有WorkBuddy项目编辑/部署接口。
+本次完成重点高亮、白话阅读层和独立快速刷题窗口。候选尚未发布到WorkBuddy，未访问真实账号或生产数据库；用户报告原2.0版已在原应用上线。
 
-## 通过
+## 实测通过
 
-- `python tools/check.py`：Python/JS语法、完整拼接脚本语法、固定依赖SHA-256、两份HTML一致性；18项核心回归全部通过。
-- `tests/browser.cjs`：18项HTTP Chromium流程全部通过，包含首次答案不可变、重复提交幂等、改判、订正去重、FSRS明确评级、辅助作答、刷新持久化、回忆自评、延迟复测、情境草稿刷新恢复、分卡、导入XSS阻断、完整备份、历史回看、390px无横向溢出和进度不变量；无未捕获页面异常。测试拦截所有非本机请求，不访问生产服务。
-- `tests/sync-sql.cjs`：在独立PGlite 0.3.14实例执行实际增量SQL，验证初始插入、精确时间戳更新、重复/过期写入拒绝、按用户RLS隔离和匿名拒绝。
-- 浏览器：预装Playwright 1.62.1 + `/usr/bin/chromium`；CI定义另用固定Playwright 1.58.2，该CI尚未在GitHub执行，不声称已通过远端CI。
-- 原始相反语义示例仍可有高文字覆盖，但标记待复核，自动成绩不记正确、FSRS保守Again；不宣称规则已理解所有语义。首页不再把累计词面分直接作为掌握证据。
-- SDK和FSRS来自官方npm tarball，下载时验证SHA-512 integrity，构建时验证文件SHA-256；离线构建不再依赖浮动@dev标签。
+- `python tools/check.py`：31项核心回归全部通过，含高亮转义/分组/上限、保留否定与数字、18道基础题结构、筛选组题、严格多选、首次提交幂等、暂存失败、原文变化拒用旧解析与既有云/学习回归。
+- 3项生产构建保护通过：缺少完整库拒绝、题数不符拒绝、匹配的合成完整库成功；均在临时目录使用合成数据，不读取真实内部完整库。
+- `tests/browser.cjs`：原有学习流程18项通过，首次答案/订正/复测/排程/备份与记录回看保留。
+- `tests/quick-browser.cjs`：新增18项通过，覆盖原生模态、筛选、答案提交前隐藏、空答提示、背景快捷键隔离、严格多选、完整解析、重复提交、暂停刷新恢复、错题新轮、单选、判断、不改主记录、320px全屏、深色变量、白话与原文并存、损坏暂存恢复和导入XSS防护；无未捕获页面异常。
+- 新旧浏览器检查均禁止非本机请求。浏览器环境为预装Playwright1.62.1及Chromium；390px浅色、320px深色截图仅为模拟器证据，不是iOS实机。
+- 既有v2同步SQL在隔离PGlite0.3.14中验证；本次SQL内容不变，不新增生产迁移。
 
-## 未验证与发布前提
+## 内容与边界
 
-- `file://` 被云浏览器管理员策略拒绝，不计通过。结构仍为内联单文件，发布前须在允许本地文件的浏览器复核。
-- 未验证真实WorkBuddy账号、Origin、生产RPC返回契约、跨设备登录同步或真实iOS Safari；本次未调用模型。
-- 线上必须先安装 `release/sync-v2.sql` 并在隔离账号验收。旧客户端仍可能使用旧RPC；切换时需关闭旧标签并备份。未执行生产停用/迁移。
-- 新记录是个人自评与规则参考，未取得真实学习效果或岗位能力验证。完整内部题库不在交付包，样例库8条保持不变。
+18道快练为人工编写的虚构基础题，覆盖核实授权、资料隐私、上报交接，每主题每题型各2题。每题有正确答案、白话、逐项理由、判断步骤、变化条件和记忆提醒。尚未将107条生产知识逐条改造成选择题。
 
-## 复现
+全部条目支持通俗阅读层，默认是前三条原文要点与难词替换，完整原文仍可查；不是已完成人工语义改写全部107条。生产配套plainGuide/quickQuiz可在授权本地补充，绑定原文并审核。原8条样例保持不变，无生产题库提交。
 
-```bash
-python tools/check.py
-PLAYWRIGHT_MODULE=/opt/codex/runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright CHROMIUM_PATH=/usr/bin/chromium node tests/browser.cjs
-PGLITE_MODULE=/tmp/cc-sql-check/node_modules/@electric-sql/pglite node tests/sync-sql.cjs
-python tools/package_release.py
-```
+file://仍受云浏览器管理员策略阻止，未计通过；真实Safari、合法Origin账号同步和实际教学效果尚未验证。GitHub CI定义已更新，未将本地结果冒充远端CI结果。
 
-环境专用依赖路径仅用于复现本次结果；CI在runner临时目录安装独立测试工具。应用运行本身不依赖这些路径。
+## 交付
+
+GitHub分支`feat/learning-loop`。新包`delivery/v2.1.0-rc.1/`仅含8条样例；WorkBuddy必须用本机107条库执行`python build.py --require-full --expected-count 107`后发布，不能用样例HTML覆盖线上题库。保留原应用、域名、账号、记录与已安装v2 RPC。本次没有自动发布。

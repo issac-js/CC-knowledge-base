@@ -1,0 +1,23 @@
+{
+  "passed": 18,
+  "results": [
+    "native modal opens and isolates background",
+    "topic/kind filters and answer hidden until submit",
+    "empty submission shows a useful instruction",
+    "quiz shortcuts do not grade the background session",
+    "multi-select extra choices are wrong and submitted picks lock",
+    "every answer shows plain teaching and option reasoning",
+    "repeated submission is idempotent",
+    "Escape pauses and reload restores first answer",
+    "summary and wrong-only retry create a fresh round",
+    "single-choice uses the authored correct answer",
+    "true/false uses explicit submission",
+    "all quick practice leaves original history and SRS unchanged",
+    "320px quick window uses full screen without overflow",
+    "dark theme uses theme variables",
+    "beginner summary and complete original are available in the library",
+    "bad temporary state never breaks the main app",
+    "curated bank questions load and imported teaching cannot execute HTML",
+    "no uncaught browser errors"
+  ]
+}

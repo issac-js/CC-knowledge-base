@@ -73,13 +73,14 @@ function viewHome() {
   const wrong = BANK.items.filter(i => { const c = PH.cards[i.id]; return c && c.a > 0 && c.c / c.a < 0.5; });
 
   return `
+  ${quickEntryHTML()}
   ${learningHomeHTML()}
   <section class="hero">
     <div class="hero-in">
       <div class="hero-main">
         <div class="hero-kicker">NYU Shanghai · Campus Safety · E118</div>
         <h1>指挥中心业务知识库</h1>
-        <p>${esc(BANK.source.code || 'NYUSH-SAFETY-201')} · 共 ${total} 个业务条目、${BANK.topics.length} 个主题。刷题记进度、题库按主题梳理、正向检索与反查双向定位。</p>
+        <p>${esc(BANK.source.code || 'NYUSH-SAFETY-201')} · 共 ${total} 个业务条目、${BANK.topics.length} 个主题。做题记进度，按主题找内容；输入问题或答案里的词，都能查。</p>
         <div class="hero-actions">
           ${SES && nextItem
       ? `<button class="btn btn-light" data-act="resume">继续上次 · ${esc(nextItem.title)}</button>
@@ -155,6 +156,7 @@ function setupHTML() {
     ['flagged', '标记', BANK.items.filter(i => (PH.cards[i.id] || {}).f).length]
   ];
   return `
+  ${quickEntryHTML()}
   <section class="card">
     <div class="sec-head">
       <div>
@@ -199,7 +201,7 @@ function setupHTML() {
           <button data-v="recall" aria-pressed="${ST.mode === 'recall'}">回忆自评</button>
         </div>
         <p class="tiny muted" style="margin-top:6px">${ST.mode === 'write'
-      ? '写下答案，只核对文字覆盖与数字，不能理解完整语义；请结合参考复核。'
+      ? '先写自己的答案，再对照原文。系统只检查词句和数字，可能看错，需要你核对。'
       : '先在心里回忆，再显示答案自评三档，适合快速过题。'}</p>
       </div>
     </div>
@@ -260,6 +262,7 @@ function revealHTML(item, res) {
 
   return `
   <div class="reveal">
+  ${teachingHTML(item)}
   ${knowledgeHTML(item)}
     <div class="block">
       <div class="block-h">答题要点 <span class="sub">逐条对照${res && res.per ? '，绿底为已命中' : ''}</span></div>
@@ -275,27 +278,27 @@ function revealHTML(item, res) {
     </div>
 
     <div class="block">
-      <div class="block-h">解题思路 <span class="sub">考点拆解 · 判断顺序 · 易错点</span></div>
+      <div class="block-h">解题思路 <span class="sub">先看条件 · 再定行动 · 核对例外</span></div>
       <div class="reasoning">
         <div class="reason-grid">
           <div class="reason-cell">
-            <h4>考点定位</h4>
+            <h4>这题在问什么</h4>
             <div class="chips">${sequence.map(l => `<span class="chip sm chip-brand">${esc(l)}</span>`).join('')}</div>
           </div>
           <div class="reason-cell">
             <h4>答题顺序</h4>
             ${hasLabels
       ? `<div class="flow">${sequence.map((l, i) => `<span class="flow-i">${esc(l)}</span>`).join('<span class="flow-a">→</span>')}</div>
-                 <p class="tiny muted" style="margin-top:7px">共 ${item.answer.length} 个判断点，按序作答可避免漏项。</p>`
-      : `<p style="font-size:13px;line-height:1.8">共 ${item.answer.length} 条要点：先答<b>“谁负责 / 在哪办”</b>，再补<b>流程步骤</b>与<b>限制条件</b>，最后说明例外与升级路径。</p>`}
+                 <p class="tiny muted" style="margin-top:7px">按原文要点依次核对。这是阅读顺序；实际先后行动要结合本题条件。</p>`
+      : `<p style="font-size:13px;line-height:1.8">共 ${item.answer.length} 条要点：先找<b>“什么条件、谁能做”</b>，再说<b>“先做什么、后做什么”</b>，最后核对<b>例外和需要转交的情况</b>。</p>`}
           </div>
           <div class="reason-cell">
-            <h4>关键数字 / 专有名词</h4>
-            <div class="anchor-list">${anchors.length ? anchors.map(a => `<span class="anchor" title="${esc(a.ctx)}">${esc(a.v)}</span>`).join('') : '<span class="muted small">本题无硬性数字指标</span>'}</div>
+            <h4>要记住的数字与名称</h4>
+            <div class="anchor-list">${anchors.length ? anchors.map(a => `<span class="anchor" title="${esc(a.ctx)}">${esc(a.v)}</span>`).join('') : '<span class="muted small">当前条目未标出数字提示，请对照原文</span>'}</div>
           </div>
           <div class="reason-cell">
-            <h4>特殊情况 · 易错陷阱</h4>
-            <ul>${(item.special.length ? item.special : [{ text: '当前未列出特殊情形；请核对适用条件，不能据此排除例外。' }]).map(s => `<li>${esc(s.text)}</li>`).join('')}</ul>
+            <h4>特别要注意</h4>
+            <ul>${(item.special.length ? item.special : [{ text: '当前未列出特殊情形；请核对适用条件，不能据此排除例外。' }]).map(s => `<li>${rich(s.text,item)}</li>`).join('')}</ul>
           </div>
         </div>
       </div>

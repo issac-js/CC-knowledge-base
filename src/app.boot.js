@@ -266,6 +266,7 @@ function bindGlobal() {
       return;
     }
     const a = act.dataset.act;
+    if (quickAction(act)) return;
     if (learningAction(act)) return;
     switch (a) {
       case 'gotoPractice': go('#/practice'); break;
@@ -446,11 +447,13 @@ function bindGlobal() {
   });
 
   document.addEventListener('change', (e) => {
+    if(quickChange(e))return;
     if (e.target.id === 'libSort') { LIB.sort = e.target.value; render(); }
     if (e.target.id === 'setupTopic') { ST.topic = e.target.value; saveSettings(); render(); }
   });
 
   document.addEventListener('keydown', (e) => {
+    if(document.getElementById('quickDialog').open){if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();quickAction({dataset:{act:'quizSubmit'}});}return;}
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
     if (e.key === 'Escape') {
@@ -536,9 +539,9 @@ async function handleRestore(file) {
 /* ---------------- 启动 ---------------- */
 (function boot() {
   try { recoverTransaction(); BANK=loadJSON(LS.bank,null)||DEFAULT_BANK;BANK=validateBank(BANK,'本机题库');PH=sanitizeProgress(loadJSON(LS.progress,null)||{});ST=Object.assign(ST,sanitizeSettings(loadJSON(LS.settings,{})));SES=loadJSON(LS.session,null);if(SES&&(!Array.isArray(SES.ids)||!SES.results))SES=null;Object.keys(TOPIC_MAP).forEach(k=>delete TOPIC_MAP[k]);BANK.topics.forEach(t=>{TOPIC_MAP[t.id]=t;}); } catch(e){storageBlocked=true;BANK=DEFAULT_BANK;PH={v:2,cards:{},days:{},total:{a:0,c:0},learning:emptyLearning()};SES=null;toast('本机记录需要修复，已暂停写入；请先导出原始备份：'+e.message,6000);}
-  scenarioState=loadScenario();
+  scenarioState=loadScenario();quickState=quickRestore();
   applyTheme();
-  bindGlobal();
+  bindGlobal();bindQuickDialog();
   render();
   if (!location.hash) location.replace('#/home');
   if (typeof cloudBoot === 'function') cloudBoot();

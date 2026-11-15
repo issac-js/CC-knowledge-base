@@ -248,7 +248,7 @@ function validateBank(raw, fileName) {
     const keywords = asArray(r.keywords).map(k => String(k || '').trim()).filter(k => k && k.length <= 40).slice(0, 40);
     const anchors = asArray(r.anchors).filter(a => a && typeof a.v === 'string').slice(0, 12)
       .map(a => ({ v: a.v.slice(0, 20), ctx: String(a.ctx || '').slice(0, 60) }));
-    out.push({
+    const cleanItem={
       id, no: Number.isFinite(+r.no) ? +r.no : out.length + 1,
       title: String(r.title || '未命名条目').slice(0, 60),
       knowledge: Object.fromEntries(['conditions','rationale','authority','exceptions','sourceVersion','reviewedAt','contrast'].map(k=>[k, String((r.knowledge || {})[k] || '').slice(0,2000)])),
@@ -258,7 +258,10 @@ function validateBank(raw, fileName) {
       links: asArray(r.links).filter(l => l && typeof l.u === 'string' && /^https?:\/\//.test(l.u)).slice(0, 12).map(l => ({ t: String(l.t || '').slice(0, 120), u: l.u })),
       anchors,
       labels: (typeof r.labels !== 'undefined' && asArray(r.labels).length) ? asArray(r.labels).map(x => String(x || '')).filter(Boolean) : answer.map(a => a.label).filter(Boolean)
-    });
+    };
+    cleanItem.plainGuide=validatePlainGuide(r.plainGuide,cleanItem);
+    cleanItem.quickQuiz=validateItemQuick(r.quickQuiz,cleanItem);
+    out.push(cleanItem);
   });
   if (!out.length) throw new Error('没有可用条目（字段缺失或被过滤），请检查内容格式');
 
@@ -312,7 +315,7 @@ function applyBank(bank, fileName) {
   BANK = clean;
   Object.keys(TOPIC_MAP).forEach(k=>delete TOPIC_MAP[k]);
   BANK.topics.forEach(t=>{TOPIC_MAP[t.id]=t;});
-  SES=null; SIDX = null;
+  SES=null; SIDX = null;quickInvalidate();
   return clean.items.length;
 }
 

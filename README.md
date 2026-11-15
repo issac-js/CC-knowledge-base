@@ -1,17 +1,19 @@
 # E118 指挥中心业务知识库
 
-当前开发候选：**2.0.0-rc.1，尚未发布**。
+当前开发候选：**2.1.0-rc.1，尚未发布**。
 
-新增：安全导入、保守文字核对提示、首次答案与订正、24小时后复测、明确评级的FSRS复习、三轮脱敏条件变式、原子导入与回滚、带冲突检测的云同步。新学习日志默认仅在本机；开启云同步前有单独说明。
+本次新增：重点高亮、白话速读与术语解释、独立快练窗口（18道基础题，单选/多选/判断）及逐项解析；支持在本地生产题库补充审核过的题目。原有功能：安全导入、保守文字核对提示、首次答案与订正、24小时后复测、明确评级的FSRS复习、三轮脱敏条件变式、原子导入与回滚、带冲突检测的云同步。新学习日志默认仅在本机；开启云同步前有单独说明。
 
 设计与边界见 [学习设计](docs/LEARNING_DESIGN.md)，待发布步骤见 [WorkBuddy交接](release/WORKBUDDY_HANDOFF.md)。
 
 ```bash
-python tools/check.py          # 构建、完整拼接语法与18项核心回归
+python tools/check.py          # 构建、完整拼接语法与31项核心回归与3项生产构建保护
 # 浏览器工具已安装时：
-node tests/browser.cjs         # 可用 PLAYWRIGHT_MODULE / CHROMIUM_PATH 指定安装位置
+node tests/browser.cjs         # 原有学习流程
+node tests/quick-browser.cjs   # 快练流程；可用 PLAYWRIGHT_MODULE / CHROMIUM_PATH 指定安装位置
 node tests/sync-sql.cjs        # 需 @electric-sql/pglite 0.3.14，可用 PGLITE_MODULE 指定
-python tools/package_release.py # 生成 dist/workbuddy-2.0.0-rc.1.zip 与源码包，只含样例
+python build.py --require-full --expected-count 107 # WorkBuddy生产环境用本地完整库重建
+python tools/package_release.py # 生成 dist/workbuddy-2.1.0-rc.1.zip 与源码包，只含样例
 ```
 
 单文件浏览器运行和Python构建仍无额外依赖。测试工具是可选开发依赖，CI自动安装；不会访问生产云端或调用模型。发布包不包含本机完整题库。
