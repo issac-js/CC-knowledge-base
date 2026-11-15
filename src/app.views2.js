@@ -335,6 +335,7 @@ function viewData() {
     </div>
     <div class="divider"></div>
     <dl class="kv">
+      <dt>运行版本</dt><dd>${typeof APP_VERSION !== 'undefined' ? esc(APP_VERSION) : '—'}</dd>
       <dt>题库来源</dt><dd>${esc(BANK.source.file || 'MD指挥中心业务复习手册V6')}${BANK.source.supplement ? ' ＋ ' + esc(BANK.source.supplement) : ''}</dd>
       <dt>运行版本</dt><dd>${APP_VERSION}</dd><dt>文档编号</dt><dd>${esc(BANK.source.code || 'NYUSH-SAFETY-201')}</dd>
       <dt>条目 / 主题</dt><dd>${BANK.items.length} / ${BANK.topics.length}</dd>

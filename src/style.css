@@ -456,6 +456,9 @@ html[data-theme="dark"] mark{background:var(--brand-soft); background:color-mix(
   .toast-wrap{bottom:calc(78px + env(safe-area-inset-bottom))}
   .foot{padding:0 14px 90px}
 }
+@media (min-width:721px){
+  #btnSearchJump{display:none}
+}
 @media (hover:none){
   .kbd-hint{display:none}
 }
