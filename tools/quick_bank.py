@@ -15,6 +15,8 @@ import re
 import tempfile
 
 SECTIONS = {'answer':'答案要点', 'steps':'操作步骤', 'special':'例外与注意'}
+NUM = re.compile(r'\d{1,2}:\d{2}|\d+(?:\.\d+)?\s*(?:分钟|小时|公里|平方米|毫升|厘米|秒|天|日|周|月|年|人|名|次|米|层|个|处|台|元|%|单|号|楼|岁|倍|码)')
+CONSTRAINT = re.compile(r'必须|不得|禁止|仅限|只能|需|应当|不得|不可|须|一律')
 LIMIT = 512
 
 
@@ -63,27 +65,78 @@ def ordered_options(correct, wrong, seed):
 
 
 def fragment(s):
-    match=re.search(r'\d+(?:\.\d+)?\s*(?:分钟|小时|公里|平方米|毫升|厘米|秒|天|日|周|月|年|人|名|次|米|层|个|处|台|元|%)',s)
+    match=NUM.search(s)
     if match:return match.start(),match.end()
-    # Keep some leading context and ask for the last meaningful short phrase.
+    # 取最后一个 6–20 字的完整子句作为挖空，避免整句变空或从标点开头
+    parts=[p for p in re.split(r'[，,。；;：:]', s) if p.strip()]
+    for p in reversed(parts):
+        c=norm_opt(p)
+        if 6<=len(c)<=20:
+            i=s.rfind(c)
+            if i>=0:return i,i+len(c)
     end=len(s.rstrip('。；;.!！?？'))
-    start=max(1,end-min(24,max(1,end//2))) if end>1 else 0
-    return start,max(start+1,end)
+    start=max(0,end-14)
+    cut=max(s.rfind(ch,0,start) for ch in '，。；、：:')
+    if cut>=0 and cut+1<end:start=cut+1
+    while start<end and s[start] in ' 　，。；、：:':start+=1
+    while 0<start<end and s[start-1].isdigit() and s[start].isdigit():start-=1
+    while start<end<len(s) and s[end-1].isdigit() and s[end].isdigit():end+=1
+    if end-start<4:start=max(0,end-4)
+    return start,end
 
+def norm_opt(s):
+    return (s or '').strip(' 　，。；、：:.,;!?！？')
 
-def choices_for(target, pool, seed):
+def usable_fragment(s, target):
+    s=norm_opt(s)
+    if not s or s==target or len(s)<4 or len(s)>60:return False
+    if target in s or s in target:return False
+    return not re.match(r'^[）)】\]」』”"\'，。；]', s)
+
+def choices_for(target, pool, seed, local=()):
+    clock=re.fullmatch(r'(\d{1,2}):(\d{2})',target)
+    if clock:
+        h,mi=int(clock[1]),int(clock[2])
+        cands=[]
+        for dh,dm in [(1,0),(-1,0),(0,30),(2,0)]:
+            t=(h*60+mi+dh*60+dm)%(24*60)
+            v=f'{t//60:02d}:{t%60:02d}'
+            if v!=target:cands.append(v)
+        return list(dict.fromkeys(cands))[:3]
     match=re.fullmatch(r'(\d+(?:\.\d+)?)(.*)',target)
     wrong=[]
     if match:
         n=Decimal(match[1]);unit=match[2]
         wrong=[f'{n+offset:g}{unit}' for offset in (1,2,5)]
+        # 同单位、同量纲的真实数字优先，比机械加减更像真实干扰项
+        same=[s for s in local if NUM.fullmatch(s or '') and s!=target]
+        random.Random(seed).shuffle(same)
+        wrong=[*same[:1],*wrong]
     else:
-        wrong=[s for s in pool if s!=target and len(s)<=120 and target not in s and s not in target]
-        random.Random(seed).shuffle(wrong)
+        want_constraint=bool(CONSTRAINT.search(target))
+        local_same=[norm_opt(s) for s in local if usable_fragment(s,target) and bool(CONSTRAINT.search(s))==want_constraint]
+        global_same=[norm_opt(s) for s in pool if usable_fragment(s,target) and bool(CONSTRAINT.search(s))==want_constraint]
+        random.Random(seed+'|local').shuffle(local_same)
+        random.Random(seed+'|global').shuffle(global_same)
+        wrong=[*local_same,*global_same]
     for fallback in ['（原文此处为空）','（原文没有此项内容）','（此处未列出任何要求）']:
         if fallback not in wrong and fallback!=target:wrong.append(fallback)
     return list(dict.fromkeys(wrong))[:3]
 
+
+
+def spans_for(s, cap=3):
+    spans=[(m.start(),m.end()) for m in NUM.finditer(s)]
+    if not spans:
+        a,b=fragment(s)
+        if b<=a:return []
+        spans=[(a,b)]
+    out=[]
+    for a,b in spans:
+        if any(not (b<=x or a>=y) for x,y in out):continue
+        out.append((a,b))
+        if len(out)>=cap:break
+    return out
 
 def make_question(qid,kind,prompt,options,correct,point_ids,plain,steps,change,memory):
     return dict(id=qid,kind=kind,question=prompt,options=options,correct=correct,pointIds=point_ids,mode='source_memory',plain=plain,steps=steps,change=change,memory=memory)
@@ -95,32 +148,42 @@ def generate_item(item, distractor_fragments):
     groups={}
     for p in ps:groups.setdefault(p['text'],[]).append(p)
     qs=[]
+    local_pool=[]
+    for alias in ps:
+        for clause in re.split(r'[。；\n]', alias['text']):
+            c=norm_opt(clause)
+            if 6<=len(c)<=60 and c not in local_pool:local_pool.append(c)
+    local_pool=local_pool[:80]
     for aliases in groups.values():
-        p=aliases[0];s=p['text'];start,end=fragment(s);target=s[start:end]
-        left=s[max(0,start-70):start];right=s[end:min(len(s),end+70)]
-        snippet=left+target+right
-        blank=left+'____'+right
-        seed=item['id']+'|'+p['id']+'|'+s
-        opts,correct=ordered_options([target],choices_for(target,distractor_fragments,seed),seed)
-        for o in opts:
-            o['reason']=f'应选：这处原文写的是「{target}」。' if o['id'] in correct else f'不选：它不是这处空缺的原文；应填「{target}」。其他场合是否适用需要另核对。'
+        p=aliases[0];s=p['text']
         name=f'{SECTIONS[p["section"]]}第{p["index"]+1}条'
         ids=[a['id'] for a in aliases]
-        qs.append(make_question('G-S-'+token(seed),'single',f'「{item["title"]}」{name}，空缺处原文是什么？\n原文片段：“{blank}”',opts,correct,ids,
-          f'这题记住原文中的「{target}」，连同前后条件一起看。',
-          ['先看本题来自哪一条原文。',f'把选项放回空缺，原文应为「{snippet}」。','核对数字、否定与条件；本题只判断原文写法，不用别条规则代替。'],
-          '原文、适用条件或版本有变化时，要重新核对。本题不能证明会处理所有情境。',f'记住「{target}」，也记住它的适用条件。'))
-        # Literal true/false is clearly labelled; never pretend to infer paraphrase semantics.
-        same=int(token(seed)[-1],16)%2==0
-        other=next(o['text'] for o in opts if o['id'] not in correct)
-        shown=snippet if same else left+other+right
-        answer=['A'] if same else ['B']
-        jsopts=[{'id':'A','text':'正确','reason':('应选：与本题给出的原文片段相同。' if same else f'不选：该处原文是「{target}」，这里被替换了。')},
-                {'id':'B','text':'错误','reason':(f'应选：该处原文是「{target}」，所示句子与原文不一致。' if not same else '不选：这次所示片段与原文相同。')}]
-        qs.append(make_question('G-J-'+token(seed),'judge',f'原文核对：「{item["title"]}」{name}中，下面的片段是否与原句逐字一致？\n“{shown}”',jsopts,answer,ids,
-          '这题核对原句有没有被换词或改数字，不是在推断实际处置是否可行。',
-          [f'对照本题原文片段：「{snippet}」。',f'重点核对「{target}」及前后条件。','逐字相同选正确；被替换选错误。合理的其他表述仍需另行复核。'],
-          '换成判断实际行动是否合理的题目时，需要结合事实、权限和有效规则，不能只比文字。',f'先找原文，再核对「{target}」。'))
+        spans=spans_for(s)
+        if not spans:continue
+        for si,(start,end) in enumerate(spans):
+            target=s[start:end]
+            left=s[max(0,start-70):start];right=s[end:min(len(s),end+70)]
+            snippet=left+target+right
+            blank=left+'____'+right
+            seed=item['id']+'|'+p['id']+'|'+str(start)+'|'+s
+            opts,correct=ordered_options([target],choices_for(target,distractor_fragments,seed,local_pool),seed)
+            for o in opts:
+                o['reason']=f'应选：这处原文写的是「{target}」。' if o['id'] in correct else f'不选：它不是这处空缺的原文；应填「{target}」。其他场合是否适用需要另核对。'
+            qs.append(make_question('G-S-'+token(seed),'single',f'「{item["title"]}」{name}，空缺处原文是什么？\n原文片段：“{blank}”',opts,correct,ids,
+              f'这题记住原文中的「{target}」，连同前后条件一起看。',
+              ['先看本题来自哪一条原文。',f'把选项放回空缺，原文应为「{snippet}」。','核对数字、否定与条件；本题只判断原文写法，不用别条规则代替。'],
+              '原文、适用条件或版本有变化时，要重新核对。本题不能证明会处理所有情境。',f'记住「{target}」，也记住它的适用条件。'))
+            if si:continue  # 一段只保留一道逐字判断题，其余段落要点用填空覆盖
+            same=int(token(seed)[-1],16)%2==0
+            other=next(o['text'] for o in opts if o['id'] not in correct)
+            shown=snippet if same else left+other+right
+            answer=['A'] if same else ['B']
+            jsopts=[{'id':'A','text':'正确','reason':('应选：与本题给出的原文片段相同。' if same else f'不选：该处原文是「{target}」，这里被替换了。')},
+                    {'id':'B','text':'错误','reason':(f'应选：该处原文是「{target}」，所示句子与原文不一致。' if not same else '不选：这次所示片段与原文相同。')}]
+            qs.append(make_question('G-J-'+token(seed),'judge',f'原文核对：「{item["title"]}」{name}中，下面的片段是否与原句逐字一致？\n“{shown}”',jsopts,answer,ids,
+              '这题核对原句有没有被换词或改数字，不是在推断实际处置是否可行。',
+              [f'对照本题原文片段：「{snippet}」。',f'重点核对「{target}」及前后条件。','逐字相同选正确；被替换选错误。合理的其他表述仍需另行复核。'],
+              '换成判断实际行动是否合理的题目时，需要结合事实、权限和有效规则，不能只比文字。',f'先找原文，再核对「{target}」。'))
     # Two original paragraphs per multi-choice, plus distractors explicitly absent
     # from this cited section. Single-paragraph items legitimately have no multi.
     for section in SECTIONS:
