@@ -3,7 +3,10 @@ const APP_VERSION = '2.0.0-rc.1';
 const MAX_ATTEMPTS = 5000;
 function emptyLearning() { return { attempts: [], schedule: {} }; }
 function learningState() { return PH.learning || (PH.learning = emptyLearning()); }
-function uid() { return crypto.randomUUID(); }
+function uid() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+  return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
 function scheduleKey(id, kind = 'recall') { return id + '|' + kind; }
 function validId(id) { return typeof id === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id); }
 function finiteCount(x) { return Number.isFinite(+x) ? clamp(Math.floor(+x), 0, 100000000) : 0; }

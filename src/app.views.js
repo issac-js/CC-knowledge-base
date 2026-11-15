@@ -353,7 +353,7 @@ function viewPractice() {
       : `<div class="answer-foot">
            <button class="btn btn-primary" data-act="submit">提交核对</button>
            <button class="btn btn-ghost btn-sm" data-act="giveup">不会，直接看答案</button>
-           <span class="tip">Ctrl / ⌘ + Enter 提交</span>
+           <span class="tip kbd-hint">Ctrl / ⌘ + Enter 提交</span>
          </div>`)
     : (graded ? '' : revealed
       ? `<div class="verdict is-pending" style="background:var(--surface-2);border-color:var(--line)">

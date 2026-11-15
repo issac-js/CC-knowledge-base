@@ -53,12 +53,30 @@ function toast(msg, ms = 2200) {
   wrap.appendChild(el);
   setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, ms);
 }
-function download(blob, filename) {
+function isIOS() {
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && 'ontouchend' in document);
+}
+
+async function download(blob, filename) {
+  // iOS Safari：优先系统分享面板（可「存储到文件」），失败再退回 a[download]
+  if (isIOS() && navigator.canShare) {
+    try {
+      const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+  if (isIOS()) toast('已生成文件；若未弹出保存，请在分享面板选「存储到文件」', 4200);
 }
 function tsLabel(ts) {
   if (!ts) return '—';

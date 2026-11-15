@@ -345,12 +345,12 @@ async function unzipEntries(buf) {
   return entries;
 }
 async function inflateRaw(u8) {
-  if (typeof DecompressionStream === 'undefined') throw new Error('当前浏览器不支持解压，请改用 Chrome / Edge');
+  if (typeof DecompressionStream === 'undefined') throw new Error(typeof isIOS === 'function' && isIOS() ? 'iOS 16.4 以下不支持解压 Word/PDF，请改用 MD/TXT 导入或升级系统' : '当前浏览器不支持解压，请改用 Chrome / Edge');
   const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 async function inflateZlib(u8) {
-  if (typeof DecompressionStream === 'undefined') throw new Error('当前浏览器不支持解压，请改用 Chrome / Edge');
+  if (typeof DecompressionStream === 'undefined') throw new Error(typeof isIOS === 'function' && isIOS() ? 'iOS 16.4 以下不支持解压 Word/PDF，请改用 MD/TXT 导入或升级系统' : '当前浏览器不支持解压，请改用 Chrome / Edge');
   const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
