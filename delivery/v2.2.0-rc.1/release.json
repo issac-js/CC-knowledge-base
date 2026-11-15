@@ -1,0 +1,21 @@
+{
+  "version": "2.2.0-rc.1",
+  "status": "WorkBuddy candidate; not imported or published by this tool",
+  "base_commit": "280c67c19f6e899e61086fbd95fb5ef4d5f4299c",
+  "source_sha256": "d62b6d1ea5a3456b57847ce7d5895db2ca07919c47f33bda7e803c694a0fd2df",
+  "sample_only": true,
+  "sample_count": 8,
+  "sample_source_questions": 171,
+  "sample_mapped_paragraphs": 70,
+  "required_before_cloud_release": "compile local full bank using tools/quick_bank.py; rebuild with --require-full --expected-count 107 --quick-bank build/quick.generated.json --require-quick-coverage; review content before publishing; preserve existing domain and v2 RPC",
+  "requires_new_database_migration": false,
+  "files": {
+    "index.html": "19e07a8c706481296ce87524d9dc2404e75050b4741decf54f121ba55bf7b834",
+    "sync-v2.sql": "5826e21cd479439b3afaf2a976543b1f18bc018c9b8f8d59926ca842cdbbadf1",
+    "WORKBUDDY_HANDOFF.md": "9edc21cb63cc482d7b6703b3f3796b2086ce28c7cb481ee1736da39c9a73b730",
+    "WORKBUDDY_PROMPT.md": "0ff9a91a1979fd9a6b566ee76e7ff811cb325ba00c645d9ca6ca330f7ef7898e",
+    "QUICK_COVERAGE.md": "1abe2a9fca84566092aedaa455bdfebbe31d05809f499741a71b8eb15b58bbd6",
+    "licenses/workbuddy-cloud-sdk.js.LICENSE": "39d600a7fe7101309ac9aba2d7f454779709689fa239b9c253cf5c693dda2d41",
+    "licenses/ts-fsrs.js.LICENSE": "8b83a73dd2894ff553d6de6113064b3ad9dfad3f839837b61f3b183881131d01"
+  }
+}

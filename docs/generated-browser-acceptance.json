@@ -1,0 +1,17 @@
+{
+  "passed": 10,
+  "results": [
+    "107-item local compile and strict coverage build",
+    "existing 107-item imported bank and primary progress survive",
+    "every synthetic source paragraph has mapped questions",
+    "matching embedded source questions are inherited without overwriting stored bank",
+    "generated single/multi/true-false questions submit and reveal source teaching",
+    "new round selects entirely unseen source questions",
+    "rotation survives reload and never changes primary statistics",
+    "changed local source disables all inherited stale questions for that item",
+    "full-size coverage UI remains usable on mobile",
+    "no uncaught full-size browser errors"
+  ],
+  "syntheticItems": 107,
+  "mappedSourceParagraphs": 428
+}

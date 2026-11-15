@@ -358,7 +358,7 @@ function bindGlobal() {
         PH.learning=emptyLearning();
         try {commitStorage({[LS.progress]:PH,[LS.session]:null},'清空进度');} catch(e){PH=prevPH;toast('清空失败，原记录保留');break;}
         SES = null; saveSession(); render();
-        toast('进度已清空');
+        quickInvalidate();quickResetHistory(false);toast('进度已清空');
         break;
       }
       case 'openAccount': openCloudSheet(); break;

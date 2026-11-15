@@ -37,12 +37,14 @@ def main():
             target = stage/name
             target.parent.mkdir(parents=True,exist_ok=True)
             target.write_bytes(data)
-        subprocess.run(['python', 'build.py'],cwd=stage,check=True)
+        subprocess.run(['python','tools/quick_bank.py','--input','build/data.sample.json','--output','build/quick.generated.json','--report','build/quick.coverage.json','--expected-count','8'],cwd=stage,check=True)
+        subprocess.run(['python', 'build.py','--quick-bank','build/quick.generated.json','--require-quick-coverage','--expected-count','8'],cwd=stage,check=True)
+        quick_report=json.loads((stage/'build/quick.coverage.json').read_text(encoding='utf-8'))
         html=(stage/'dist/index.html').read_bytes()
-    files = {'index.html':html, 'sync-v2.sql':sources['release/sync-v2.sql'], 'WORKBUDDY_HANDOFF.md':sources['release/WORKBUDDY_HANDOFF.md']}
+    files = {'index.html':html, 'sync-v2.sql':sources['release/sync-v2.sql'], 'WORKBUDDY_HANDOFF.md':sources['release/WORKBUDDY_HANDOFF.md'], 'WORKBUDDY_PROMPT.md':sources['release/WORKBUDDY_PROMPT.md'], 'QUICK_COVERAGE.md':sources['docs/QUICK_COVERAGE.md']}
     for p in (ROOT/'src/lib').glob('*.LICENSE'):
         files['licenses/'+p.name] = p.read_bytes()
-    manifest = {'version':version, 'status':'WorkBuddy candidate; not imported or published by this tool', 'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(), 'source_sha256':tree_hash,'sample_only':True,'sample_count':8,'required_before_cloud_release':'rebuild from source with authorized local full bank using --require-full --expected-count 107; preserve existing domain and v2 RPC', 'requires_new_database_migration':False,'files':{name:digest(data) for name,data in files.items()}}
+    manifest = {'version':version, 'status':'WorkBuddy candidate; not imported or published by this tool', 'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(), 'source_sha256':tree_hash,'sample_only':True,'sample_count':8,'sample_source_questions':quick_report['questions'],'sample_mapped_paragraphs':quick_report['mappedPoints'],'required_before_cloud_release':'compile local full bank using tools/quick_bank.py; rebuild with --require-full --expected-count 107 --quick-bank build/quick.generated.json --require-quick-coverage; review content before publishing; preserve existing domain and v2 RPC', 'requires_new_database_migration':False,'files':{name:digest(data) for name,data in files.items()}}
     files['release.json']=(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode()
     out=ROOT/'dist';out.mkdir(exist_ok=True)
     archive(out/f'workbuddy-{version}.zip',files)

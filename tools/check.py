@@ -25,6 +25,7 @@ def main():
     assert (ROOT / 'dist/index.html').read_bytes() == (ROOT / 'E118指挥中心业务知识库.html').read_bytes()
     run('node', '--test', 'tests/core.cjs')
     run('python', 'tests/build_guards.py')
+    run('python', 'tests/quick_bank_test.py')
     print('PASS: syntax, pinned library integrity, single-file build, core regression checks')
 
 if __name__ == '__main__':

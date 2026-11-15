@@ -13,6 +13,7 @@ class BuildGuards(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.stage = Path(self.temp.name)
         shutil.copytree(ROOT / 'src', self.stage / 'src')
+        shutil.copytree(ROOT / 'tools', self.stage / 'tools', ignore=shutil.ignore_patterns('__pycache__'))
         shutil.copyfile(ROOT / 'build.py', self.stage / 'build.py')
         (self.stage / 'build').mkdir()
         self.synthetic = {'source': {'code': 'SYNTHETIC'}, 'topics': [{'id':'test','name':'合成测试'}],
@@ -42,6 +43,30 @@ class BuildGuards(unittest.TestCase):
         p=self.run_build('--require-full','--expected-count','1')
         self.assertEqual(p.returncode,0,p.stderr)
         self.assertTrue((self.stage/'dist/index.html').exists())
+
+    def generate_overlay(self):
+        (self.stage/'build/data.json').write_text(json.dumps(self.synthetic),encoding='utf-8')
+        subprocess.run(['python','tools/quick_bank.py','--input','build/data.json','--output','build/quick.generated.json','--report','build/quick.coverage.json'],cwd=self.stage,check=True,capture_output=True)
+
+    def test_coverage_gate_refuses_bank_without_bound_questions(self):
+        (self.stage/'build/data.json').write_text(json.dumps(self.synthetic),encoding='utf-8')
+        p=self.run_build('--require-full','--require-quick-coverage')
+        self.assertNotEqual(p.returncode,0)
+        self.assertFalse((self.stage/'dist/index.html').exists())
+
+    def test_generated_overlay_passes_strict_full_build(self):
+        self.generate_overlay()
+        p=self.run_build('--require-full','--quick-bank','build/quick.generated.json','--require-quick-coverage')
+        self.assertEqual(p.returncode,0,p.stderr)
+        self.assertIn('source paragraphs mapped',p.stdout)
+
+    def test_source_revision_rejects_stale_overlay_before_output(self):
+        self.generate_overlay()
+        self.synthetic['items'][0]['answer'][0]['text']+='版本变了'
+        (self.stage/'build/data.json').write_text(json.dumps(self.synthetic),encoding='utf-8')
+        p=self.run_build('--require-full','--quick-bank','build/quick.generated.json','--require-quick-coverage')
+        self.assertNotEqual(p.returncode,0)
+        self.assertFalse((self.stage/'dist/index.html').exists())
 
 if __name__=='__main__':
     unittest.main()

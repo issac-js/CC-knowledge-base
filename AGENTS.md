@@ -16,7 +16,7 @@ python build.py --no-dist  # 只出根目录文件
 
 - 无第三方 Python 依赖，Python 3.9+。
 - 仓库内只有 `build/data.sample.json`（8 条样例）。有 `build/data.json` 时优先用它（本地完整题库，**不入库**）。
-- `vendor/workbuddy-cloud-sdk.js` 缺失时会自动从 jsdelivr 下载；离线失败则产物不含云能力，应用仍可本地使用。
+- SDK和FSRS固定在src/lib，构建校验摘要，不再从CDN下载浮动版本。
 - 验证方式：直接用浏览器打开产物（`file://` 可用），控制台应无报错；至少走一遍「开始练习 → 提交/看答案 → 改判 → 下一题」。
 
 ## 代码结构
@@ -91,5 +91,14 @@ python build.py --no-dist  # 只出根目录文件
 - `src/app.quick-data.js` 内置18道虚构基础判断题，不冒充107条业务题库的完整题集或正式SOP。`src/app.quick.js` 负责原生dialog与独立sessionStorage暂存，不写PH/FSRS/云数据。
 - 每题必须有明确答案、白话解释、逐项理由、可核对判断步骤、变化条件与记忆提醒。多选采用集合全对；提交后不修改首次选择，错题另开新轮。
 - 本地生产库可选plainGuide/quickQuiz字段，必须绑定itemSourceText的完整原文快照。原文变化时拒绝沿用旧解析；详见docs/QUICK_PRACTICE.md。严禁把本地完整库提交进仓库。
-- 新快练验收 `node tests/quick-browser.cjs`；`python tools/check.py` 运行31项核心回归与3项构建保护。
+- 新快练验收 `node tests/quick-browser.cjs`；`python tools/check.py` 运行43项核心回归、6项构建保护及7项出题器测试。
 - 生产更新必须使用 `python build.py --require-full --expected-count 107`（条数改变须先核对）。GitHub交付ZIP仍只含样例，不能直接覆盖线上完整题库。保留原应用、域名、账号及已安装的v2同步函数；v2.1不新增数据库迁移。
+
+## v2.2 来源题与轮换
+
+- `tools/quick_bank.py`只在本地编译来源绑定的原文记忆题，不能冒充模型语义理解/岗位能力评估。`build/quick.*`可能含内部原文，禁止上传或日志输出。输入完整题库不得改写。
+- `src/app.quick-progress.js`独立localStorage轮换元数据不写PH/FSRS/云。清本轮不清轮换；新内容失效只影响对应题。
+- 覆盖按answer/steps/special段落与有效pointIds算，不按题数或基础18题凑比例。映射100%不等于段内全部语义点已审核，生产107条还需岗位内容复核。
+- 每条上限512题，严格生产构建用 `--require-full --expected-count 107 --quick-bank build/quick.generated.json --require-quick-coverage`，不绕过门禁。
+- 检查运行 `python tools/check.py`（43项核心、6项构建、7项编译器）及三套浏览器测试；新 `tests/generated-browser.cjs`只用107条合成数据，不访问生产记录。
+- GitHub ZIP是8条样例的扩展示例；WorkBuddy提示词与交接说明在release目录，必须在平台本地用真实完整库构建并停在待发布，不自动发布、不改原域名/账号/SQL。

@@ -23,7 +23,7 @@ BUILD = os.path.join(BASE, 'build')
 OUT = os.path.join(BASE, 'E118指挥中心业务知识库.html')
 
 js_parts = [
-    'lib/ts-fsrs.js', 'app.core.js', 'app.learning.js', 'app.teaching.js', 'app.quick-data.js', 'app.quick.js', 'app.views.js', 'app.views2.js', 'app.export.js',
+    'lib/ts-fsrs.js', 'app.core.js', 'app.learning.js', 'app.teaching.js', 'app.quick-data.js', 'app.quick-progress.js', 'app.quick.js', 'app.views.js', 'app.views2.js', 'app.export.js',
     'app.import.js', 'app.cloud.js', 'app.boot.js',
 ]
 
@@ -52,6 +52,8 @@ def main():
     parser.add_argument('--no-dist', action='store_true')
     parser.add_argument('--require-full', action='store_true', help='生产构建必须存在本地完整题库')
     parser.add_argument('--expected-count', type=int, help='核对预计题库条数，防止发布时误换库')
+    parser.add_argument('--quick-bank', help='本地来源绑定快练覆盖文件')
+    parser.add_argument('--require-quick-coverage', action='store_true', help='缺条目或缺原文段落映射则停止构建')
     args = parser.parse_args()
     tpl = open(os.path.join(SRC, 'template.html'), encoding='utf-8').read()
     css = open(os.path.join(SRC, 'style.css'), encoding='utf-8').read()
@@ -63,8 +65,16 @@ def main():
     data = json.load(open(data_path, encoding='utf-8'))
     if args.expected_count is not None and len(data.get('items', [])) != args.expected_count:
         raise SystemExit('题库条数与预期不符，已停止构建')
+    from tools.quick_bank import apply_overlay
+    overlay = json.load(open(args.quick_bank, encoding='utf-8')) if args.quick_bank else None
+    try:
+        data, quick_report = apply_overlay(data, overlay, args.require_quick_coverage)
+    except ValueError as e:
+        raise SystemExit(str(e))
     payload = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
 
+    if len(payload.encode('utf-8')) > 8*1024*1024:
+        raise SystemExit('题库与快练超过8MB，请先精简或拆分，避免浏览器备份无法恢复')
     sdk = ensure_sdk().replace('</script', '<\\/script')
 
     for marker in ['/*__CSS__*/', '/*__SDK__*/', '__BANK_JSON__', '/*__APP__*/']:
@@ -81,6 +91,7 @@ def main():
         os.path.basename(OUT), len(html.encode('utf-8')) / 1024,
         len(data.get('items', [])), '样例题库' if is_sample else '完整题库'))
 
+    print('quick bank: %d questions, %d/%d source paragraphs mapped' % (quick_report['questions'], quick_report['mappedPoints'], quick_report['sourcePoints']))
     if args.no_dist:
         return
 
