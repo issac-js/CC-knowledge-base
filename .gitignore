@@ -6,6 +6,9 @@
 /build/data.json
 /build/parsed.json
 
+# 发布回滚副本（含线上旧版与内部内容）
+/rollback/
+
 # WorkBuddy 应用标记与本地记忆
 .wbapp_*.genie
 .workbuddy/
