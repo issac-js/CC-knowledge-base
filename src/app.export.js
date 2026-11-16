@@ -285,6 +285,10 @@ function printHTML(range) {
 }
 function exportPDF(range) {
   const html = printHTML(range);
+  if (typeof isIOS === 'function' && isIOS()) {
+    const w = window.open('', '_blank');
+    if (w) { w.document.open(); w.document.write(html); w.document.close(); toast('已在新标签打开，点「分享 → 打印」即可存为 PDF', 5200); return; }
+  }
   const iframe = document.createElement('iframe');
   iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0';
   document.body.appendChild(iframe);

@@ -15,7 +15,7 @@ import re
 import tempfile
 
 SECTIONS = {'answer':'答案要点', 'steps':'操作步骤', 'special':'例外与注意'}
-NUM = re.compile(r'\d{1,2}:\d{2}|\d+(?:\.\d+)?\s*(?:分钟|小时|公里|平方米|毫升|厘米|秒|天|日|周|月|年|人|名|次|米|层|个|处|台|元|%|单|号|楼|岁|倍|码)')
+NUM = re.compile(r'\d{1,2}:\d{2}|\d+(?:\.\d+)?\s*(?:(?:个)?(?:分钟|小时|公里|平方米|毫升|厘米|秒|天|日|周|月|年|人|名|次|米|层|处|台|元|%|单|号|楼|岁|倍|码)|个)')
 CONSTRAINT = re.compile(r'必须|不得|禁止|仅限|只能|需|应当|不得|不可|须|一律')
 LIMIT = 512
 
@@ -161,15 +161,21 @@ def generate_item(item, distractor_fragments):
         spans=spans_for(s)
         if not spans:continue
         for si,(start,end) in enumerate(spans):
+            if end-start>=max(4,len(s)-3) and len(s)>8:
+                end=len(s.rstrip('。；;.!！?？'))
+                start=max(0,end-6)
+                while start<end and s[start] in ' 　，。；、：:':start+=1
             target=s[start:end]
             left=s[max(0,start-70):start];right=s[end:min(len(s),end+70)]
             snippet=left+target+right
+            full=len((left+right).strip(' 　，。；;.!！?？:：'))<4
             blank=left+'____'+right
             seed=item['id']+'|'+p['id']+'|'+str(start)+'|'+s
             opts,correct=ordered_options([target],choices_for(target,distractor_fragments,seed,local_pool),seed)
             for o in opts:
                 o['reason']=f'应选：这处原文写的是「{target}」。' if o['id'] in correct else f'不选：它不是这处空缺的原文；应填「{target}」。其他场合是否适用需要另核对。'
-            qs.append(make_question('G-S-'+token(seed),'single',f'「{item["title"]}」{name}，空缺处原文是什么？\n原文片段：“{blank}”',opts,correct,ids,
+            if not full:
+                qs.append(make_question('G-S-'+token(seed),'single',f'「{item["title"]}」{name}，空缺处原文是什么？\n原文片段：“{blank}”',opts,correct,ids,
               f'这题记住原文中的「{target}」，连同前后条件一起看。',
               ['先看本题来自哪一条原文。',f'把选项放回空缺，原文应为「{snippet}」。','核对数字、否定与条件；本题只判断原文写法，不用别条规则代替。'],
               '原文、适用条件或版本有变化时，要重新核对。本题不能证明会处理所有情境。',f'记住「{target}」，也记住它的适用条件。'))
