@@ -10,6 +10,8 @@
   完整题库含内部业务内容，未纳入版本库。
 - 云 SDK 与 FSRS 固定版本存于 src/lib；构建验证 SHA-256，缺失或不匹配即失败。
 """
+import base64
+import gzip
 import json
 import os
 import shutil
@@ -53,6 +55,7 @@ def main():
     parser.add_argument('--require-full', action='store_true', help='生产构建必须存在本地完整题库')
     parser.add_argument('--expected-count', type=int, help='核对预计题库条数，防止发布时误换库')
     parser.add_argument('--quick-bank', help='本地来源绑定快练覆盖文件')
+    parser.add_argument('--compress', action='store_true', help='题库 gzip+base64 内嵌（体积约 -80%%，需 DecompressionStream）')
     parser.add_argument('--require-quick-coverage', action='store_true', help='缺条目或缺原文段落映射则停止构建')
     args = parser.parse_args()
     tpl = open(os.path.join(SRC, 'template.html'), encoding='utf-8').read()
@@ -71,7 +74,13 @@ def main():
         data, quick_report = apply_overlay(data, overlay, args.require_quick_coverage)
     except ValueError as e:
         raise SystemExit(str(e))
-    payload = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+    raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    if args.compress:
+        payload = base64.b64encode(gzip.compress(raw, 9)).decode('ascii')
+        bank_enc = 'gzip-base64'
+    else:
+        payload = raw.decode('utf-8').replace('</', '<\\/')
+        bank_enc = 'json'
 
     if len(payload.encode('utf-8')) > 8*1024*1024:
         raise SystemExit('题库与快练超过8MB，请先精简或拆分，避免浏览器备份无法恢复')
@@ -83,6 +92,7 @@ def main():
 
     html = (tpl.replace('/*__CSS__*/', css)
                .replace('/*__SDK__*/', sdk)
+               .replace('__BANK_ENC__', bank_enc)
                .replace('__BANK_JSON__', payload)
                .replace('/*__APP__*/', js))
 

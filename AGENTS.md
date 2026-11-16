@@ -99,6 +99,6 @@ python build.py --no-dist  # 只出根目录文件
 - `tools/quick_bank.py`只在本地编译来源绑定的原文记忆题，不能冒充模型语义理解/岗位能力评估。`build/quick.*`可能含内部原文，禁止上传或日志输出。输入完整题库不得改写。
 - `src/app.quick-progress.js`独立localStorage轮换元数据不写PH/FSRS/云。清本轮不清轮换；新内容失效只影响对应题。
 - 覆盖按answer/steps/special段落与有效pointIds算，不按题数或基础18题凑比例。映射100%不等于段内全部语义点已审核，生产107条还需岗位内容复核。
-- 每条上限512题，严格生产构建用 `--require-full --expected-count 107 --quick-bank build/quick.generated.json --require-quick-coverage`，不绕过门禁。
+- 每条上限512题，严格生产构建用 `--require-full --expected-count 107 --quick-bank build/quick.generated.json --require-quick-coverage`，不绕过门禁；线上发布追加 `--compress`（题库 gzip+base64，体积约 -80%，需 DecompressionStream，缺失时页面给出明确提示）。
 - 检查运行 `python tools/check.py`（43项核心、6项构建、7项编译器）及三套浏览器测试；新 `tests/generated-browser.cjs`只用107条合成数据，不访问生产记录。
 - GitHub ZIP是8条样例的扩展示例；WorkBuddy提示词与交接说明在release目录，必须在平台本地用真实完整库构建并停在待发布，不自动发布、不改原域名/账号/SQL。

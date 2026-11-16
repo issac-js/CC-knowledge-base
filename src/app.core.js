@@ -3,7 +3,30 @@
    数据：指挥中心业务复习手册 V6（NYUSH-SAFETY-201）
    ============================================================ */
 
-const DEFAULT_BANK = JSON.parse(document.getElementById('bank-data').textContent);
+let DEFAULT_BANK = null;
+const __bankEl = document.getElementById('bank-data');
+const BANK_ENCODING = (__bankEl && __bankEl.dataset && __bankEl.dataset.encoding) || 'json';
+if (BANK_ENCODING === 'json') DEFAULT_BANK = JSON.parse(__bankEl.textContent);
+
+/* 题库载荷：默认 gzip+base64（构建期压缩），旧版浏览器可用 --legacy-raw 构建 */
+async function decodeBankPayload() {
+  const el = document.getElementById('bank-data');
+  const raw = (el.textContent || '').trim();
+  if (!raw) throw new Error('题库为空');
+  if (((el.dataset && el.dataset.encoding) || 'json') !== 'gzip-base64') return JSON.parse(raw);
+  if (typeof DecompressionStream === 'undefined') throw new Error('当前浏览器不支持解压题库，请升级系统或使用 Chrome/Edge');
+  const bytes = Uint8Array.from(atob(raw), c => c.charCodeAt(0));
+  const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return JSON.parse(text);
+}
+
+async function initBank() {
+  if (!DEFAULT_BANK) DEFAULT_BANK = await decodeBankPayload();
+  BANK = loadJSON(LS.bank, null);
+  if (!BANK || !Array.isArray(BANK.items) || !BANK.items.length) BANK = DEFAULT_BANK;
+  Object.keys(TOPIC_MAP).forEach(k => delete TOPIC_MAP[k]);
+  (BANK.topics || []).forEach(t => { TOPIC_MAP[t.id] = t; });
+}
 const LS = {
   progress: 'e118.progress.v1',
   settings: 'e118.settings.v1',
@@ -86,7 +109,7 @@ function tsLabel(ts) {
 
 /* ---------- 状态 ---------- */
 let BANK = loadJSON(LS.bank, null);
-if (!BANK || !Array.isArray(BANK.items) || !BANK.items.length) BANK = DEFAULT_BANK;
+if (DEFAULT_BANK && (!BANK || !Array.isArray(BANK.items) || !BANK.items.length)) BANK = DEFAULT_BANK;
 let PH = loadJSON(LS.progress, null) || { v: 1, cards: {}, days: {}, total: { a: 0, c: 0 } };
 if (!PH.cards) PH.cards = {};
 if (!PH.days) PH.days = {};
@@ -101,7 +124,7 @@ let SES = loadJSON(LS.session, null);
 if (SES && (!SES.ids || !SES.ids.length)) SES = null;
 
 const TOPIC_MAP = Object.create(null);
-(BANK.topics || []).forEach(t => { TOPIC_MAP[t.id] = t; });
+(BANK && BANK.topics ? BANK.topics : []).forEach(t => { TOPIC_MAP[t.id] = t; });
 
 function itemById(id) { return BANK.items.find(i => i.id === id); }
 function topicName(id) { return (TOPIC_MAP[id] || {}).name || id || '未分类'; }
