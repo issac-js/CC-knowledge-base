@@ -393,6 +393,7 @@ function openSheet(id) {
     <h3 style="font-size:18px;margin-bottom:8px">${esc(item.title)}</h3>
     <p class="q-stem" style="font-size:14.5px">${esc(item.question)}</p>
     ${item.phrasings.length ? `<div class="hint-zone" style="margin-top:12px"><div class="h-label">常见问法</div><ul>${item.phrasings.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
+    ${item.note ? `<p class="tiny muted" style="margin-top:12px">${esc(item.note)}</p>` : ''}
     <div style="margin-top:16px">${revealHTML(item, null)}</div>`;
   const foot = $('#sheetFoot');
   foot.hidden = false;

@@ -257,7 +257,8 @@ function validateBank(raw, fileName) {
       related: asArray(r.related).map(x => String(x || '')).filter(x => /^[A-Za-z0-9_-]{1,32}$/.test(x)).slice(0, 12),
       links: asArray(r.links).filter(l => l && typeof l.u === 'string' && /^https?:\/\//.test(l.u)).slice(0, 12).map(l => ({ t: String(l.t || '').slice(0, 120), u: l.u })),
       anchors,
-      labels: (typeof r.labels !== 'undefined' && asArray(r.labels).length) ? asArray(r.labels).map(x => String(x || '')).filter(Boolean) : answer.map(a => a.label).filter(Boolean)
+      labels: (typeof r.labels !== 'undefined' && asArray(r.labels).length) ? asArray(r.labels).map(x => String(x || '')).filter(Boolean) : answer.map(a => a.label).filter(Boolean),
+      note: typeof r.note === 'string' ? r.note.slice(0, 300) : ''
     };
     cleanItem.plainGuide=validatePlainGuide(r.plainGuide,cleanItem);
     cleanItem.quickQuiz=validateItemQuick(r.quickQuiz,cleanItem);
