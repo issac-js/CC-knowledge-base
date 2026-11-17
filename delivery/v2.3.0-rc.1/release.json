@@ -1,0 +1,25 @@
+{
+  "version": "2.3.0-rc.1",
+  "status": "WorkBuddy candidate; not imported or published by this tool",
+  "base_commit": "b2168a97c30baa75ca48fb3c3ffceffbde3d83fa",
+  "source_sha256": "a1e802b58feba073085fd37252ef546224c08f98f59579485eb5596423e1e85b",
+  "sample_only": true,
+  "sample_count": 8,
+  "default_mode": "reviewed practical questions only; source_memory requires optional reference mode",
+  "sample_foundation_questions": 18,
+  "production_editorial_review_complete": false,
+  "sample_source_questions": 174,
+  "sample_mapped_paragraphs": 70,
+  "required_before_cloud_release": "author and review every full-bank question locally using tools/quick_rewrite.py; rebuild with --require-full --expected-count 107 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --compress; stop before publishing; preserve existing domain and v2 RPC",
+  "requires_new_database_migration": false,
+  "files": {
+    "index.html": "58eb6d22a3659d91825144da35bed84cbb5849728af77845ca172a3f2740371a",
+    "sync-v2.sql": "5826e21cd479439b3afaf2a976543b1f18bc018c9b8f8d59926ca842cdbbadf1",
+    "WORKBUDDY_HANDOFF.md": "5476dbc55e9352d497ca54e95357f855b6692e64b490a8b576faf2d96c43b3df",
+    "WORKBUDDY_PROMPT.md": "6ea6ba44ce18794491b165ca537e0ad2494977cbbb19089c9f10a819cc81a3f2",
+    "QUICK_COVERAGE.md": "c257872085d8a1f4694c45b4193e182b64d0a70972fb717dd75a8db0ebae969c",
+    "QUESTION_STYLE.md": "1d94cb604e2b5a890ef99edd46dda01c27984721189446673c8ca1edc1780450",
+    "licenses/workbuddy-cloud-sdk.js.LICENSE": "39d600a7fe7101309ac9aba2d7f454779709689fa239b9c253cf5c693dda2d41",
+    "licenses/ts-fsrs.js.LICENSE": "8b83a73dd2894ff553d6de6113064b3ad9dfad3f839837b61f3b183881131d01"
+  }
+}
