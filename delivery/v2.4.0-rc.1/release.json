@@ -1,0 +1,28 @@
+{
+  "version": "2.4.0-rc.1",
+  "status": "WorkBuddy candidate; not imported or published by this tool",
+  "base_commit": "07715a49bcd1649821827d4ea6548087bd95bc24",
+  "source_sha256": "38f916812ba541c8a478169c40af7d01b9330d6ca5a72d35f588ca701708d700",
+  "sample_only": true,
+  "sample_count": 8,
+  "default_mode": "reviewed practical questions only; source_memory requires optional reference mode",
+  "sample_foundation_questions": 18,
+  "production_editorial_review_complete": false,
+  "practice_arena_storage": "local-only; included in JSON backup, not cloud payload",
+  "weekly_requires_learned_business_items": true,
+  "sample_source_questions": 174,
+  "sample_mapped_paragraphs": 70,
+  "required_before_cloud_release": "author and review every full-bank question locally using tools/quick_rewrite.py; rebuild with --require-full --expected-count 107 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress; WorkBuddy may publish only after the user sends the release prompt and all required checks pass; preserve existing domain and v2 RPC",
+  "requires_new_database_migration": false,
+  "files": {
+    "index.html": "110e2b934a6b04c92ff88fae1dd59ca9f6799ece83e6a454ce945f4b5670a63c",
+    "sync-v2.sql": "5826e21cd479439b3afaf2a976543b1f18bc018c9b8f8d59926ca842cdbbadf1",
+    "WORKBUDDY_HANDOFF.md": "8e6c8e31555a39df9384ea0f37a5db87e59d4e590a9c8f31bc884ca3b4b9da2f",
+    "WORKBUDDY_PROMPT.md": "338008976352c33db762b4bb893ea229e45eb9b818e7b1f01494f193945ec9dc",
+    "QUICK_COVERAGE.md": "c257872085d8a1f4694c45b4193e182b64d0a70972fb717dd75a8db0ebae969c",
+    "QUESTION_STYLE.md": "3276c4618facd4122957af049260f186e3eb09b97d7d230600042c0477e16cee",
+    "PRACTICE_ARENA.md": "8858335656d0d8ad10f6cc0daa1bae7c561b2a5c996c39871ceed67b0c9c60d9",
+    "licenses/workbuddy-cloud-sdk.js.LICENSE": "39d600a7fe7101309ac9aba2d7f454779709689fa239b9c253cf5c693dda2d41",
+    "licenses/ts-fsrs.js.LICENSE": "8b83a73dd2894ff553d6de6113064b3ad9dfad3f839837b61f3b183881131d01"
+  }
+}
