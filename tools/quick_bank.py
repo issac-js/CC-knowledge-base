@@ -15,9 +15,9 @@ import re
 import tempfile
 
 try:
-    from .plain_quiz import practice_ready,language_issues
+    from .plain_quiz import practice_ready,language_issues,recall_ready
 except ImportError:
-    from plain_quiz import practice_ready,language_issues
+    from plain_quiz import practice_ready,language_issues,recall_ready
 
 SECTIONS = {'answer':'答案要点', 'steps':'操作步骤', 'special':'例外与注意'}
 NUM = re.compile(r'\d{1,2}:\d{2}|\d+(?:\.\d+)?\s*(?:(?:个)?(?:分钟|小时|公里|平方米|毫升|厘米|秒|天|日|周|月|年|人|名|次|米|层|处|台|元|%|单|号|楼|岁|倍|码)|个)')
@@ -281,8 +281,8 @@ def apply_overlay(bank,overlay=None, require_coverage=False, require_practical=F
         if require_practical and (not ps or not practical or practical_missing):raise ValueError('Reviewed practical coverage incomplete: '+item['id'])
         if require_coverage and (not ps or not qs or missing):raise ValueError('Source paragraph coverage incomplete: '+item['id'])
         if qs:raw['quickQuiz']={'sourceText':source_text(item),'questions':qs}
-        rows.append({'practicalQuestions':len(practical),'practicalMappedPoints':len(practical_mapped),'pendingPracticalPointIds':practical_missing,'id':item['id'],'topic':item['topic'],'sourcePoints':len(ps),'mappedPoints':len(mapped),'unmappedPointIds':missing,'questions':len(qs),'kinds':{k:sum(q['kind']==k for q in qs) for k in ('single','multi','judge')}})
-    report={'practicalQuestions':sum(r['practicalQuestions'] for r in rows),'practicalItems':sum(r['practicalQuestions']>0 for r in rows),'practicalMappedPoints':sum(r['practicalMappedPoints'] for r in rows),'items':len(items),'itemsWithQuestions':sum(r['questions']>0 for r in rows),'sourcePoints':sum(r['sourcePoints'] for r in rows),'mappedPoints':sum(r['mappedPoints'] for r in rows),'questions':sum(r['questions'] for r in rows),'meaning':'Literal source-paragraph mapping, not expert semantic approval or competence','rows':rows}
+        rows.append({'recallQuestions':sum(recall_ready(q) for q in qs),'practicalQuestions':len(practical),'practicalMappedPoints':len(practical_mapped),'pendingPracticalPointIds':practical_missing,'id':item['id'],'topic':item['topic'],'sourcePoints':len(ps),'mappedPoints':len(mapped),'unmappedPointIds':missing,'questions':len(qs),'kinds':{k:sum(q['kind']==k for q in qs) for k in ('single','multi','judge')}})
+    report={'recallItems':sum(r['recallQuestions']>0 for r in rows),'recallQuestions':sum(r['recallQuestions'] for r in rows),'practicalQuestions':sum(r['practicalQuestions'] for r in rows),'practicalItems':sum(r['practicalQuestions']>0 for r in rows),'practicalMappedPoints':sum(r['practicalMappedPoints'] for r in rows),'items':len(items),'itemsWithQuestions':sum(r['questions']>0 for r in rows),'sourcePoints':sum(r['sourcePoints'] for r in rows),'mappedPoints':sum(r['mappedPoints'] for r in rows),'questions':sum(r['questions'] for r in rows),'meaning':'Literal source-paragraph mapping, not expert semantic approval or competence','rows':rows}
     return out,report
 
 

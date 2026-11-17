@@ -1,23 +1,26 @@
 # E118 指挥中心业务知识库
 
-当前开发候选：**2.3.0-rc.1，待发布准备；未部署**。
+当前开发候选：**2.4.0-rc.1，代码待交付；未部署**。
 
-快速刷题默认改成**白话快练**：短题干、单一重点、必要情境与问题分开，直接问“谁负责、先做什么、需要哪些条件”。旧的自动原文记忆题移到“原文核对（可选）”。18道虚构基础题已改写；真实107条业务题需要在WorkBuddy本地逐题重写和审阅，不能把原文映射数当成白话题覆盖。
+新增**业务练习场与每周抽测**：选择白话快练、按主题专项、独立回忆、虚构情境、错题复测或订正后复测。周测从学过、至少隔了一天的业务内容抽取最多10道，兼顾主题并去重；先保存整轮首次答案，再核对参考。客观题表现与回忆自评分开，保存完整报告后才更新周测提醒。
 
-新增私有编辑工作簿、白话题独立覆盖统计与生产门禁；保留既有轮换、压缩、iOS适配、主成绩和云同步。出题规范见 [白话出题标准](docs/QUESTION_STYLE.md)，平台操作见 [可复制提示词](release/WORKBUDDY_PROMPT.md) 和 [交接说明](release/WORKBUDDY_HANDOFF.md)。
+练习场可暂停恢复，首次原话与订正并存；新记录仅在本机、可随JSON备份恢复，不自动改主成绩/FSRS或上传云端。沿用v2.3短题干、单一重点、已审核白话题与可选原文核对。**真实107条仍需在WorkBuddy本地逐题审阅**，不能将样例或源段落映射当作完成业务审核。
+
+- [练习场规则与边界](docs/PRACTICE_ARENA.md)
+- [白话出题标准](docs/QUESTION_STYLE.md)
+- [WorkBuddy可复制发布提示词](release/WORKBUDDY_PROMPT.md) · [交接说明](release/WORKBUDDY_HANDOFF.md)
 
 ```bash
-python tools/check.py          # 46核心 + 8构建 + 7出题器 + 9白话编辑检查
+python tools/check.py          # 46核心 + 25练习场 + 10构建 + 7出题器 + 9白话编辑
 node tests/browser.cjs         # 原学习流程
 node tests/quick-browser.cjs   # 基础快练
 node tests/generated-browser.cjs # 107条合成原文题
-node tests/plain-browser.cjs   # 严格白话构建 + 手机布局（合成数据）
+node tests/plain-browser.cjs   # 白话题与手机布局
+node tests/arena-browser.cjs   # 周测、回忆、备份恢复、手机布局
 python tools/package_release.py # 只含8条样例，不能覆盖生产题库
 ```
 
-开发测试依赖可通过PLAYWRIGHT_MODULE/CHROMIUM_PATH指定。完整生产构建还必须提供本地已审阅的`--rewrite-bank`，加上`--require-practical-coverage --compress`；详见交接命令，不要沿用旧版构建参数省略新门禁。
-
-设计与边界见 [学习设计](docs/LEARNING_DESIGN.md)。构建和浏览器运行无新增依赖；未访问生产云端，未将内部题库纳入交付。
+生产完整命令须提供本地已审阅的`--rewrite-bank`，并带`--require-full --expected-count 107 --require-quick-coverage --require-practical-coverage --require-arena-ready --compress`；详见交接。原有规则判分阈值、原应用/账号与SQL均不改。
 
 面向 NYU Shanghai 公共安全部 E118 指挥中心的业务复习与自测应用。单页、零框架、可离线运行，线上以 WorkBuddy 云应用形式发布，支持登录后跨设备合并学习进度。
 

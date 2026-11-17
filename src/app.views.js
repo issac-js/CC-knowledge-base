@@ -4,14 +4,14 @@
 
 const ICONS = {
   home: '<svg viewBox="0 0 24 24"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>',
-  practice: '<svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>',
+  arena: '<svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>',
   library: '<svg viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M8 4v13"/></svg>',
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
   data: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg>'
 };
 const NAVS = [
   { id: 'home', label: '概览' },
-  { id: 'practice', label: '刷题' },
+  { id: 'arena', label: '练习场' },
   { id: 'library', label: '题库' },
   { id: 'search', label: '检索' },
   { id: 'data', label: '数据' }
@@ -20,6 +20,7 @@ const NAVS = [
 function currentView() {
   const h = location.hash.replace(/^#\/?/, '');
   const seg = h.split('?')[0] || 'home';
+  if(seg==='practice')return 'practice';
   return seg==='scenario' && scenarioState ? 'scenario' : NAVS.some(n => n.id === seg) ? seg : 'home';
 }
 function queryParams() {
@@ -39,7 +40,7 @@ function go(hash) {
 }
 
 function renderNav() {
-  const cur = currentView();
+  const view = currentView(),cur=['practice','scenario'].includes(view)?'arena':view;
   const tabs = NAVS.map(n => `<button class="tab" data-nav="${n.id}" ${n.id === cur ? 'aria-current="page"' : ''}>${n.label}</button>`).join('');
   $('#tabs').innerHTML = tabs;
   $('#tabbar').innerHTML = NAVS.map(n => `<button data-nav="${n.id}" ${n.id === cur ? 'aria-current="page"' : ''}>${ICONS[n.id]}<span>${n.label}</span></button>`).join('');
@@ -73,6 +74,7 @@ function viewHome() {
   const wrong = BANK.items.filter(i => { const c = PH.cards[i.id]; return c && c.a > 0 && c.c / c.a < 0.5; });
 
   return `
+  ${arenaEntryHTML()}
   ${quickEntryHTML()}
   ${learningHomeHTML()}
   <section class="hero">

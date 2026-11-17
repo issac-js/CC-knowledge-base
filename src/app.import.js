@@ -316,7 +316,7 @@ function applyBank(bank, fileName) {
   BANK = clean;
   Object.keys(TOPIC_MAP).forEach(k=>delete TOPIC_MAP[k]);
   BANK.topics.forEach(t=>{TOPIC_MAP[t.id]=t;});
-  SES=null; SIDX = null;quickInvalidate();
+  SES=null; SIDX = null;quickInvalidate();arenaInvalidate();
   return clean.items.length;
 }
 

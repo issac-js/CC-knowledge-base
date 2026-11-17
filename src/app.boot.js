@@ -19,7 +19,8 @@ function render() {
   renderNav();
   const host = $('#view');
   let html = '';
-  if (v === 'scenario') html = viewScenario();
+  if (v === 'arena') html = viewArena();
+  else if (v === 'scenario') html = viewScenario();
   else if (v === 'home') html = viewHome();
   else if (v === 'practice') html = viewPractice();
   else if (v === 'library') html = viewLibrary();
@@ -266,6 +267,7 @@ function bindGlobal() {
       return;
     }
     const a = act.dataset.act;
+    if (arenaAction(act)) return;
     if (quickAction(act)) return;
     if (learningAction(act)) return;
     switch (a) {
@@ -332,7 +334,7 @@ function bindGlobal() {
       }
       case 'clearSearch': SRCH.q = ''; SRCH.ran = false; render(); break;
       case 'backup': {
-        const data = storageBlocked ? {repairSnapshot:storageSnapshot(),exportedAt:new Date().toISOString()} : { schemaVersion:2, appVersion:APP_VERSION, bank: BANK, progress: PH, settings: ST, exportedAt: new Date().toISOString() };
+        const data = storageBlocked ? {repairSnapshot:storageSnapshot(),exportedAt:new Date().toISOString()} : { schemaVersion:2, appVersion:APP_VERSION, bank: BANK, progress: PH, settings: ST, ...arenaBackupFields(), exportedAt: new Date().toISOString() };
         download(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), `E118备份-${fileStamp()}.json`);
         toast('备份已导出');
         break;
@@ -356,9 +358,9 @@ function bindGlobal() {
         const prevPH = PH;
         PH = { v: 1, cards: {}, days: {}, total: { a: 0, c: 0 } };
         PH.learning=emptyLearning();
-        try {commitStorage({[LS.progress]:PH,[LS.session]:null},'清空进度');} catch(e){PH=prevPH;toast('清空失败，原记录保留');break;}
+        try {commitStorage({[LS.progress]:PH,[LS.session]:null,[LS.arena]:emptyArena()},'清空进度');} catch(e){PH=prevPH;toast('清空失败，原记录保留');break;}
         SES = null; saveSession(); render();
-        quickInvalidate();quickResetHistory(false);toast('进度已清空');
+        quickInvalidate();quickResetHistory(false);arenaInvalidate();render();toast('进度已清空');
         break;
       }
       case 'openAccount': openCloudSheet(); break;
@@ -427,6 +429,7 @@ function bindGlobal() {
   });
 
   document.addEventListener('input', (e) => {
+    if(arenaInput(e))return;
     if (e.target.id === 'libQ') {
       LIB.q = e.target.value;
       clearTimeout(window.__libT);
@@ -447,6 +450,7 @@ function bindGlobal() {
   });
 
   document.addEventListener('change', (e) => {
+    if(arenaChange(e))return;
     if(quickChange(e))return;
     if (e.target.id === 'libSort') { LIB.sort = e.target.value; render(); }
     if (e.target.id === 'setupTopic') { ST.topic = e.target.value; saveSettings(); render(); }
@@ -468,6 +472,7 @@ function bindGlobal() {
       if (btn) btn.click();
       return;
     }
+    if (currentView()==='arena'&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'&&e.target.id==='arenaAnswer'){e.preventDefault();arenaAction({dataset:{act:'arenaSubmit'}});return;}
     if (typing) {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.target.id === 'answerBox') { e.preventDefault(); submitAnswer(); }
       return;

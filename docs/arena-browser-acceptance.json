@@ -1,0 +1,25 @@
+{
+  "passed": 20,
+  "results": [
+    "compressed candidate includes reviewed synthetic business questions and arena",
+    "five-tab arena entry shows zero eligible rather than testing unlearned or foundation content",
+    "mode picker launches topic-bound white-language quick practice",
+    "weekly uses ten distinct learned items with six objective and four recall tasks",
+    "pause and reload preserve selection and option order",
+    "weekly first answer is locked and does not reveal references or mark completion",
+    "references appear only after all first answers are saved; recall drafts survive reload",
+    "report separates recognition from recalled self checks and preserves original mistakes and corrections",
+    "successful report save stamps weekly reminder without altering main grades or FSRS",
+    "standalone arena export is a restorable JSON backup including first answers",
+    "weekly reminder updates and same-day wrong items do not immediately count as delayed retests",
+    "delayed retest includes weak items and keeps independent-recall tasks without options",
+    "main JSON backup includes arena reports without modifying existing learning records",
+    "clear-progress and rollback atomically include practice arena",
+    "exported arena file restores through the existing data-page restore action",
+    "storage failure preserves typed answer and never invents a submission",
+    "390px light, 320px dark and landscape arena layouts have no horizontal overflow",
+    "independent-recall mode reveals reference after submission and uses 16px mobile inputs",
+    "changed source blocks continuing a stale round and retains its first answer",
+    "no uncaught browser errors or allowed external service calls"
+  ]
+}

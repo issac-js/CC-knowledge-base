@@ -28,3 +28,7 @@ def language_issues(q):
 
 def practice_ready(q):
     return q.get('mode')=='practical' and q.get('reviewed') is True and not language_issues(q)
+
+
+def recall_ready(q):
+    return practice_ready(q) and q.get('kind')!='judge' and not re.search(r'以下|下列|哪个选项|哪一项|选出|选项|下面|上面',q.get('question',''))

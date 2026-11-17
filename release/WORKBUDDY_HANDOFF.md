@@ -1,31 +1,40 @@
-# v2.3.0-rc.1 白话快练 · 待发布交接
+# v2.4.0-rc.1 · 白话练习场与每周抽测交接
 
-代码候选基于已上线压缩/iOS分支67a0ce7，目标分支`feat/plain-quick-practice`。默认入口改为白话快练，原文核对单独选择。18道虚构基础题已改成直接问法；新增来源绑定的白话题编辑工作簿与严格生产门禁。没有访问或改写实际107条内部题库，没有发布应用。
+目标仓库`issac-js/CC-knowledge-base`，分支`feat/practice-arena`。本版包含v2.3白话题优化，基于已上线压缩/iOS代码67a0ce7；本次在Codex完成代码和样例交付，未访问生产库、未发布应用。
 
-完整可复制指令见 [WORKBUDDY_PROMPT.md](WORKBUDDY_PROMPT.md)，审题标准与格式见 [QUESTION_STYLE.md](../docs/QUESTION_STYLE.md)。**代码准备完成不等于生产全库改写完成**；必须在有完整库的WorkBuddy工作区完成逐题编写与复核，才可准备发布产物。
+完整平台指令见 [WORKBUDDY_PROMPT.md](WORKBUDDY_PROMPT.md)。该提示词供用户发给WorkBuddy时授权“全部必需检查通过后发布到原应用”；如果只导入草稿，不执行发布段落。本次Codex不代替用户在平台发送或点击发布。
 
-## 生产流程
+## 已交付
 
-备份实际在线HTML、完整库、已有编辑文件和学习JSON，保留本地改动，安全拉取分支。不能用交付ZIP中的8条样例HTML替换线上107条库。
+- 五导航中的业务练习场、六种模式入口，复用既有白话快练/专项、情境/订正路径；新增独立回忆和隔天错题复测。
+- 每周抽测：最多10个学过且最近有记录作答已满一天的业务条目，跨主题、久未练优先、不重复条目；支持客观/混合/回忆，题量不足如实缩短。
+- 全轮首次答案提交后才展示周测参考。防连续误提交、暂停刷新恢复、原话与订正并存、回忆自评与选择题分别统计、辅助作答另记。
+- 新本机练习场记录、最近12份报告、每7天站内提醒、隔天复测。成功保存完整报告才记周测完成；新记录不写主成绩/FSRS或云端。
+- 完整JSON备份、单独练习场备份、恢复、清空、事务回滚；损坏/容量/并发/来源变化保护。保存失败时保留输入并可导出；已归档旧报告可清理而不丢周测时间。
+- 新生产参数`--require-arena-ready`，防止所有题只有判断或依赖选项，导致独立回忆模式为空。检查不代替业务语义审阅。
+
+## 实际完整库流程
+
+先备份实际在线HTML、完整题库/学习JSON和本地编辑成果，再安全拉取分支。不用reset/clean丢失私有文件。**ZIP的index.html只有8条样例，不能覆盖生产库。**
 
 ```bash
 python tools/check.py
 python tools/quick_rewrite.py --input build/data.json --output build/quick.rewrite.json --report build/quick.rewrite-report.json --expected-count 107
-# 在本地编辑工作簿，逐题核定答案/条件/选项/解析后标reviewed:true
+# 在本地完成全部段落白话题与每条独立回忆题的编写和逐题审核
 python tools/quick_bank.py --input build/data.json --output build/quick.generated.json --report build/quick.coverage.json --expected-count 107
-python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --compress
+python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress
 ```
 
-工作簿中的`rewriteTasks`是待办，不是可用题；旧题不会自动被批准。再次生成保留已编辑题和批注，来源变化/同题号冲突时拒绝覆盖。不要绕过错误或删除工作簿丢失已完成编辑。
+完整命令保留新旧覆盖、回忆题和完整库保护。工作簿重跑保留既有编辑，来源/同ID冲突时停止覆盖；不能批量给模板题勾reviewed。若可选原文题重复造成8MB还原上限，可省略`--quick-bank`，但所有其他保护必须保留且白话题覆盖全段。不能截断真实原文或删掉重要题目凑体积。
 
-旧覆盖参数只验证所有来源题映射，不能替代新`--require-practical-coverage`。新门禁要求每条有经确认的白话题且每段有映射，检查已知机械题干/解析/无意义选项/明显答案泄露；仍不判断业务语义是否正确，必须人工或在授权本地逐题审阅。18道基础题与原文核对题均不能充白话覆盖。
+出题格式见 [QUESTION_STYLE.md](../docs/QUESTION_STYLE.md)，模式/抽样/记录边界见 [PRACTICE_ARENA.md](../docs/PRACTICE_ARENA.md)。新手题应独立可懂，一题一个重点；原文、业务授权、数字、步骤和例外不能改写成新规则。
 
-`build/quick.*`均为私有文件，不上传GitHub。原始库不变，编辑包仅在构建内存合并。原应用、域名、账号、学习记录、RLS/v2 RPC、判分阈值保持；本次不改SQL。保留iOS安全区/分享/PDF和gzip压缩。压缩新增原始JSON 8MB上限、确定性gzip与转义错误提示保护。
+## 验收与发布
 
-## 验收与交付边界
+本机结果见 [ACCEPTANCE.md](../docs/ACCEPTANCE.md)。测试使用8条样例及独立合成数据，不证明实际107条已白话化，也不证明真实iPhone或真实账号同步通过。平台需用实际完整库验证内容、门禁、核心流程及预览；用隔离记录验周测，不用个人真实成绩制造数据。
 
-本地检查用8条仓库样例和独立合成数据，结果见 [ACCEPTANCE.md](../docs/ACCEPTANCE.md)。3条虚构白话题库覆盖4段，验证了单选/多选/判断、白话与原文模式隔离、严格构建、390/320深浅色和错误提示。它不证明真实107条已改写，也不证明真实iPhone或账号同步通过。
+保留原应用`wbapp_c671AdRa9izmrmbo7R72eu`、域名、账号、原题库和学习数据，数据库/RLS/v2 RPC、SDK和判分阈值均不改。iOS与压缩路径保留。练习场只在当前浏览器保存，不跨设备；首次原话与内部题文须随本地完整库保护。
 
-已导入旧库只在原文一致时继承新版题；原文不同不覆盖用户库。新题文字/元数据会改变快练版本指纹，对应题重新计为未练，旧临时快练会话可能重置；主学习记录和FSRS不变。轮换只存本机，不上传云端。
+周测暂无可抽题可能是正确结果：新设备未同步新练习场记录、没有已审核业务题，或最近作答尚未满24小时。不能导入合成学习历史给真实用户“点亮”入口。
 
-最终由WorkBuddy留存实际完整库候选、摘要、回滚文件、审题缺口和验收记录，停在待发布，不自动发布。
+用户将发布提示词交给WorkBuddy后，平台通过全部必需检查才可发布；失败停在待发布。发布前保存实际完整库候选SHA-256、采用Git SHA和回滚HTML；发布后核对实际版本、题库和核心入口，必要时恢复旧HTML。本次不新增SQL迁移。

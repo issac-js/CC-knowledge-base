@@ -25,7 +25,7 @@ BUILD = os.path.join(BASE, 'build')
 OUT = os.path.join(BASE, 'E118指挥中心业务知识库.html')
 
 js_parts = [
-    'lib/ts-fsrs.js', 'app.core.js', 'app.learning.js', 'app.teaching.js', 'app.quick-data.js', 'app.quick-progress.js', 'app.quick.js', 'app.views.js', 'app.views2.js', 'app.export.js',
+    'lib/ts-fsrs.js', 'app.core.js', 'app.learning.js', 'app.teaching.js', 'app.quick-data.js', 'app.quick-progress.js', 'app.quick.js', 'app.arena.js', 'app.views.js', 'app.views2.js', 'app.export.js',
     'app.import.js', 'app.cloud.js', 'app.boot.js',
 ]
 
@@ -57,6 +57,7 @@ def main():
     parser.add_argument('--quick-bank', help='本地来源绑定快练覆盖文件')
     parser.add_argument('--rewrite-bank', help='本地已审白话题覆盖文件')
     parser.add_argument('--require-practical-coverage', action='store_true', help='白话业务题未审核或漏要点时停止生产构建')
+    parser.add_argument('--require-arena-ready', action='store_true', help='每条缺少可独立回忆的白话题时停止练习场生产构建')
     parser.add_argument('--compress', action='store_true', help='题库 gzip+base64 内嵌（体积约 -80%%，需 DecompressionStream）')
     parser.add_argument('--require-quick-coverage', action='store_true', help='缺条目或缺原文段落映射则停止构建')
     args = parser.parse_args()
@@ -79,6 +80,10 @@ def main():
             data, quick_report = apply_overlay(data,rewrite,args.require_quick_coverage,args.require_practical_coverage,editorial=bool(args.rewrite_bank))
     except ValueError as e:
         raise SystemExit(str(e))
+    if args.require_arena_ready:
+        missing=[r['id'] for r in quick_report['rows'] if not r['recallQuestions']]
+        if missing:
+            raise SystemExit('练习场缺少可独立回忆的已审核题：'+', '.join(missing))
     raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     if len(raw)>8*1024*1024:
         raise SystemExit('题库还原后的JSON超过8MB，请先精简重复题，不能只检查压缩体积')

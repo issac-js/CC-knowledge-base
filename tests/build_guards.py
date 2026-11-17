@@ -74,6 +74,28 @@ class BuildGuards(unittest.TestCase):
         self.assertNotEqual(p.returncode,0)
         self.assertIn('practical coverage incomplete',p.stderr)
 
+    def arena_fixture(self, judge_only=False):
+        bank=json.loads((ROOT/'tests/fixtures/plain-questions.json').read_text(encoding='utf-8'))
+        if judge_only:bank['items']=[bank['items'][2]]
+        for item in bank['items']:
+            questions=item.pop('teachingQuestions')
+            if judge_only:questions=[q for q in questions if q['kind']=='judge']
+            source=json.dumps({'question':item['question'],**{k:[b['text'] for b in item[k]] for k in ['answer','steps','special']}},ensure_ascii=False,separators=(',',':'))
+            item['quickQuiz']={'sourceText':source,'questions':questions}
+        (self.stage/'build/data.json').write_text(json.dumps(bank),encoding='utf-8')
+
+    def test_judgments_alone_cannot_pass_arena_recall_gate(self):
+        self.arena_fixture(judge_only=True)
+        p=self.run_build('--require-full','--require-practical-coverage','--require-arena-ready')
+        self.assertNotEqual(p.returncode,0)
+        self.assertIn('可独立回忆',p.stderr)
+        self.assertFalse((self.stage/'dist/index.html').exists())
+
+    def test_reviewed_independent_questions_pass_arena_gate(self):
+        self.arena_fixture()
+        p=self.run_build('--require-full','--expected-count','3','--require-practical-coverage','--require-arena-ready','--compress')
+        self.assertEqual(p.returncode,0,p.stderr)
+
     def test_compressed_raw_size_guard_and_repeatability(self):
         (self.stage/'build/data.json').write_text(json.dumps(self.synthetic),encoding='utf-8')
         first=self.run_build('--compress');self.assertEqual(first.returncode,0,first.stderr)

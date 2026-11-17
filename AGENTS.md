@@ -112,3 +112,13 @@ python build.py --no-dist  # 只出根目录文件
 - 不用18道基础题或原文核对题凑107条白话覆盖。每段内的不同条件、数字、权限和例外还须逐题人工/授权本地审阅，不能只看段落映射比例。
 - 当前离线检查46核心、8构建、7原文出题器、9白话编辑；4套浏览器测试含新增tests/plain-browser.cjs（3条合成业务数据，非生产规则）。保留压缩、iOS适配、主成绩与云同步；不改SQL或判分阈值。
 - 分支feat/plain-quick-practice基于67a0ce7。交付样例包仅用于演示；WorkBuddy完整库逐题改写和严格验收通过后停在待发布，不自动部署。
+
+## v2.4 业务练习场（当前要求，优先于上述旧版流程）
+
+- `src/app.arena.js`负责新练习场、周测、回忆自评、报告与本机存储。导航保持5项，旧#/practice可继续访问。新记录不写PH/FSRS/云，已有情境/订正入口仍沿用原明确评级。
+- 周测仅用有学习记录且最近已记录作答满24小时的业务条目，每条最多1题，最多10题，跨主题、久未练优先；不拿18道基础题或未学内容凑数。全部首次答案提交后才展示参考，完成核对且成功保存才更新站内周测提醒。
+- 选择题与回忆自评分开；不按耗时/字面分自动认定独立掌握。查资料的整轮标辅助，待核对不能判成错误。首次回答与订正分开保留。
+- 新LS.arena包含本机当前轮、索引和最近12份报告。完整备份、恢复、事务快照、清空与回滚都包含；旧备份不清空它。容量或损坏/并发错误不能静默覆盖，来源变化不能继续旧轮。
+- 当前生产完整命令：`python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress`。可选原文题过大时可省略quick-bank，不能省略其他保护。每条至少有一道不依赖选项、已审核的非判断题；格式门禁不能代替语义复核。
+- 检查46核心、25练习场、10构建、7出题器、9白话编辑；浏览器5套含新增tests/arena-browser.cjs。合成测试/模拟尺寸不得称为真实107条审核、真机或线上验收。
+- 目标分支feat/practice-arena，版本2.4.0-rc.1。此次Codex交付止于GitHub，不访问生产库、不发布；release/WORKBUDDY_PROMPT.md是供用户发送给WorkBuddy的发布授权文本，平台须通过必需检查才发布到原应用，失败停在待发布。本机完整题库和生成物仍禁止上传GitHub。

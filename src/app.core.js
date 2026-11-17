@@ -31,7 +31,8 @@ const LS = {
   progress: 'e118.progress.v1',
   settings: 'e118.settings.v1',
   bank: 'e118.bank.v1',
-  session: 'e118.session.v1'
+  session: 'e118.session.v1',
+  arena: 'e118.arena.v1'
 };
 
 let storageBlocked = false;
