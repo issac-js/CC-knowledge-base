@@ -5,7 +5,7 @@ const QUICK_BASE = [
     "id": "F01",
     "topic": "access",
     "kind": "single",
-    "question": "访客说“我认识里面的人”，但暂时没有可核对的预约信息。更合适的下一步是？",
+    "question": "访客说“我认识里面的人”，但查不到预约。你先做什么？",
     "options": [
       {
         "id": "A",
@@ -33,13 +33,17 @@ const QUICK_BASE = [
       "选行动：说明需要核对什么，按职责继续处理。"
     ],
     "change": "如果预约已确认，但访问区域仍不明确，还要核对区域授权。",
-    "memory": "认识人 ≠ 这次已获准。"
+    "memory": "认识人 ≠ 这次已获准。",
+    "focus": "来访核验",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F02",
     "topic": "access",
     "kind": "single",
-    "question": "预约已经确认，但是否可以进入某一区域仍不清楚。哪句话最准确？",
+    "question": "预约已确认，但不清楚能否进入某个区域。接下来核对什么？",
     "options": [
       {
         "id": "A",
@@ -67,13 +71,17 @@ const QUICK_BASE = [
       "下一步：按有效流程补核这一项，保留已确认的信息。"
     ],
     "change": "如果区域授权也已确认，就按对应流程继续，不需要把同一信息从头再问一遍。",
-    "memory": "一次只补真正缺的条件。"
+    "memory": "一次只补真正缺的条件。",
+    "focus": "访问范围",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F03",
     "topic": "access",
     "kind": "multi",
-    "question": "核对一个来访请求时，哪些信息可能直接影响处理决定？（多选）",
+    "question": "核对访客来访信息时，哪些内容需要确认？",
     "options": [
       {
         "id": "A",
@@ -108,13 +116,17 @@ const QUICK_BASE = [
       "用可核对的信息作判断，避免把身份印象当证据。"
     ],
     "change": "具体要核对哪些项目，以当前有效流程和职责为准，不额外收集无关信息。",
-    "memory": "目的、时间、地点、权限。"
+    "memory": "目的、时间、地点、权限。",
+    "focus": "来访信息",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F04",
     "topic": "access",
     "kind": "multi",
-    "question": "暂时无法确认授权时，哪些做法有助于继续处理？（多选）",
+    "question": "还没确认来访授权，你可以先做哪些事？",
     "options": [
       {
         "id": "A",
@@ -149,13 +161,17 @@ const QUICK_BASE = [
       "说明下一步，避免作超出权限的保证。"
     ],
     "change": "如果出现新的即时风险，应依适用预案调整优先次序并及时报告。",
-    "memory": "说清缺口，找对人，给下一步。"
+    "memory": "说清缺口，找对人，给下一步。",
+    "focus": "授权核实",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F05",
     "topic": "access",
     "kind": "judge",
-    "question": "“有预约”与“有某一区域的访问权限”，可以直接当成同一件事。",
+    "question": "有预约，就可以进入任何区域。对吗？",
     "options": [
       {
         "id": "A",
@@ -178,13 +194,17 @@ const QUICK_BASE = [
       "两者信息不同，不能互相替代。"
     ],
     "change": "若有效规则明确预约已包含某区域权限，可按该规则核对适用范围。",
-    "memory": "约好了，还要看能去哪。"
+    "memory": "约好了，还要看能去哪。",
+    "focus": "预约与权限",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F06",
     "topic": "access",
     "kind": "judge",
-    "question": "信息还不完整时，可以明确说明“这部分尚未确认”，同时继续核实。",
+    "question": "情况还没查清，可以先说明“尚未确认”，再继续核实。对吗？",
     "options": [
       {
         "id": "A",
@@ -207,13 +227,17 @@ const QUICK_BASE = [
       "有新结果时再更新判断。"
     ],
     "change": "有紧急风险时，报告已知情况与未知点，按适用预案及时行动。",
-    "memory": "未知可以说，但要有下一步。"
+    "memory": "未知可以说，但要有下一步。",
+    "focus": "说明未知信息",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F07",
     "topic": "privacy",
     "kind": "single",
-    "question": "有人请你把一份含个人信息的资料发给他，你还不能确认其权限和用途。先做什么？",
+    "question": "有人要你发一份含个人信息的资料，但接收权限不明。你先做什么？",
     "options": [
       {
         "id": "A",
@@ -241,13 +265,17 @@ const QUICK_BASE = [
       "只在获准范围内，通过适当方式处理。"
     ],
     "change": "若有正式且适用的授权，也仍需核对具体资料范围和传递方式。",
-    "memory": "先核权限，再定范围。"
+    "memory": "先核权限，再定范围。",
+    "focus": "资料接收权限",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F08",
     "topic": "privacy",
     "kind": "single",
-    "question": "为完成一项明确任务，需要提供部分资料。哪种理解更合适？",
+    "question": "按规定为一项工作提供资料时，给多少才合适？",
     "options": [
       {
         "id": "A",
@@ -275,13 +303,17 @@ const QUICK_BASE = [
       "核对获准范围后提供，保留必要记录。"
     ],
     "change": "若任务或授权范围改变，需要重新核对所需资料。",
-    "memory": "任务要多少，权限准多少。"
+    "memory": "任务要多少，权限准多少。",
+    "focus": "提供资料的范围",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F09",
     "topic": "privacy",
     "kind": "multi",
-    "question": "处理资料请求时，哪些问题值得先确认？（多选）",
+    "question": "收到资料请求后，哪些事情需要先问清？",
     "options": [
       {
         "id": "A",
@@ -316,13 +348,17 @@ const QUICK_BASE = [
       "选择适当渠道，并按要求记录。"
     ],
     "change": "如果已有获准流程，应按该流程办理；不要自行增加无关收集。",
-    "memory": "人、用途、范围、渠道。"
+    "memory": "人、用途、范围、渠道。",
+    "focus": "资料请求核实",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F10",
     "topic": "privacy",
     "kind": "multi",
-    "question": "为了让交接资料既有用又不过度暴露，哪些做法合适？（多选）",
+    "question": "交接工作时，怎样让资料够用，又避免泄露无关信息？",
     "options": [
       {
         "id": "A",
@@ -357,13 +393,17 @@ const QUICK_BASE = [
       "按权限传递，而不是打包所有资料。"
     ],
     "change": "如果接手者需要更多资料，应核对新的需要与接收权限后再补充。",
-    "memory": "够接手，少无关。"
+    "memory": "够接手，少无关。",
+    "focus": "交接资料范围",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F11",
     "topic": "privacy",
     "kind": "judge",
-    "question": "“对方答应不外传”，就足以替代本来需要的资料接收授权。",
+    "question": "对方答应不外传，就不用核对资料接收权限了。对吗？",
     "options": [
       {
         "id": "A",
@@ -386,13 +426,17 @@ const QUICK_BASE = [
       "不能用其中一项替代其他条件。"
     ],
     "change": "若规则要求保密承诺，它可以是其中一个条件，但不是全部条件。",
-    "memory": "承诺不替代权限。"
+    "memory": "承诺不替代权限。",
+    "focus": "保密与授权",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F12",
     "topic": "privacy",
     "kind": "judge",
-    "question": "为了配合工作，可以在获准范围内提供任务确实需要的信息。",
+    "question": "确认权限和用途后，可以按规定提供工作需要的资料。对吗？",
     "options": [
       {
         "id": "A",
@@ -415,13 +459,17 @@ const QUICK_BASE = [
       "按规定方式提供，避免额外扩散。"
     ],
     "change": "涉及特殊类别资料或例外要求时，按适用规则进一步核对。",
-    "memory": "有权限、真需要、按规定。"
+    "memory": "有权限、真需要、按规定。",
+    "focus": "职责内协作",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F13",
     "topic": "handoff",
     "kind": "single",
-    "question": "汇报时，原因尚未查清，但已有确定的事实和一个需要关注的风险。怎么说更清楚？",
+    "question": "情况还没查清，但已经发现风险。你该怎么汇报？",
     "options": [
       {
         "id": "A",
@@ -449,13 +497,17 @@ const QUICK_BASE = [
       "说明正在做什么、需要谁支持。"
     ],
     "change": "若出现新的即时风险，按适用预案及时报告，不以凑齐全部资料作为前提。",
-    "memory": "事实、风险、未知、下一步。"
+    "memory": "事实、风险、未知、下一步。",
+    "focus": "汇报未知情况",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F14",
     "topic": "handoff",
     "kind": "single",
-    "question": "你把任务发给下一位后，没有收到回应。哪种说法更准确？",
+    "question": "交接消息发出后，对方一直没回应。任务现在算什么状态？",
     "options": [
       {
         "id": "A",
@@ -483,13 +535,17 @@ const QUICK_BASE = [
       "根据任务要求继续跟进或升级。"
     ],
     "change": "紧急任务与普通任务的确认方式和时限可能不同，按适用要求处理。",
-    "memory": "发出去，还要看谁接住。"
+    "memory": "发出去，还要看谁接住。",
+    "focus": "确认接手",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F15",
     "topic": "handoff",
     "kind": "multi",
-    "question": "一次便于接手的交接通常应说清哪些内容？（多选）",
+    "question": "交接一项未完成的工作，需要告诉接手人哪些内容？",
     "options": [
       {
         "id": "A",
@@ -524,13 +580,17 @@ const QUICK_BASE = [
       "确认负责人和后续检查方式。"
     ],
     "change": "涉及隐私的细节，只提供接手确实需要且获准接收的部分。",
-    "memory": "现在、已做、待做、谁跟。"
+    "memory": "现在、已做、待做、谁跟。",
+    "focus": "交接内容",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F16",
     "topic": "handoff",
     "kind": "multi",
-    "question": "处理过程中出现了与原判断不同的新信息。哪些做法有助于调整？（多选）",
+    "question": "处理过程中来了新信息，可能影响原判断。哪些做法合适？",
     "options": [
       {
         "id": "A",
@@ -565,13 +625,17 @@ const QUICK_BASE = [
       "只调整受影响的部分，并告诉相关接手者。"
     ],
     "change": "如果新信息与任务无关，说明理由后可以继续原方案。",
-    "memory": "新事实 → 看影响 → 调整。"
+    "memory": "新事实 → 看影响 → 调整。",
+    "focus": "新信息与调整",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F17",
     "topic": "handoff",
     "kind": "judge",
-    "question": "一项需要对方接手处理的任务，“已发送交接消息”就能直接证明“任务已经完成”。",
+    "question": "一项需要对方继续处理的任务，发完消息就算完成了。对吗？",
     "options": [
       {
         "id": "A",
@@ -594,13 +658,17 @@ const QUICK_BASE = [
       "根据要求确认后续处理情况。"
     ],
     "change": "有些任务的完成标准就是发送并留存记录，应以该任务明确标准为准。",
-    "memory": "动作做了，结果再核。"
+    "memory": "动作做了，结果再核。",
+    "focus": "任务完成标准",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   },
   {
     "id": "F18",
     "topic": "handoff",
     "kind": "judge",
-    "question": "发现原判断有误时，说明依据并修正方案，比继续把错误当事实更有帮助。",
+    "question": "核实后发现原判断有误，应说明原因并调整方案。对吗？",
     "options": [
       {
         "id": "A",
@@ -623,6 +691,10 @@ const QUICK_BASE = [
       "更新行动和交接内容，保留必要记录。"
     ],
     "change": "如果只是尚未证实的传闻，应先核实，而不是立刻把传闻当新结论。",
-    "memory": "查清、改正、告诉接手者。"
+    "memory": "查清、改正、告诉接手者。",
+    "focus": "修正错误判断",
+    "context": "",
+    "mode": "practical",
+    "reviewed": true
   }
 ];

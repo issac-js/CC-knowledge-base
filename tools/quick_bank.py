@@ -14,6 +14,11 @@ import random
 import re
 import tempfile
 
+try:
+    from .plain_quiz import practice_ready,language_issues
+except ImportError:
+    from plain_quiz import practice_ready,language_issues
+
 SECTIONS = {'answer':'答案要点', 'steps':'操作步骤', 'special':'例外与注意'}
 NUM = re.compile(r'\d{1,2}:\d{2}|\d+(?:\.\d+)?\s*(?:(?:个)?(?:分钟|小时|公里|平方米|毫升|厘米|秒|天|日|周|月|年|人|名|次|米|层|处|台|元|%|单|号|楼|岁|倍|码)|个)')
 CONSTRAINT = re.compile(r'必须|不得|禁止|仅限|只能|需|应当|不得|不可|须|一律')
@@ -244,11 +249,14 @@ def question_valid(q, valid_points):
     for field,limit in [('question',1200),('plain',1200),('change',1200),('memory',400)]:
         if not isinstance(q.get(field),str) or not q[field].strip() or len(q[field])>limit:raise ValueError('Question teaching missing or too long')
     if not isinstance(q.get('steps'),list) or not 2<=len(q['steps'])<=6 or any(not isinstance(s,str) or not s.strip() or len(s)>1000 for s in q['steps']):raise ValueError('Invalid reasoning steps')
+    if q.get('mode')=='practical':
+        if not isinstance(q.get('reviewed',False),bool):raise ValueError('reviewed must be a boolean')
+        if q.get('reviewed') and language_issues(q):raise ValueError('Practical question needs rewriting: '+','.join(language_issues(q)))
     mapped=q.get('pointIds',[])
     if not isinstance(mapped,list) or any(i not in valid_points for i in mapped):raise ValueError('Question maps nonexistent source paragraph')
 
 
-def apply_overlay(bank,overlay=None, require_coverage=False):
+def apply_overlay(bank,overlay=None, require_coverage=False, require_practical=False, editorial=False):
     items=normalized_bank(bank);out=deepcopy(bank)
     if overlay is not None and (not isinstance(overlay,dict) or overlay.get('v')!=1 or set(overlay.get('items',{}))!={i['id'] for i in items}):raise ValueError('Quick overlay membership differs from source bank')
     rows=[]
@@ -259,7 +267,7 @@ def apply_overlay(bank,overlay=None, require_coverage=False):
             if pack.get('sourceText')!=source_text(item):raise ValueError('Quick overlay source changed; review required: '+item['id'])
             for q in pack.get('questions',[]):
                 old=by_id.get(q.get('id'))
-                if old and not (old.get('mode')==q.get('mode')=='source_memory' and str(q.get('id','')).startswith('G-')):raise ValueError('Duplicate authored question ID: '+item['id'])
+                if old and not ((old.get('mode')==q.get('mode')=='source_memory' and str(q.get('id','')).startswith('G-')) or (editorial and q.get('mode')=='practical')):raise ValueError('Duplicate authored question ID: '+item['id'])
                 by_id[q.get('id')]=q
         qs=list(by_id.values())
         if len(qs)>LIMIT or len({q.get('id') for q in qs})!=len(qs):raise ValueError('Too many or duplicate question IDs: '+item['id'])
@@ -267,10 +275,14 @@ def apply_overlay(bank,overlay=None, require_coverage=False):
         for q in qs:question_valid(q,valid_points)
         mapped={pid for q in qs for pid in q.get('pointIds',[])}
         missing=sorted(valid_points-mapped)
+        practical=[q for q in qs if practice_ready(q)]
+        practical_mapped={pid for q in practical for pid in q.get('pointIds',[])}
+        practical_missing=sorted(valid_points-practical_mapped)
+        if require_practical and (not ps or not practical or practical_missing):raise ValueError('Reviewed practical coverage incomplete: '+item['id'])
         if require_coverage and (not ps or not qs or missing):raise ValueError('Source paragraph coverage incomplete: '+item['id'])
         if qs:raw['quickQuiz']={'sourceText':source_text(item),'questions':qs}
-        rows.append({'id':item['id'],'topic':item['topic'],'sourcePoints':len(ps),'mappedPoints':len(mapped),'unmappedPointIds':missing,'questions':len(qs),'kinds':{k:sum(q['kind']==k for q in qs) for k in ('single','multi','judge')}})
-    report={'items':len(items),'itemsWithQuestions':sum(r['questions']>0 for r in rows),'sourcePoints':sum(r['sourcePoints'] for r in rows),'mappedPoints':sum(r['mappedPoints'] for r in rows),'questions':sum(r['questions'] for r in rows),'meaning':'Literal source-paragraph mapping, not expert semantic approval or competence','rows':rows}
+        rows.append({'practicalQuestions':len(practical),'practicalMappedPoints':len(practical_mapped),'pendingPracticalPointIds':practical_missing,'id':item['id'],'topic':item['topic'],'sourcePoints':len(ps),'mappedPoints':len(mapped),'unmappedPointIds':missing,'questions':len(qs),'kinds':{k:sum(q['kind']==k for q in qs) for k in ('single','multi','judge')}})
+    report={'practicalQuestions':sum(r['practicalQuestions'] for r in rows),'practicalItems':sum(r['practicalQuestions']>0 for r in rows),'practicalMappedPoints':sum(r['practicalMappedPoints'] for r in rows),'items':len(items),'itemsWithQuestions':sum(r['questions']>0 for r in rows),'sourcePoints':sum(r['sourcePoints'] for r in rows),'mappedPoints':sum(r['mappedPoints'] for r in rows),'questions':sum(r['questions'] for r in rows),'meaning':'Literal source-paragraph mapping, not expert semantic approval or competence','rows':rows}
     return out,report
 
 

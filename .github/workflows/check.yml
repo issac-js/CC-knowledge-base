@@ -23,6 +23,7 @@ jobs:
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/cc-tools/node_modules/playwright" node tests/browser.cjs
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/cc-tools/node_modules/playwright" node tests/quick-browser.cjs
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/cc-tools/node_modules/playwright" node tests/generated-browser.cjs
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/cc-tools/node_modules/playwright" node tests/plain-browser.cjs
       - name: SQL contract
         run: PGLITE_MODULE="$RUNNER_TEMP/cc-tools/node_modules/@electric-sql/pglite" node tests/sync-sql.cjs
       - run: python tools/package_release.py

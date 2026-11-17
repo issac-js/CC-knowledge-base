@@ -8,7 +8,7 @@ const __bankEl = document.getElementById('bank-data');
 const BANK_ENCODING = (__bankEl && __bankEl.dataset && __bankEl.dataset.encoding) || 'json';
 if (BANK_ENCODING === 'json') DEFAULT_BANK = JSON.parse(__bankEl.textContent);
 
-/* 题库载荷：默认 gzip+base64（构建期压缩），旧版浏览器可用 --legacy-raw 构建 */
+/* 默认JSON；--compress启用gzip+base64。兼容构建省略--compress即可。 */
 async function decodeBankPayload() {
   const el = document.getElementById('bank-data');
   const raw = (el.textContent || '').trim();

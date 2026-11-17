@@ -542,7 +542,7 @@ async function handleRestore(file) {
     await initBank();
   } catch (e) {
     const v = document.getElementById('view');
-    if (v) v.innerHTML = `<section class="card"><h2>题库加载失败</h2><p class="small">${(e && e.message) || '未知错误'}</p><p class="tiny muted">本机学习记录仍保存在浏览器中；请升级浏览器后重试，或联系维护者获取兼容构建。</p></section>`;
+    if (v) v.innerHTML = `<section class="card"><h2>题库加载失败</h2><p class="small">${esc((e && e.message) || '未知错误')}</p><p class="tiny muted">本机学习记录仍保存在浏览器中；请升级浏览器后重试，或联系维护者获取兼容构建。</p></section>`;
     return;
   }
   try { recoverTransaction(); BANK=loadJSON(LS.bank,null)||DEFAULT_BANK;BANK=validateBank(BANK,'本机题库');PH=sanitizeProgress(loadJSON(LS.progress,null)||{});ST=Object.assign(ST,sanitizeSettings(loadJSON(LS.settings,{})));SES=loadJSON(LS.session,null);if(SES&&(!Array.isArray(SES.ids)||!SES.results))SES=null;Object.keys(TOPIC_MAP).forEach(k=>delete TOPIC_MAP[k]);BANK.topics.forEach(t=>{TOPIC_MAP[t.id]=t;}); } catch(e){storageBlocked=true;BANK=DEFAULT_BANK;PH={v:2,cards:{},days:{},total:{a:0,c:0},learning:emptyLearning()};SES=null;toast('本机记录需要修复，已暂停写入；请先导出原始备份：'+e.message,6000);}

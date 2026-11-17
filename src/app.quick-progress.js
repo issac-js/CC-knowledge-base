@@ -46,11 +46,28 @@ function quickSourcePoints(item) {
 function quickCoverage(pool=quickPool()) {
   const rows=BANK.items.map(item=>{
     const points=quickSourcePoints(item),questions=pool.filter(q=>q.originItemId===item.id),mapped=new Set(questions.flatMap(q=>q.pointIds||[]));
-    return {id:item.id,title:item.title,topic:item.topic,questions:questions.length,points:points.length,mapped:points.filter(p=>mapped.has(p.id)).length,unmapped:points.filter(p=>!mapped.has(p.id)).map(p=>p.id)};
+    const ready=questions.filter(quickPracticeReady),readyMapped=new Set(ready.flatMap(q=>q.pointIds||[])),reference=questions.filter(q=>q.mode==='source_memory'),referenceMapped=new Set(reference.flatMap(q=>q.pointIds||[]));
+    return {pendingQuestions:questions.length-ready.length-reference.length,practicalUnmapped:points.filter(p=>!readyMapped.has(p.id)).map(p=>p.id),referenceMapped:points.filter(p=>referenceMapped.has(p.id)).length,referenceQuestions:reference.length,practicalQuestions:ready.length,practicalMapped:points.filter(p=>readyMapped.has(p.id)).length,id:item.id,title:item.title,topic:item.topic,questions:questions.length,points:points.length,mapped:points.filter(p=>mapped.has(p.id)).length,unmapped:points.filter(p=>!mapped.has(p.id)).map(p=>p.id)};
   });
-  return {items:rows.length,withQuestions:rows.filter(r=>r.questions>0).length,points:rows.reduce((n,r)=>n+r.points,0),mapped:rows.reduce((n,r)=>n+r.mapped,0),rows};
+  return {referenceMapped:rows.reduce((n,r)=>n+r.referenceMapped,0),practicalItems:rows.filter(r=>r.practicalQuestions).length,practicalMapped:rows.reduce((n,r)=>n+r.practicalMapped,0),items:rows.length,withQuestions:rows.filter(r=>r.questions>0).length,points:rows.reduce((n,r)=>n+r.points,0),mapped:rows.reduce((n,r)=>n+r.mapped,0),rows};
 }
 function quickCoverageHTML(pool) {
-  const c=quickCoverage(pool),stats=quickRotationStats(pool,quickFilters.topic,quickFilters.kind);
-  return `<section class="quick-coverage"><p><b>当前范围：</b>${stats.total} 题 · 已练 ${stats.seen} · 未练 ${stats.unseen} · 最近答错 ${stats.wrong}</p><p><b>知识库覆盖：</b>有快练题的条目 ${c.withQuestions}/${c.items} · 已映射原文要点 ${c.mapped}/${c.points}</p><p class="tiny muted">要点按答案、步骤、例外逐段统计。来源绑定不等于语义已审核，做过题不等于掌握。基础判断题不计入知识库覆盖。</p><details><summary>查看每条覆盖情况与缺口</summary><ul class="quick-coverage-list">${c.rows.map(r=>`<li>${esc(r.title)}：${r.questions}题；原文要点 ${r.mapped}/${r.points}${r.unmapped.length?' · 待补 '+r.unmapped.length:' · 已映射全部段落'}</li>`).join('')}</ul><button class="btn btn-ghost btn-sm" data-act="quizExportCoverage">导出覆盖清单（本机）</button></details></section>`;
+  const c=quickCoverage(pool),stats=quickRotationStats(quickPurposePool(pool,quickFilters.purpose),quickFilters.topic,quickFilters.kind);
+  return `<section class="quick-coverage"><p><b>当前范围：</b>${stats.total} 题 · 已练 ${stats.seen} · 未练 ${stats.unseen} · 最近答错 ${stats.wrong}</p><p><b>知识库白话题：</b>${c.practicalItems}/${c.items} 条已配题 · 已映射 ${c.practicalMapped}/${c.points} 段</p><p class="tiny muted">白话题须经内容审核。原文核对另有 ${c.referenceMapped}/${c.points} 段映射，不能拿来填充白话题覆盖。做过题不等于掌握。</p><details><summary>查看每条覆盖情况与缺口</summary><ul class="quick-coverage-list">${c.rows.map(r=>`<li>${esc(r.title)}：白话 ${r.practicalQuestions}题、${r.practicalMapped}/${r.points}段；原文核对 ${r.referenceQuestions}题、待审 ${r.pendingQuestions}题${r.practicalUnmapped.length?' · 白话待补 '+r.practicalUnmapped.length+'段':' · 白话已配齐段落'}</li>`).join('')}</ul><button class="btn btn-ghost btn-sm" data-act="quizExportCoverage">导出覆盖清单（本机）</button></details></section>`;
 }
+
+function quickLanguageIssues(q) {
+ const errors=[],bad=/逐字一致|原文片段|空缺处|空缺部分|第\s*[0-9一二三四五六七八九十]+\s*条|这一部分原文|____|原文核对|下面的片段|对照[「“]/;
+ if(!q.question||q.question.length>90||bad.test(q.question))errors.push('题干需独立、简短，不能依赖原文位置');
+ if(!q.focus||q.focus.trim().length<2||q.focus.length>24)errors.push('缺少单一重点');
+ if((q.context||'').length>200)errors.push('情境太长');
+ const teaching=[q.plain,q.memory,...(q.steps||[]),...q.options.map(o=>o.reason)];
+ if(teaching.some(t=>/逐字|把选项放回|原文写法|本处空缺|原文应为|本条指定部分未列出|这是本条指定部分|被替换了|只判断原文/.test(t)))errors.push('解析仍是字面比对');
+ if(bad.test(q.context||''))errors.push('情境仍依赖原文位置');
+ if(q.options.some(o=>o.text.length>160||/原文此处为空|原文没有此项|此处未列出|本题无需对照|本段原文没有/.test(o.text)))errors.push('选项需要实际含义');
+ if(q.kind==='single'&&q.options.some(o=>q.correct.includes(o.id)&&o.text.length>=2&&((q.focus||'')+(q.context||'')).includes(o.text)))errors.push('重点或情境泄露答案');
+ return errors;
+}
+function quickPracticeReady(q) {return !q.originItemId || q.mode==='practical'&&q.reviewed&&!quickLanguageIssues(q).length;}
+function quickPurposePool(pool,purpose='practice') {return pool.filter(q=>purpose==='reference'?q.mode==='source_memory':quickPracticeReady(q));}
+function quickPurposeTabsHTML() {return `<div class="row wrap quick-purpose" role="group" aria-label="选择练习方式"><button class="btn ${quickFilters.purpose==='practice'?'btn-primary':'btn-ghost'}" data-act="quizPurpose" data-purpose="practice" aria-pressed="${quickFilters.purpose==='practice'}">白话快练</button><button class="btn ${quickFilters.purpose==='reference'?'btn-primary':'btn-ghost'}" data-act="quizPurpose" data-purpose="reference" aria-pressed="${quickFilters.purpose==='reference'}">原文核对（可选）</button></div>`;}

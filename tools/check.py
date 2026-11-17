@@ -26,6 +26,7 @@ def main():
     run('node', '--test', 'tests/core.cjs')
     run('python', 'tests/build_guards.py')
     run('python', 'tests/quick_bank_test.py')
+    run('python','tests/plain_questions_test.py')
     print('PASS: syntax, pinned library integrity, single-file build, core regression checks')
 
 if __name__ == '__main__':

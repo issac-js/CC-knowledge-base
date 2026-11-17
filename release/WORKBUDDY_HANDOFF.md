@@ -1,34 +1,31 @@
-# 2.2.0-rc.1 · 全库快练与轮换待发布交接
+# v2.3.0-rc.1 白话快练 · 待发布交接
 
-本次完成本机跨天轮换、真实题量/覆盖统计、本地全库原文记忆出题器与生产覆盖门禁。当前工具没有WorkBuddy生产题库或项目编辑接口；已交付可复现的代码与样例包，实际107条扩题和语义复核需在WorkBuddy授权本地执行。尚未发布，不声称已审核全部生产知识。
+代码候选基于已上线压缩/iOS分支67a0ce7，目标分支`feat/plain-quick-practice`。默认入口改为白话快练，原文核对单独选择。18道虚构基础题已改成直接问法；新增来源绑定的白话题编辑工作簿与严格生产门禁。没有访问或改写实际107条内部题库，没有发布应用。
 
-完整可复制操作指令见 [WORKBUDDY_PROMPT.md](WORKBUDDY_PROMPT.md)。仓库`issac-js/CC-knowledge-base`，分支`feat/learning-loop`，版本`2.2.0-rc.1`。
+完整可复制指令见 [WORKBUDDY_PROMPT.md](WORKBUDDY_PROMPT.md)，审题标准与格式见 [QUESTION_STYLE.md](../docs/QUESTION_STYLE.md)。**代码准备完成不等于生产全库改写完成**；必须在有完整库的WorkBuddy工作区完成逐题编写与复核，才可准备发布产物。
 
-## 本地生产流程
+## 生产流程
 
-先备份当前实际在线HTML、完整题库、学习JSON并保留已有改动；安全拉取分支，不丢弃本地私有文件。
+备份实际在线HTML、完整库、已有编辑文件和学习JSON，保留本地改动，安全拉取分支。不能用交付ZIP中的8条样例HTML替换线上107条库。
 
 ```bash
 python tools/check.py
+python tools/quick_rewrite.py --input build/data.json --output build/quick.rewrite.json --report build/quick.rewrite-report.json --expected-count 107
+# 在本地编辑工作簿，逐题核定答案/条件/选项/解析后标reviewed:true
 python tools/quick_bank.py --input build/data.json --output build/quick.generated.json --report build/quick.coverage.json --expected-count 107
-# 在本地逐条复核来源、条件、数字、步骤、例外、干扰项与教学解释，再构建：
-python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --require-quick-coverage
+python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --compress
 ```
 
-出题器只写独立覆盖文件与报告，不改输入。`build/quick.*`已忽略，可能含内部内容，不上传GitHub或外部模型。不能用交付样例index.html覆盖线上107条库。保持原应用/域名/账号/存储键/原题库，不新增SQL迁移，保留现有v2 RPC和RLS。
+工作簿中的`rewriteTasks`是待办，不是可用题；旧题不会自动被批准。再次生成保留已编辑题和批注，来源变化/同题号冲突时拒绝覆盖。不要绕过错误或删除工作簿丢失已完成编辑。
 
-## 能力与证据
+旧覆盖参数只验证所有来源题映射，不能替代新`--require-practical-coverage`。新门禁要求每条有经确认的白话题且每段有映射，检查已知机械题干/解析/无意义选项/明显答案泄露；仍不判断业务语义是否正确，必须人工或在授权本地逐题审阅。18道基础题与原文核对题均不能充白话覆盖。
 
-- 未练优先；当前范围还有未练时不自动重复旧题。范围练完后按最久未练排序；已隔一天的错题每轮最多额外优先2题。不同题型不足时可缩短本轮或用其他未练题补足，不为凑题型重复旧题。
-- 独立localStorage键保存题号、内容版本指纹、最近提交时间、次数与最近对错。关闭标签后同浏览器仍可轮换；不跨设备、不进主备份/云同步，不写主学习成绩。旧版从未保存的历史不补造。存储失败有提示。
-- 总题量、已练/未练/最近错题、107条逐条覆盖、未映射原文段落可查。本地可导出只含ID/数量的覆盖清单；它仍应妥善保管。
-- 出题器按答案、步骤、例外生成原文片段填空单选与逐字核对判断，适合的段落组增加多选。每题有逐项解析、核对步骤、变化条件、记忆提醒与原文入口。正确选项位置分散，不固定字母。
-- 原文记忆题是规则可复现的阅读/回忆练习，不是模型语义理解或业务处置判断。映射每段不等于独立考核了段内所有条件；必须在WorkBuddy对真实107条做语义覆盖复核，需要时补充人工题。
-- 相同原句跨答案/步骤可共用题并映射多个位置；避免同一条内完全重复的句子重复凑题数。已有人工题保留，已生成G-来源题可重复编译刷新；内容修订仍须复核sourceText。
-- 浏览器已导入旧完整库时，只在该条全文与新内嵌原文一致时继承新题；不覆盖本机库。原文不一致时禁用继承题并显示缺口。
+`build/quick.*`均为私有文件，不上传GitHub。原始库不变，编辑包仅在构建内存合并。原应用、域名、账号、学习记录、RLS/v2 RPC、判分阈值保持；本次不改SQL。保留iOS安全区/分享/PDF和gzip压缩。压缩新增原始JSON 8MB上限、确定性gzip与转义错误提示保护。
 
-## 验收范围
+## 验收与交付边界
 
-仓库8条样例生成171道来源绑定记忆题，映射70/70段原文，另保留18道基础情境判断。107条合成数据的CLI、严格构建、浏览器覆盖映射428/428段、跨轮不重复和升级继承已实测；这些不是生产题库审核证据。实际生产题量与缺口由本地报告给出，不能预填数字。
+本地检查用8条仓库样例和独立合成数据，结果见 [ACCEPTANCE.md](../docs/ACCEPTANCE.md)。3条虚构白话题库覆盖4段，验证了单选/多选/判断、白话与原文模式隔离、严格构建、390/320深浅色和错误提示。它不证明真实107条已改写，也不证明真实iPhone或账号同步通过。
 
-代码与测试结果见docs/ACCEPTANCE.md。file://受云浏览器策略限制、真实iOS与真实账号同步仍需平台侧复核。待发布阶段保留实际候选HTML摘要、回滚产物及未验证项，最后由用户决定发布。
+已导入旧库只在原文一致时继承新版题；原文不同不覆盖用户库。新题文字/元数据会改变快练版本指纹，对应题重新计为未练，旧临时快练会话可能重置；主学习记录和FSRS不变。轮换只存本机，不上传云端。
+
+最终由WorkBuddy留存实际完整库候选、摘要、回滚文件、审题缺口和验收记录，停在待发布，不自动发布。

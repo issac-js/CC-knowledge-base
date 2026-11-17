@@ -1,0 +1,17 @@
+{
+  "passed": 12,
+  "results": [
+    "reviewed natural questions pass compressed strict production gate",
+    "beginner practice is the default purpose",
+    "mechanical source templates are excluded from default practice",
+    "reviewed bank questions appear in their topic",
+    "single multi and judgment use direct questions with one visible focus",
+    "new teaching mode preserves primary progress",
+    "old source-memory drills remain explicitly opt-in",
+    "390px short task question has no overflow",
+    "320px dark mode keeps role question readable",
+    "reviewed business coverage is counted separately from literal coverage",
+    "decode failure displays escaped error text",
+    "no uncaught exceptions or external requests"
+  ]
+}

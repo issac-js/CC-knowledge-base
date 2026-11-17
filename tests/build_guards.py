@@ -68,5 +68,24 @@ class BuildGuards(unittest.TestCase):
         self.assertNotEqual(p.returncode,0)
         self.assertFalse((self.stage/'dist/index.html').exists())
 
+    def test_literal_coverage_cannot_pass_reviewed_practical_gate(self):
+        self.generate_overlay()
+        p=self.run_build('--require-full','--quick-bank','build/quick.generated.json','--require-quick-coverage','--require-practical-coverage')
+        self.assertNotEqual(p.returncode,0)
+        self.assertIn('practical coverage incomplete',p.stderr)
+
+    def test_compressed_raw_size_guard_and_repeatability(self):
+        (self.stage/'build/data.json').write_text(json.dumps(self.synthetic),encoding='utf-8')
+        first=self.run_build('--compress');self.assertEqual(first.returncode,0,first.stderr)
+        initial=(self.stage/'dist/index.html').read_bytes()
+        import re,base64
+        encoded=re.search(rb'<script id="bank-data"[^>]*>(.*?)</script>',initial,re.S)[1]
+        self.assertEqual(base64.b64decode(encoded)[4:8],bytes(4))
+        second=self.run_build('--compress');self.assertEqual(second.returncode,0,second.stderr)
+        self.assertEqual(initial,(self.stage/'dist/index.html').read_bytes())
+        huge=dict(self.synthetic);huge['padding']='x'*(9*1024*1024)
+        (self.stage/'build/data.json').write_text(json.dumps(huge),encoding='utf-8')
+        self.assertNotEqual(self.run_build('--compress').returncode,0)
+
 if __name__=='__main__':
     unittest.main()

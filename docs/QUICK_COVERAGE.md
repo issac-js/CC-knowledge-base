@@ -1,4 +1,8 @@
-# v2.2 原文记忆题、覆盖与轮换
+# v2.3 白话题、原文核对与轮换
+
+默认模式已改为白话快练。业务题必须mode=practical、reviewed=true并通过语言检查；18道虚构基础题独立于知识库覆盖。原文核对题仅在可选模式显示。统计分别列白话题与原文题的段落映射和待审数量，旧的总映射字段仅兼容旧数据，不能当作白话题已配齐。
+
+完整库新生产命令见release/WORKBUDDY_HANDOFF.md；必须提供--rewrite-bank及--require-practical-coverage。以下出题器只用于可选原文核对，不自动生成白话业务题。段内完整语义仍须审阅，详见docs/QUESTION_STYLE.md。
 
 ## 覆盖的准确含义
 
@@ -14,11 +18,11 @@
 
 相同原句在同一条内多处重复时共用单选/判断并关联所有位置。只有一个独立段落的条目可只有单选/判断，不为凑多选制造第二条业务规则。每条最多512题、每次构建题库含快练最多8MB；超过限制应先定位和精简重复题，不截断原文。
 
-生成G-题号为保留命名空间；重新编译相同来源时刷新同名source_memory题，保留其他人工题。手工改进题请用不同ID和authored模式。原文变化或旧人工题绑定不一致时应复核，而非绕过sourceText检查。
+生成G-题号为保留命名空间；重新编译相同来源时刷新同名source_memory题，保留其他人工题。白话改进题请用不同H-题号、practical模式并逐题reviewed确认。原文变化或旧人工题绑定不一致时应复核，而非绕过sourceText检查。
 
 ```
 python tools/quick_bank.py --input build/data.json --output build/quick.generated.json --report build/quick.coverage.json --expected-count 107
-python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --require-quick-coverage
+python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --compress
 ```
 
 覆盖门禁在缺条目、原文已变、无来源段落、题型/答案/解释无效、映射不存在或缺段落时停止。它不能代替专家审题。原始data.json不变，运行产物在内存合并覆盖数据；完整JSON备份包含本地题库的快练字段，Markdown/Word不保证保留结构字段。

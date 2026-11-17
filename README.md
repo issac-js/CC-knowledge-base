@@ -1,25 +1,23 @@
 # E118 指挥中心业务知识库
 
-当前开发候选：**2.2.0-rc.1，尚未发布**。
+当前开发候选：**2.3.0-rc.1，待发布准备；未部署**。
 
-本次新增：未练优先的跨天轮换、逐条覆盖统计、本地全库原文记忆出题器和覆盖门禁；WorkBuddy操作提示词见 [待发布提示词](release/WORKBUDDY_PROMPT.md)，覆盖含义见 [覆盖说明](docs/QUICK_COVERAGE.md)。已有功能：重点高亮、白话速读与术语解释、独立快练窗口（18道基础题，单选/多选/判断）及逐项解析；支持在本地生产题库补充审核过的题目。原有功能：安全导入、保守文字核对提示、首次答案与订正、24小时后复测、明确评级的FSRS复习、三轮脱敏条件变式、原子导入与回滚、带冲突检测的云同步。新学习日志默认仅在本机；开启云同步前有单独说明。
+快速刷题默认改成**白话快练**：短题干、单一重点、必要情境与问题分开，直接问“谁负责、先做什么、需要哪些条件”。旧的自动原文记忆题移到“原文核对（可选）”。18道虚构基础题已改写；真实107条业务题需要在WorkBuddy本地逐题重写和审阅，不能把原文映射数当成白话题覆盖。
 
-设计与边界见 [学习设计](docs/LEARNING_DESIGN.md)，待发布步骤见 [WorkBuddy交接](release/WORKBUDDY_HANDOFF.md)。
+新增私有编辑工作簿、白话题独立覆盖统计与生产门禁；保留既有轮换、压缩、iOS适配、主成绩和云同步。出题规范见 [白话出题标准](docs/QUESTION_STYLE.md)，平台操作见 [可复制提示词](release/WORKBUDDY_PROMPT.md) 和 [交接说明](release/WORKBUDDY_HANDOFF.md)。
 
 ```bash
-python tools/check.py          # 构建、完整拼接语法与43项核心回归、6项生产构建保护与7项出题器检查
-# 浏览器工具已安装时：
-node tests/browser.cjs         # 原有学习流程
-node tests/generated-browser.cjs # 107条合成库扩题/覆盖/升级继承
-node tests/quick-browser.cjs   # 快练流程；可用 PLAYWRIGHT_MODULE / CHROMIUM_PATH 指定安装位置
-node tests/sync-sql.cjs        # 需 @electric-sql/pglite 0.3.14，可用 PGLITE_MODULE 指定
-python tools/quick_bank.py --input build/data.json --output build/quick.generated.json --report build/quick.coverage.json --expected-count 107
-python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --require-quick-coverage # 生产候选，之后仍需内容审核
-python tools/package_release.py # 生成 dist/workbuddy-2.2.0-rc.1.zip 与源码包，只含样例
+python tools/check.py          # 46核心 + 8构建 + 7出题器 + 9白话编辑检查
+node tests/browser.cjs         # 原学习流程
+node tests/quick-browser.cjs   # 基础快练
+node tests/generated-browser.cjs # 107条合成原文题
+node tests/plain-browser.cjs   # 严格白话构建 + 手机布局（合成数据）
+python tools/package_release.py # 只含8条样例，不能覆盖生产题库
 ```
 
-单文件浏览器运行和Python构建仍无额外依赖。测试工具是可选开发依赖，CI自动安装；不会访问生产云端或调用模型。发布包不包含本机完整题库。
+开发测试依赖可通过PLAYWRIGHT_MODULE/CHROMIUM_PATH指定。完整生产构建还必须提供本地已审阅的`--rewrite-bank`，加上`--require-practical-coverage --compress`；详见交接命令，不要沿用旧版构建参数省略新门禁。
 
+设计与边界见 [学习设计](docs/LEARNING_DESIGN.md)。构建和浏览器运行无新增依赖；未访问生产云端，未将内部题库纳入交付。
 
 面向 NYU Shanghai 公共安全部 E118 指挥中心的业务复习与自测应用。单页、零框架、可离线运行，线上以 WorkBuddy 云应用形式发布，支持登录后跨设备合并学习进度。
 

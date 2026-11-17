@@ -43,7 +43,7 @@ python build.py --no-dist  # 只出根目录文件
 - DOM 事件统一走 `app.boot.js` 的委托（`[data-act]`、`[data-open]`、`[data-grade]` 等），不要在视图函数里绑全局监听。
 - 视图函数返回 HTML 字符串；渲染 = 重新生成整段 HTML。保持无状态。
 - 样式只用 CSS 变量（`--brand`、`--surface`、`--line`…），不要写死颜色，否则深色模式会坏。
-- 中文文案保持克口语化、短句；数字与专有名词用 `<b class="hl-num">` 一类高亮由 `rich()` 自动处理，勿手写高亮。
+- 中文文案保持口语化、短句；数字与专有名词用 `<b class="hl-num">` 一类高亮由 `rich()` 自动处理，勿手写高亮。
 
 ## 数据与隐私红线
 
@@ -102,3 +102,13 @@ python build.py --no-dist  # 只出根目录文件
 - 每条上限512题，严格生产构建用 `--require-full --expected-count 107 --quick-bank build/quick.generated.json --require-quick-coverage`，不绕过门禁；线上发布追加 `--compress`（题库 gzip+base64，体积约 -80%，需 DecompressionStream，缺失时页面给出明确提示）。
 - 检查运行 `python tools/check.py`（43项核心、6项构建、7项编译器）及三套浏览器测试；新 `tests/generated-browser.cjs`只用107条合成数据，不访问生产记录。
 - GitHub ZIP是8条样例的扩展示例；WorkBuddy提示词与交接说明在release目录，必须在平台本地用真实完整库构建并停在待发布，不自动发布、不改原域名/账号/SQL。
+
+## v2.3 白话快练（当前生产要求，优先于上述旧命令）
+
+- 默认白话快练仅含18道虚构基础题，以及`mode=practical`、`reviewed=true`且通过语言检查的来源绑定业务题。机械`source_memory`只进可选原文核对，不冒充已审业务题；旧authored题先审阅再迁入。
+- 一题一个重点；短句直接问业务对象/动作/条件，独立focus、可选context，不依赖原文编号。不仅题干，选项和所有解析也要改写；见docs/QUESTION_STYLE.md。
+- `tools/quick_rewrite.py`只生成私有编辑工作簿，不调用模型、不自动批准；重跑保留已有编辑，来源变化/同ID冲突拒绝覆盖。原始题库不改，build/quick.*不上传。不得批量给旧机械题盖reviewed=true。
+- 严格生产命令：`python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --compress`。旧的require-full/require-quick-coverage不代表白话题覆盖；新门禁也不替代业务语义审题。
+- 不用18道基础题或原文核对题凑107条白话覆盖。每段内的不同条件、数字、权限和例外还须逐题人工/授权本地审阅，不能只看段落映射比例。
+- 当前离线检查46核心、8构建、7原文出题器、9白话编辑；4套浏览器测试含新增tests/plain-browser.cjs（3条合成业务数据，非生产规则）。保留压缩、iOS适配、主成绩与云同步；不改SQL或判分阈值。
+- 分支feat/plain-quick-practice基于67a0ce7。交付样例包仅用于演示；WorkBuddy完整库逐题改写和严格验收通过后停在待发布，不自动部署。

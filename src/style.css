@@ -548,3 +548,5 @@ details.hint-zone[open] summary::before{transform:rotate(90deg)}
 
 .quick-coverage {border:1px solid var(--line);border-radius:var(--r-m);padding:12px;margin:12px 0;background:var(--surface-2);}
 .quick-coverage p {margin:8px 0;}.quick-coverage-list {max-height:240px;overflow:auto;overflow-wrap:anywhere;}.quick-coverage-list li {margin:8px 0;}
+
+.quick-meta {display:flex;gap:12px;justify-content:space-between;color:var(--muted);font-size:13px;}.quick-focus {border-inline-start:3px solid var(--brand);background:var(--brand-soft);padding:8px 12px;color:var(--brand);border-radius:var(--r-s);}.quick-context {line-height:1.8;color:var(--ink-2);}.quick-purpose {margin:12px 0;}.quick-purpose button {min-height:44px;}

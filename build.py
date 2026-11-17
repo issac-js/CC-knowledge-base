@@ -55,6 +55,8 @@ def main():
     parser.add_argument('--require-full', action='store_true', help='生产构建必须存在本地完整题库')
     parser.add_argument('--expected-count', type=int, help='核对预计题库条数，防止发布时误换库')
     parser.add_argument('--quick-bank', help='本地来源绑定快练覆盖文件')
+    parser.add_argument('--rewrite-bank', help='本地已审白话题覆盖文件')
+    parser.add_argument('--require-practical-coverage', action='store_true', help='白话业务题未审核或漏要点时停止生产构建')
     parser.add_argument('--compress', action='store_true', help='题库 gzip+base64 内嵌（体积约 -80%%，需 DecompressionStream）')
     parser.add_argument('--require-quick-coverage', action='store_true', help='缺条目或缺原文段落映射则停止构建')
     args = parser.parse_args()
@@ -72,11 +74,16 @@ def main():
     overlay = json.load(open(args.quick_bank, encoding='utf-8')) if args.quick_bank else None
     try:
         data, quick_report = apply_overlay(data, overlay, args.require_quick_coverage)
+        rewrite = json.load(open(args.rewrite_bank,encoding='utf-8')) if args.rewrite_bank else None
+        if rewrite is not None or args.require_practical_coverage:
+            data, quick_report = apply_overlay(data,rewrite,args.require_quick_coverage,args.require_practical_coverage,editorial=bool(args.rewrite_bank))
     except ValueError as e:
         raise SystemExit(str(e))
     raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    if len(raw)>8*1024*1024:
+        raise SystemExit('题库还原后的JSON超过8MB，请先精简重复题，不能只检查压缩体积')
     if args.compress:
-        payload = base64.b64encode(gzip.compress(raw, 9)).decode('ascii')
+        payload = base64.b64encode(gzip.compress(raw, 9, mtime=0)).decode('ascii')
         bank_enc = 'gzip-base64'
     else:
         payload = raw.decode('utf-8').replace('</', '<\\/')
