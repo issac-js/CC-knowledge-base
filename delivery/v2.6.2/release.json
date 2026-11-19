@@ -1,0 +1,35 @@
+{
+  "version": "2.6.2",
+  "status": "WorkBuddy candidate; not imported or published by this tool",
+  "base_commit": "3214fa84034c1814d3135dd52b89645458f37f79",
+  "source_sha256": "d017d752e6c22f1bfecfb024955786a2fe3a5da5e94231454604d7817bb3f3d2",
+  "sample_only": true,
+  "sample_count": 8,
+  "default_mode": "reviewed practical questions only; source_memory requires optional reference mode",
+  "sample_foundation_questions": 18,
+  "production_editorial_review_complete": false,
+  "practice_arena_storage": "local-only; included in JSON backup, not cloud payload",
+  "weekly_requires_learned_business_items": true,
+  "deploy_together": [
+    "index.html",
+    "version.json"
+  ],
+  "update_protection": "manifest buildId plus checked draft saves; no automatic refresh",
+  "sample_source_questions": 174,
+  "sample_mapped_paragraphs": 70,
+  "required_before_cloud_release": "preserve existing reviewed 133-item bank and sidecars; rebuild with --require-full --expected-count 133 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress; WorkBuddy may publish only after the user sends the release prompt and all required checks pass; deploy matching index.html and version.json together; preserve existing domain and v2 RPC",
+  "requires_new_database_migration": false,
+  "files": {
+    "index.html": "5a8164a503d4a32e68c1a2f7b32fa23f9f2473c7f89f14903909f1079f721b9a",
+    "version.json": "839ea6acca2b15e9767e896d786ad38e6803e12b524a4a02c4d88530b34bb130",
+    "sync-v2.sql": "5826e21cd479439b3afaf2a976543b1f18bc018c9b8f8d59926ca842cdbbadf1",
+    "WORKBUDDY_HANDOFF.md": "a0965a13e824028286111eaad71a76210b3b43e504155d95941758d906bffc6f",
+    "WORKBUDDY_PROMPT.md": "87d59081a4916d445b0a068050024dcd9411d6ff7c3ae23ed4871c842c955612",
+    "QUICK_COVERAGE.md": "c257872085d8a1f4694c45b4193e182b64d0a70972fb717dd75a8db0ebae969c",
+    "QUESTION_STYLE.md": "3276c4618facd4122957af049260f186e3eb09b97d7d230600042c0477e16cee",
+    "PRACTICE_ARENA.md": "8858335656d0d8ad10f6cc0daa1bae7c561b2a5c996c39871ceed67b0c9c60d9",
+    "SAFE_UPDATE.md": "39a375b24ed78050527d79b6bea505b82e1a4a5901eef9b9a0670f58c102004f",
+    "licenses/ts-fsrs.js.LICENSE": "8b83a73dd2894ff553d6de6113064b3ad9dfad3f839837b61f3b183881131d01",
+    "licenses/workbuddy-cloud-sdk.js.LICENSE": "39d600a7fe7101309ac9aba2d7f454779709689fa239b9c253cf5c693dda2d41"
+  }
+}
