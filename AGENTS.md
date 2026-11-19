@@ -88,18 +88,18 @@ python build.py --no-dist  # 只出根目录文件
 ## v2.1 白话与快速刷题
 
 - `src/app.teaching.js` 是原文辅助阅读，数字、否定、授权与例外条件必须保留。使用rich渲染重要片段，插入DOM前转义；不要在转义后的实体中再次匹配。
-- `src/app.quick-data.js` 内置18道虚构基础判断题，不冒充107条业务题库的完整题集或正式SOP。`src/app.quick.js` 负责原生dialog与独立sessionStorage暂存，不写PH/FSRS/云数据。
+- `src/app.quick-data.js` 内置18道虚构基础判断题，不冒充133条业务题库的完整题集或正式SOP。`src/app.quick.js` 负责原生dialog与独立sessionStorage暂存，不写PH/FSRS/云数据。
 - 每题必须有明确答案、白话解释、逐项理由、可核对判断步骤、变化条件与记忆提醒。多选采用集合全对；提交后不修改首次选择，错题另开新轮。
 - 本地生产库可选plainGuide/quickQuiz字段，必须绑定itemSourceText的完整原文快照。原文变化时拒绝沿用旧解析；详见docs/QUICK_PRACTICE.md。严禁把本地完整库提交进仓库。
 - 新快练验收 `node tests/quick-browser.cjs`；`python tools/check.py` 运行43项核心回归、6项构建保护及7项出题器测试。
-- 生产更新必须使用 `python build.py --require-full --expected-count 107`（条数改变须先核对）。GitHub交付ZIP仍只含样例，不能直接覆盖线上完整题库。保留原应用、域名、账号及已安装的v2同步函数；v2.1不新增数据库迁移。
+- 生产更新必须使用 `python build.py --require-full --expected-count 133`（条数改变须先核对）。GitHub交付ZIP仍只含样例，不能直接覆盖线上完整题库。保留原应用、域名、账号及已安装的v2同步函数；v2.1不新增数据库迁移。
 
 ## v2.2 来源题与轮换
 
 - `tools/quick_bank.py`只在本地编译来源绑定的原文记忆题，不能冒充模型语义理解/岗位能力评估。`build/quick.*`可能含内部原文，禁止上传或日志输出。输入完整题库不得改写。
 - `src/app.quick-progress.js`独立localStorage轮换元数据不写PH/FSRS/云。清本轮不清轮换；新内容失效只影响对应题。
-- 覆盖按answer/steps/special段落与有效pointIds算，不按题数或基础18题凑比例。映射100%不等于段内全部语义点已审核，生产107条还需岗位内容复核。
-- 每条上限512题，严格生产构建用 `--require-full --expected-count 107 --quick-bank build/quick.generated.json --require-quick-coverage`，不绕过门禁；线上发布追加 `--compress`（题库 gzip+base64，体积约 -80%，需 DecompressionStream，缺失时页面给出明确提示）。
+- 覆盖按answer/steps/special段落与有效pointIds算，不按题数或基础18题凑比例。映射100%不等于段内全部语义点已审核，生产133条还需岗位内容复核。
+- 每条上限512题，严格生产构建用 `--require-full --expected-count 133 --quick-bank build/quick.generated.json --require-quick-coverage`，不绕过门禁；线上发布追加 `--compress`（题库 gzip+base64，体积约 -80%，需 DecompressionStream，缺失时页面给出明确提示）。
 - 检查运行 `python tools/check.py`（43项核心、6项构建、7项编译器）及三套浏览器测试；新 `tests/generated-browser.cjs`只用107条合成数据，不访问生产记录。
 - GitHub ZIP是8条样例的扩展示例；WorkBuddy提示词与交接说明在release目录，必须在平台本地用真实完整库构建并停在待发布，不自动发布、不改原域名/账号/SQL。
 
@@ -108,8 +108,8 @@ python build.py --no-dist  # 只出根目录文件
 - 默认白话快练仅含18道虚构基础题，以及`mode=practical`、`reviewed=true`且通过语言检查的来源绑定业务题。机械`source_memory`只进可选原文核对，不冒充已审业务题；旧authored题先审阅再迁入。
 - 一题一个重点；短句直接问业务对象/动作/条件，独立focus、可选context，不依赖原文编号。不仅题干，选项和所有解析也要改写；见docs/QUESTION_STYLE.md。
 - `tools/quick_rewrite.py`只生成私有编辑工作簿，不调用模型、不自动批准；重跑保留已有编辑，来源变化/同ID冲突拒绝覆盖。原始题库不改，build/quick.*不上传。不得批量给旧机械题盖reviewed=true。
-- 严格生产命令：`python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --compress`。旧的require-full/require-quick-coverage不代表白话题覆盖；新门禁也不替代业务语义审题。
-- 不用18道基础题或原文核对题凑107条白话覆盖。每段内的不同条件、数字、权限和例外还须逐题人工/授权本地审阅，不能只看段落映射比例。
+- 严格生产命令：`python build.py --require-full --expected-count 133 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --compress`。旧的require-full/require-quick-coverage不代表白话题覆盖；新门禁也不替代业务语义审题。
+- 不用18道基础题或原文核对题凑133条白话覆盖。每段内的不同条件、数字、权限和例外还须逐题人工/授权本地审阅，不能只看段落映射比例。
 - 当前离线检查46核心、8构建、7原文出题器、9白话编辑；4套浏览器测试含新增tests/plain-browser.cjs（3条合成业务数据，非生产规则）。保留压缩、iOS适配、主成绩与云同步；不改SQL或判分阈值。
 - 分支feat/plain-quick-practice基于67a0ce7。交付样例包仅用于演示；WorkBuddy完整库逐题改写和严格验收通过后停在待发布，不自动部署。
 
@@ -119,6 +119,22 @@ python build.py --no-dist  # 只出根目录文件
 - 周测仅用有学习记录且最近已记录作答满24小时的业务条目，每条最多1题，最多10题，跨主题、久未练优先；不拿18道基础题或未学内容凑数。全部首次答案提交后才展示参考，完成核对且成功保存才更新站内周测提醒。
 - 选择题与回忆自评分开；不按耗时/字面分自动认定独立掌握。查资料的整轮标辅助，待核对不能判成错误。首次回答与订正分开保留。
 - 新LS.arena包含本机当前轮、索引和最近12份报告。完整备份、恢复、事务快照、清空与回滚都包含；旧备份不清空它。容量或损坏/并发错误不能静默覆盖，来源变化不能继续旧轮。
-- 当前生产完整命令：`python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress`。可选原文题过大时可省略quick-bank，不能省略其他保护。每条至少有一道不依赖选项、已审核的非判断题；格式门禁不能代替语义复核。
-- 检查46核心、25练习场、10构建、7出题器、9白话编辑；浏览器5套含新增tests/arena-browser.cjs。合成测试/模拟尺寸不得称为真实107条审核、真机或线上验收。
+- 当前生产完整命令：`python build.py --require-full --expected-count 133 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress`。可选原文题过大时可省略quick-bank，不能省略其他保护。每条至少有一道不依赖选项、已审核的非判断题；格式门禁不能代替语义复核。
+- 检查46核心、25练习场、10构建、7出题器、9白话编辑；浏览器5套含新增tests/arena-browser.cjs。合成测试/模拟尺寸不得称为真实133条审核、真机或线上验收。
 - 目标分支feat/practice-arena，版本2.4.0-rc.1。此次Codex交付止于GitHub，不访问生产库、不发布；release/WORKBUDDY_PROMPT.md是供用户发送给WorkBuddy的发布授权文本，平台须通过必需检查才发布到原应用，失败停在待发布。本机完整题库和生成物仍禁止上传GitHub。
+
+## v2.5 内容扩充（2026-11，当前生产 133 条）
+
+- 生产库由 107 条扩到 **133 条**，段落 1222，业务白话题 1255（另有 18 道虚构基础题，白话池 1273）。
+- 来源批次：2026 年指挥中心业务更新日志（21 条）、组织分工、法律知识储备、司法科普 12 份材料（伤情鉴定、惊恐发作、呼吸性碱中毒、盗窃/诈骗量刑、寻衅滋事、FERPA、好意同乘、自甘风险、充电枪处置、实验室危废）。
+- 新增条目一律走完整流程：原文段落 → 白话题逐段映射 → `tools/quick_bank.py` 生成原文记忆题 → 严格构建门禁。
+- 口径纪律：涉及具体物质性质（灭火介质、吸附材料适用性）与专业判定（伤情等级、光污染是否超标）时，只写"由专业人员依据 SDS/鉴定/执法认定"，不预设结论。
+- 删除段落会连带 `pointIds` 索引错位，必须逐题重映射并单条跑 `apply_overlay` 验证。
+
+## v2.6 载荷压缩与版本检测（当前生产要求）
+
+- `build.py --compress`：题库 JSON 用 gzip(9)+base64 内嵌，整页约 4.0 MB → 1.2 MB；运行时用 `DecompressionStream` 解压，缺该 API 时显示「题库加载失败，请升级浏览器」，不白屏。默认不加该参数时走原同步解析路径，测试契约不变。
+- `src/app.update.js`：部署后版本检测。单文件托管会把所有路径回落到 index.html，因此不用 `version.json`，改比对自身 `HEAD` 的 `Content-Length` 与内嵌 `BUILD_SIZE`；命中差异时底部提示「有新版本可用 / 立即更新」，点更新带时间戳参数重载。`file://` 与离线场景静默跳过，5 分钟节流，切回前台再查。
+- 生产构建命令（当前）：
+  `python build.py --require-full --expected-count 133 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress`
+- 严禁为通过门禁而修改 `--expected-count` 或关闭 `--require-*`；条数变化必须先核对内容清单再更新参数。

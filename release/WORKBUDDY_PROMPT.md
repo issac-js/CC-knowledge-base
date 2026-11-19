@@ -1,22 +1,25 @@
-请在原 WorkBuddy 应用中完成 v2.4.0-rc.1“白话快练＋业务练习场＋每周抽测”的生产构建、验收和发布。我授权你在以下检查全部通过后发布到原应用；任何必需检查失败，停在待发布并明确说明阻碍，不跳过门禁，不发布样例。
+请在原 WorkBuddy 应用中完成 v2.6.1“白话快练＋业务练习场＋每周抽测”的生产构建、验收和发布。我授权你在以下检查全部通过后发布到原应用；任何必需检查失败，停在待发布并明确说明阻碍，不跳过门禁，不发布样例。
+
+> 当前适用版本：**2.6.1**，生产 **133 条 / 1222 段 / 业务白话题 1255**。构建命令中的 `--expected-count` 为 133；其余门禁参数保持原样。
+
 
 仓库：issac-js/CC-knowledge-base
 分支：feat/practice-arena（包含此前feat/plain-quick-practice全部改动，基于压缩/iOS版本67a0ce7）
-目标版本：2.4.0-rc.1
+目标版本：2.6.1
 原应用：wbapp_c671AdRa9izmrmbo7R72eu
-保留原域名、账号、107条完整知识库、学习记录、RLS和已安装v2同步函数。本次无需SQL迁移，不改判分阈值或主复习算法，不创建新应用。
+保留原域名、账号、133条完整知识库、学习记录、RLS和已安装v2同步函数。本次无需SQL迁移，不改判分阈值或主复习算法，不创建新应用。
 
 一、先备份并安全拉取
 
 1. 保存当前实际在线HTML为回滚文件，记录SHA-256；导出完整学习JSON，备份本地build/data.json、已有quick.generated/rewrite文件及任何未提交内容。安全拉取目标分支，不执行reset/clean丢弃私有文件。
-2. 核对本机完整库应为107条及原有主题。GitHub delivery/ZIP内index.html只有8条样例，绝不能直接覆盖生产。完整库、生成题、编辑工作簿、逐条私有报告和包含首次原话的备份均不得推送GitHub或另外上传第三方服务。
-3. 阅读AGENTS.md当前v2.4说明、docs/QUESTION_STYLE.md、docs/PRACTICE_ARENA.md及release/WORKBUDDY_HANDOFF.md。
+2. 核对本机完整库应为133条及原有主题。GitHub delivery/ZIP内index.html只有8条样例，绝不能直接覆盖生产。完整库、生成题、编辑工作簿、逐条私有报告和包含首次原话的备份均不得推送GitHub或另外上传第三方服务。
+3. 阅读AGENTS.md当前v2.6说明、docs/QUESTION_STYLE.md、docs/PRACTICE_ARENA.md及release/WORKBUDDY_HANDOFF.md。
 
 二、完成真实完整库的白话题与独立回忆题
 
-4. 本次仓库只完成程序和合成数据验收，并未替本机107条题库完成改写。如已在本地审过一部分，保留已有成果，继续补齐，不重新覆盖。
+4. 本次仓库只完成程序和合成数据验收，并未替本机133条题库完成改写。如已在本地审过一部分，保留已有成果，继续补齐，不重新覆盖。
 
-   python tools/quick_rewrite.py --input build/data.json --output build/quick.rewrite.json --report build/quick.rewrite-report.json --expected-count 107
+   python tools/quick_rewrite.py --input build/data.json --output build/quick.rewrite.json --report build/quick.rewrite-report.json --expected-count 133
 
    工作簿会保留已编辑的题和任务批注；来源变化/同ID冲突时停止，先备份再人工核对，不能删工作簿绕过保护。
 
@@ -45,17 +48,17 @@
 
 7. 生成可选原文核对题，并构建实际完整库候选：
 
-   python tools/quick_bank.py --input build/data.json --output build/quick.generated.json --report build/quick.coverage.json --expected-count 107
-   python build.py --require-full --expected-count 107 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress
+   python tools/quick_bank.py --input build/data.json --output build/quick.generated.json --report build/quick.coverage.json --expected-count 133
+   python build.py --require-full --expected-count 133 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress
 
    必须保留完整库条数、白话覆盖、独立回忆题和压缩参数。构建失败就解决内容缺口，不能删门禁。检查产物中的实际快练数据与报告；旧生成报告尚未合入rewrite包时，不能拿它的白话数量作为最终结果。
    如旧原文核对题重复过多导致8MB还原上限，可不加载这个可选生成包，使用以下同等保护命令（白话题仍须映射所有来源段落）：
-   python build.py --require-full --expected-count 107 --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress
+   python build.py --require-full --expected-count 133 --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress
    不截断原文或删白话题凑体积，记录是否保留可选原文题。
 
 四、候选验收
 
-8. 内容必需检查：APP_VERSION为2.4.0-rc.1；知识库107条、主题与原文不变；白话配题107/107，每个源段落有白话映射，每条至少1道适合独立回忆的已审核题。另做段内语义审阅，不能把映射100%当成专家审核100%。抽查各主题题干、选项和解析，新手不需先找原文位置也能看懂。
+8. 内容必需检查：APP_VERSION为2.6.1；知识库133条、主题与原文不变；白话配题133/133，每个源段落有白话映射，每条至少1道适合独立回忆的已审核题。另做段内语义审阅，不能把映射100%当成专家审核100%。抽查各主题题干、选项和解析，新手不需先找原文位置也能看懂。
 
 9. 用隔离测试账号/浏览器资料验练习场，不用个人生产成绩制造数据：
    - 五个主导航中有练习场，原刷题仍可访问。白话快练、按主题专项、独立回忆、虚构情境、错题复测、订正复测均能进入。

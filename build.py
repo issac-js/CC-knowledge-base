@@ -12,8 +12,11 @@
 """
 import base64
 import gzip
+import datetime
+import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import hashlib
@@ -26,7 +29,7 @@ OUT = os.path.join(BASE, 'E118指挥中心业务知识库.html')
 
 js_parts = [
     'lib/ts-fsrs.js', 'app.core.js', 'app.learning.js', 'app.teaching.js', 'app.quick-data.js', 'app.quick-progress.js', 'app.quick.js', 'app.arena.js', 'app.views.js', 'app.views2.js', 'app.export.js',
-    'app.import.js', 'app.cloud.js', 'app.boot.js',
+    'app.import.js', 'app.cloud.js', 'app.boot.js', 'app.update.js',
 ]
 
 
@@ -84,9 +87,14 @@ def main():
         missing=[r['id'] for r in quick_report['rows'] if not r['recallQuestions']]
         if missing:
             raise SystemExit('练习场缺少可独立回忆的已审核题：'+', '.join(missing))
+    ver_m = re.search(r"APP_VERSION\s*=\s*'([^']+)'", js)
+    app_version = ver_m.group(1) if ver_m else '0.0.0'
     raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     if len(raw)>8*1024*1024:
         raise SystemExit('题库还原后的JSON超过8MB，请先精简重复题，不能只检查压缩体积')
+    build_id = hashlib.sha256(raw + js.encode('utf-8')).hexdigest()[:16]
+    html_tmp = None
+    js = js.replace('__BUILD_ID__', build_id)
     if args.compress:
         payload = base64.b64encode(gzip.compress(raw, 9, mtime=0)).decode('ascii')
         bank_enc = 'gzip-base64'
@@ -108,6 +116,7 @@ def main():
                .replace('__BANK_JSON__', payload)
                .replace('/*__APP__*/', js))
 
+    html = html.replace('@@SZ0000000000@@', '@@SZ%010d@@' % len(html.encode('utf-8')))
     open(OUT, 'w', encoding='utf-8', newline='\n').write(html)
     print('built %s  %.1f KB  (%d 条 / %s)' % (
         os.path.basename(OUT), len(html.encode('utf-8')) / 1024,
@@ -120,7 +129,9 @@ def main():
     dist = os.path.join(BASE, 'dist')
     os.makedirs(dist, exist_ok=True)
     shutil.copyfile(OUT, os.path.join(dist, 'index.html'))
-    print('synced dist/index.html')
+    with open(os.path.join(dist, 'version.json'), 'w', encoding='utf-8') as f:
+        json.dump({'version': app_version, 'buildId': build_id, 'builtAt': datetime.datetime.now().astimezone().isoformat(timespec='seconds')}, f, ensure_ascii=False)
+    print('synced dist/index.html + version.json (%s / %s)' % (app_version, build_id))
 
 
 if __name__ == '__main__':
