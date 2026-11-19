@@ -271,7 +271,7 @@ function revealHTML(item, res) {
       <ul class="bullets">
         ${item.answer.map((b, i) => {
     const hit = res && res.per ? res.per[i] && res.per[i].hit : null;
-    return `<li class="${hit === true ? 'hit' : hit === false ? 'miss' : ''}">
+    return `<li class="${hit === true ? 'hit' : hit === false ? 'miss' : ''}" data-pt="answer:${i}">
           <span class="idx">${i + 1}</span>
           <span>${b.label ? `<span class="lab">${esc(b.label)}</span><span class="sep">：</span>` : ''}${rich(b.body || b.text, item)}${hit === true ? '<span class="hit-tag" style="color:var(--ok)">✓ 命中</span>' : hit === false ? '<span class="hit-tag" style="color:var(--bad)">未命中</span>' : ''}</span>
         </li>`;
@@ -300,7 +300,7 @@ function revealHTML(item, res) {
           </div>
           <div class="reason-cell">
             <h4>特别要注意</h4>
-            <ul>${(item.special.length ? item.special : [{ text: '当前未列出特殊情形；请核对适用条件，不能据此排除例外。' }]).map(s => `<li>${rich(s.text,item)}</li>`).join('')}</ul>
+            <ul>${(item.special.length ? item.special : [{ text: '当前未列出特殊情形；请核对适用条件，不能据此排除例外。' }]).map((s, i) => `<li${item.special.length ? ` data-pt="special:${i}"` : ''}>${rich(s.text,item)}</li>`).join('')}</ul>
           </div>
         </div>
       </div>
@@ -310,7 +310,7 @@ function revealHTML(item, res) {
     <div class="block">
       <div class="block-h">操作步骤 <span class="sub">${item.steps.length} 步</span></div>
       <ul class="bullets">
-        ${item.steps.map((s, i) => `<li><span class="idx">${i + 1}</span><span>${s.label ? `<span class="lab">${esc(s.label)}</span><span class="sep">：</span>` : ''}${rich(s.body || s.text, item)}</span></li>`).join('')}
+        ${item.steps.map((s, i) => `<li data-pt="steps:${i}"><span class="idx">${i + 1}</span><span>${s.label ? `<span class="lab">${esc(s.label)}</span><span class="sep">：</span>` : ''}${rich(s.body || s.text, item)}</span></li>`).join('')}
       </ul>
     </div>` : ''}
 

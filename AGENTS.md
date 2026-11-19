@@ -149,3 +149,12 @@ python build.py --no-dist  # 只出根目录文件
 - sessionStorage的e118.update-drafts.v1只存本标签页更新前草稿副本，可从失败提示或数据页导出。题目变化不强行迁移旧答案；副本不得上传GitHub/云端，清空进度要一并清除。
 - 检查命令包括tests/update.cjs和tests/update-browser.cjs；同大小更新、CSS/模板变更构建号、各存储失败、版本请求期间新输入、旧题副本导出必须回归。使用合成数据，不制造个人生产记录故障。
 - 交付流程见release/WORKBUDDY_PROMPT.md和docs/SAFE_UPDATE.md。Codex只交付代码/样例包；平台在用户发送发布授权后通过必需检查才发布。旧版首次升级请先完成作答或复制未提交文字、导出完整备份，再重开链接。
+
+## v2.7 AI 问答（候选，未开放）
+
+- `src/app.qa.js` 提供检索页「AI 问答」标签：本地证据检索 + 三态判定 + 引用校验 + 段落定位，原「按问题找 / 按答案找」保留。
+- 证据只取 `answer`/`steps`/`special` 正式正文；排除 `note`、`quickQuiz`、学习记录、练习场记录与草稿。
+- 模型走 `cloudClient.llm.chat.completions`（流式）。当前应用 `403 capability_disabled`，自动降级为「本地检索参考」，不得伪装成模型回答。
+- 线上默认关闭；`?qa=preview` 仅作本地预览。名单校验依赖服务端函数，当前平台未提供，属未解决阻断。
+- 段落定位依赖 `revealHTML` 输出的 `data-pt="answer:0"` 等属性，改动该渲染逻辑时不要移除。
+- 验收 `node tests/qa-browser.cjs`（11 项，合成数据）。详见 [docs/KNOWLEDGE_QA.md](docs/KNOWLEDGE_QA.md)。

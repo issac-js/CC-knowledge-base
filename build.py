@@ -28,7 +28,7 @@ OUT = os.path.join(BASE, 'E118指挥中心业务知识库.html')
 
 js_parts = [
     'lib/ts-fsrs.js', 'app.core.js', 'app.learning.js', 'app.teaching.js', 'app.quick-data.js', 'app.quick-progress.js', 'app.quick.js', 'app.arena.js', 'app.views.js', 'app.views2.js', 'app.export.js',
-    'app.import.js', 'app.cloud.js', 'app.boot.js', 'app.update.js',
+    'app.import.js', 'app.cloud.js', 'app.qa.js', 'app.boot.js', 'app.update.js',
 ]
 
 

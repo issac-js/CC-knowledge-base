@@ -1,0 +1,323 @@
+/* ============================================================
+   AI 问答（候选实现 · 默认关闭）
+   - 检索页新增「AI 问答」标签，原「按问题找 / 按答案找」保留
+   - 证据来自本机题库的正式正文段落（answer/steps/special），不含 note、练习题与学习记录
+   - 模型通道：WorkBuddy Cloud llm（流式）。当前应用返回 403 未开通，自动降级为「本地检索参考」
+   - 首版仅授权名单可用；名单校验依赖服务端（当前平台无自定义函数，见 docs/KNOWLEDGE_QA.md）
+   ============================================================ */
+
+const QA_CFG = {
+  model: 'hy4flash-free',
+  maxEvidence: 3,
+  timeoutMs: 20000,
+  rateLimitMs: 4000,
+  minGrounded: 3.2,
+  minWeak: 1.4,
+  allowlistTable: 'e118_qa_allowlist',
+  allowlistRequired: true
+};
+
+const QA = {
+  tab: 'search',
+  q: '',
+  running: false,
+  seq: 0,
+  result: null,
+  error: '',
+  mode: '',
+  modelState: 'unknown',
+  lastAt: 0,
+  abort: null,
+  openPoint: null
+};
+
+/* ---------- 开关 ---------- */
+function qaEnabled() {
+  /* 线上默认关闭；本地预览可用 ?qa=preview 打开（仍受模型与名单限制） */
+  try {
+    const p = new URLSearchParams(location.search);
+    if (p.get('qa') === 'preview') return true;
+    if (localStorage.getItem('e118.qa.preview') === '1') return true;
+  } catch (e) { }
+  return false;
+}
+
+function qaBlockedReason() {
+  if (!qaEnabled()) return 'AI 问答尚未开放：应用未开通 AI 能力，且缺少服务端名单校验入口。';
+  if (QA.modelState === 'disabled') return '模型通道未开通（403 capability_disabled），当前显示本地检索参考。';
+  return '';
+}
+
+/* ---------- 同义词（业务口径） ---------- */
+const QA_SYNONYMS = [
+  ['访客', '来访', '客人', '名单', '预约', '登记', '入校'],
+  ['门禁', '刷卡', '权限', '开不了门', '闸机', '刷不开'],
+  ['监控', '调阅', '录像', '回放', '摄像头', '查监控'],
+  ['校园卡', '补卡', '换卡', '卡丢了', '取件码', '挂失'],
+  ['钥匙', '开锁', '借钥匙', '钥匙间', '密码锁'],
+  ['AED', '除颤', '急救', '心搏', '晕倒', '心肺复苏'],
+  ['消防', '动火', '灭火', '烟感', '疏散', '火警', '起火'],
+  ['噪音', '吵闹', '扰民', '安静时段', '广场舞', '装修'],
+  ['停车', '车库', '车位', '违停', '班车', '充电桩', '充电枪'],
+  ['户口', '户籍', '居住证', '迁移证', '实有人口'],
+  ['失物', '丢了', '捡到', '拾获', '遗失', '招领'],
+  ['宠物', '流浪猫', '抓猫', '小动物', '抓鸟'],
+  ['电梯', '无障碍', '轮椅', '残卫'],
+  ['快递', '外卖', '包裹', '收发室'],
+  ['报修', '维修', '工单', '宿舍报修'],
+  ['报警', '110', '119', '派出所', '交警'],
+  ['纠纷', '打架', '冲突', '伤情', '轻微伤', '轻伤'],
+  ['诈骗', '被骗', '转账', '安全账户', '刷单'],
+  ['盗窃', '被偷', '偷东西', '职务侵占'],
+  ['骚扰', '性骚扰', '隐私', '信息泄露'],
+  ['证件', '无犯罪记录', '护照', '签证'],
+  ['请假', '休学', '实习', '宿舍入住', '退宿']
+];
+
+function qaExpandTerms(q) {
+  const terms = new Set();
+  const base = String(q || '').toLowerCase();
+  if (!base.trim()) return [];
+  /* 原文里出现过的连续中文片段与英文/数字 */
+  const raw = base.match(/[a-z0-9]{2,}|[\u4e00-\u9fa5]{2,}/g) || [];
+  raw.forEach(t => terms.add(t));
+  QA_SYNONYMS.forEach(group => {
+    const hit = group.some(w => base.indexOf(w.toLowerCase()) >= 0);
+    if (hit) group.forEach(w => terms.add(w));
+  });
+  return [...terms];
+}
+
+/* ---------- 证据索引 ---------- */
+function qaParagraphs() {
+  if (qaParagraphs.cache && qaParagraphs.cacheLen === BANK.items.length) return qaParagraphs.cache;
+  const out = [];
+  BANK.items.forEach(item => {
+    ['answer', 'steps', 'special'].forEach(sec => {
+      (item[sec] || []).forEach((b, i) => {
+        const text = String(b && (b.body || b.text) || '').trim();
+        if (!text) return;
+        out.push({ itemId: item.id, title: item.title, topic: item.topic, pointId: sec + ':' + i, sec, text });
+      });
+    });
+  });
+  qaParagraphs.cache = out;
+  qaParagraphs.cacheLen = BANK.items.length;
+  return out;
+}
+
+function qaScore(p, terms, q) {
+  const t = p.text.toLowerCase();
+  let s = 0;
+  if (String(q).indexOf(p.itemId) >= 0) s += 6;
+  terms.forEach(term => {
+    const w = term.toLowerCase();
+    if (w.length < 2) return;
+    if (t.indexOf(w) >= 0) s += w.length >= 4 ? 1.6 : 1.1;
+    if (p.title.toLowerCase().indexOf(w) >= 0) s += 0.8;
+  });
+  /* 关键数字命中加权 */
+  const nums = String(q).match(/\d{2,4}/g) || [];
+  nums.forEach(n => { if (t.indexOf(n) >= 0) s += 1.2; });
+  return s;
+}
+
+function qaEvidence(q) {
+  const terms = qaExpandTerms(q);
+  if (!terms.length) return [];
+  const scored = qaParagraphs()
+    .map(p => ({ p, s: qaScore(p, terms, q) }))
+    .filter(x => x.s > 0)
+    .sort((a, b) => b.s - a.s);
+  const picked = [];
+  const seenItem = {};
+  for (const x of scored) {
+    if (picked.length >= QA_CFG.maxEvidence) break;
+    /* 同一条目最多取两段，优先不同条目 */
+    seenItem[x.p.itemId] = (seenItem[x.p.itemId] || 0) + 1;
+    if (seenItem[x.p.itemId] > 2) continue;
+    picked.push({ itemId: x.p.itemId, title: x.p.title, pointId: x.p.pointId, text: x.p.text, score: Math.round(x.s * 10) / 10 });
+  }
+  return picked;
+}
+
+/* ---------- 三态判定 ---------- */
+function qaDecide(q, evidence) {
+  if (!evidence.length) return { state: 'none', evidence };
+  const top = evidence[0].score;
+  const asksCondition = /(算不算|是否|能不能|可不可以|需不需要|要不要|什么情况|哪些情况|如果|假如)/.test(q);
+  if (top < QA_CFG.minWeak) return { state: 'none', evidence };
+  if (top < QA_CFG.minGrounded) return { state: 'need', evidence, ask: asksCondition };
+  return { state: 'grounded', evidence };
+}
+
+/* ---------- 引用校验 ---------- */
+function qaValidCitations(list, evidence) {
+  const allow = new Set(evidence.map(e => e.pointId));
+  if (!Array.isArray(list)) return [];
+  return list.filter(id => allow.has(id));
+}
+
+/* ---------- 模型通道（流式） ---------- */
+function qaModelReady() {
+  return typeof cloudClient !== 'undefined' && cloudClient && cloudClient.llm && cloudClient.llm.chat;
+}
+
+async function qaAskModel(question, evidence, signal) {
+  if (!qaModelReady()) throw new Error('模型通道未初始化');
+  const sys = '你是校园安全业务知识库的检索助手。只能依据给定证据回答，不得补充证据之外的规则。'
+    + '输出三段纯文本：第一段「结论」一句话；第二段「适用条件」逐条列；第三段「引用」列出用到的段落 ID，格式 引用：answer:0, steps:1。'
+    + '证据不足时只输出「知识库没有明确答案」。';
+  const ctx = evidence.map(e => `[${e.itemId} ${e.pointId}] ${e.text}`).join('\n');
+  const messages = [{ role: 'system', content: sys }, { role: 'user', content: `问题：${question}\n\n证据：\n${ctx}` }];
+  const it = cloudClient.llm.chat.completions.create({ model: QA_CFG.model, stream: true, messages, temperature: 0.2 });
+  let buf = '';
+  for await (const chunk of it) {
+    if (signal && signal.aborted) throw new Error('已取消');
+    const d = chunk && chunk.choices && chunk.choices[0] && chunk.choices[0].delta && chunk.choices[0].delta.content;
+    if (d) buf += d;
+    if (buf.length > 4000) break;
+  }
+  return buf.trim();
+}
+
+/* ---------- 主流程 ---------- */
+function qaReset() {
+  QA.q = ''; QA.result = null; QA.error = ''; QA.running = false; QA.mode = ''; QA.openPoint = null;
+}
+
+async function qaAsk(q) {
+  const question = String(q || '').trim();
+  if (!question) return;
+  const now = Date.now();
+  if (now - QA.lastAt < QA_CFG.rateLimitMs) {
+    QA.error = '操作太快，请稍后再试。'; render(); return;
+  }
+  QA.lastAt = now;
+
+  if (QA.abort) { try { QA.abort.abort(); } catch (e) { } }
+  const seq = ++QA.seq;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  QA.abort = ctrl;
+
+  QA.q = question; QA.running = true; QA.error = ''; QA.result = null; QA.mode = '';
+  render();
+
+  const evidence = qaEvidence(question);
+  const decided = qaDecide(question, evidence);
+
+  /* 未开通模型时：直接给本地检索参考，不伪装成 AI 回答 */
+  if (!qaEnabled() || !qaModelReady()) {
+    QA.running = false;
+    QA.mode = 'local';
+    QA.result = { state: decided.state, evidence, answer: '', citations: evidence.map(e => e.pointId), local: true, ask: decided.ask };
+    render();
+    return;
+  }
+
+  const timer = setTimeout(() => { if (ctrl) { try { ctrl.abort(); } catch (e) { } } }, QA_CFG.timeoutMs);
+  try {
+    const text = await qaAskModel(question, evidence, ctrl ? ctrl.signal : null);
+    if (seq !== QA.seq) return;                 /* 丢弃迟到响应 */
+    clearTimeout(timer);
+    const cites = qaValidCitations((text.match(/(?:answer|steps|special):\d+/g) || []), evidence);
+    let state = decided.state;
+    if (/知识库没有明确答案/.test(text)) state = 'none';
+    QA.result = { state, evidence, answer: text, citations: cites, local: false, ask: decided.ask };
+    QA.running = false;
+    QA.mode = 'model';
+  } catch (e) {
+    if (seq !== QA.seq) return;
+    clearTimeout(timer);
+    QA.running = false;
+    QA.mode = 'local';
+    QA.modelState = /403|capability_disabled|未开通/.test(String(e && e.message)) ? 'disabled' : QA.modelState;
+    QA.error = QA.modelState === 'disabled'
+      ? '模型通道未开通（403），以下为本地检索参考。'
+      : '模型调用失败，以下为本地检索参考。';
+    QA.result = { state: decided.state, evidence, answer: '', citations: evidence.map(e => e.pointId), local: true, ask: decided.ask };
+  }
+  render();
+}
+
+function qaCancel() {
+  QA.seq++;
+  if (QA.abort) { try { QA.abort.abort(); } catch (e) { } QA.abort = null; }
+  QA.running = false;
+  render();
+}
+
+/* ---------- 渲染 ---------- */
+function qaStateLabel(state) {
+  return state === 'grounded' ? '有依据' : state === 'need' ? '需要补充条件' : '知识库没有明确答案';
+}
+
+function qaPanelHTML() {
+  const r = QA.result;
+  const blocked = qaBlockedReason();
+  return `
+  <section class="card">
+    <div class="seg" style="margin-bottom:12px">
+      <button data-qatab="search" aria-pressed="false">普通检索</button>
+      <button data-qatab="qa" aria-pressed="true">AI 问答</button>
+    </div>
+    <div class="sec-head">
+      <div><h2>AI 问答</h2>
+      <p class="muted small" style="margin-top:4px">用一句话描述情况，得到简短结论、适用条件与可点开的原文依据。</p></div>
+      ${qaEnabled() ? '<span class="chip chip-warn sm">内部预览</span>' : '<span class="chip sm">未开放</span>'}
+    </div>
+    ${blocked ? `<div class="qa-notice"><b>当前状态</b><p class="small">${esc(blocked)}</p><p class="tiny muted">可继续用下方「按问题找 / 按答案找」，或在下方看到本地检索参考。</p></div>` : ''}
+    <div class="qa-input">
+      <textarea id="qaQ" rows="3" placeholder="例如：有客人到了，名单上查不到，该找谁？">${esc(QA.q)}</textarea>
+      <div class="row wrap" style="margin-top:10px">
+        <button class="btn btn-primary" data-act="qaAsk" ${QA.running ? 'disabled' : ''}>提问</button>
+        ${QA.running ? '<button class="btn btn-ghost" data-act="qaCancel">取消</button>' : ''}
+        <button class="btn btn-ghost" data-act="qaToSearch" ${QA.q ? '' : 'disabled'}">用同一问题普通检索</button>
+      </div>
+      <p class="tiny muted" style="margin-top:8px">首版单轮问答，不保存问答原文；仅记录耗时与状态用于排查。</p>
+    </div>
+    ${QA.error ? `<p class="qa-err small">${esc(QA.error)}</p>` : ''}
+    ${r ? qaResultHTML(r) : ''}
+  </section>`;
+}
+
+function qaResultHTML(r) {
+  const ev = r.evidence || [];
+  const cite = new Set(r.citations || []);
+  return `
+  <div class="qa-result">
+    <div class="row wrap" style="gap:8px;margin-bottom:10px">
+      <span class="chip ${r.state === 'grounded' ? 'chip-ok' : r.state === 'need' ? 'chip-warn' : ''}">${esc(qaStateLabel(r.state))}</span>
+      ${r.local ? '<span class="chip sm">本地检索参考</span>' : '<span class="chip chip-brand sm">模型回答</span>'}
+    </div>
+    ${r.answer ? `<div class="qa-answer">${esc(r.answer)}</div>` : ''}
+    ${r.state === 'need' && r.ask ? `<p class="small" style="margin-top:8px"><b>需要先确认：</b>请补充会影响结论的条件（例如是否已确认、由谁批准、人数与时段）。</p>` : ''}
+    ${r.state === 'none' ? '<p class="small" style="margin-top:8px">资料里没有直接对应的规则。可以换个说法，或用下方普通检索按关键词查找。</p>' : ''}
+    ${ev.length ? `
+    <div class="qa-ev">
+      <div class="block-h">依据段落 <span class="sub">共 ${ev.length} 段 · 点击打开原文并定位</span></div>
+      <ul class="qa-ev-list">
+        ${ev.map(e => `<li class="${cite.has(e.pointId) ? 'cited' : ''}">
+          <button class="qa-ev-btn" data-act="qaOpenRef" data-id="${esc(e.itemId)}" data-pt="${esc(e.pointId)}">
+            <span class="q-id">${esc(e.itemId)}</span>
+            <span class="qa-ev-t">${esc(e.text)}</span>
+            <span class="qa-ev-m">${esc(e.pointId)} · 相关度 ${e.score}</span>
+          </button>
+        </li>`).join('')}
+      </ul>
+    </div>` : ''}
+  </div>`;
+}
+
+/* 打开条目并定位段落 */
+function qaOpenRef(itemId, pointId) {
+  QA.openPoint = pointId || null;
+  openSheet(itemId);
+  if (!pointId) return;
+  const node = document.querySelector(`#sheetBody [data-pt="${pointId}"]`);
+  if (node) {
+    node.classList.add('qa-hit');
+    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setTimeout(() => node.classList.remove('qa-hit'), 2400);
+  }
+}

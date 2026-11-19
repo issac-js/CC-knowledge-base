@@ -558,3 +558,26 @@ details.hint-zone[open] summary::before{transform:rotate(90deg)}
 /* Update prompt stays above mobile navigation; all draft forms remain editable. */
 .app-update{position:fixed;z-index:99;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:700px;margin:auto;padding:14px 16px;border:2px solid var(--brand);border-radius:14px;background:var(--surface);color:var(--ink);box-shadow:0 8px 28px var(--line);font-size:14px;line-height:1.6}.app-update>.row{margin-top:10px;gap:8px}.app-update .btn{min-height:44px;white-space:normal}.app-update .btn:disabled{opacity:.6;cursor:wait}
 @media(max-width:700px){.app-update{left:10px;right:10px;bottom:calc(78px + env(safe-area-inset-bottom));padding:12px}}
+
+/* ---------------- AI 问答（候选） ---------------- */
+.qa-notice{margin:12px 0 14px;padding:12px 14px;border:1px dashed var(--line-2);border-radius:var(--r-m);background:var(--surface-2)}
+.qa-notice b{display:block;margin-bottom:4px;font-size:13px}
+.qa-input textarea{width:100%;min-height:88px;resize:vertical;padding:12px 14px;border-radius:var(--r-m);border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:16px;line-height:1.6}
+.qa-input textarea:focus{outline:2px solid var(--brand-line);outline-offset:1px}
+.qa-err{margin-top:10px;color:var(--warn)}
+.qa-result{margin-top:16px}
+.qa-answer{white-space:pre-wrap;padding:13px 15px;border-radius:var(--r-m);background:var(--surface-2);border:1px solid var(--line);font-size:14px;line-height:1.75}
+.qa-ev{margin-top:16px}
+.qa-ev-list{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:8px}
+.qa-ev-list li{border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden;background:var(--surface)}
+.qa-ev-list li.cited{border-color:var(--brand-line);background:var(--brand-soft)}
+.qa-ev-btn{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;background:transparent;border:0;padding:11px 13px;cursor:pointer;color:inherit;font:inherit}
+.qa-ev-btn:hover{background:var(--surface-2)}
+.qa-ev-t{font-size:13px;line-height:1.65}
+.qa-ev-m{font-size:11.5px;color:var(--muted-2)}
+#sheetBody [data-pt]{transition:background .25s,box-shadow .25s;border-radius:6px}
+#sheetBody [data-pt].qa-hit{background:var(--brand-soft);box-shadow:0 0 0 3px var(--brand-soft)}
+@media(max-width:700px){
+  .qa-input textarea{min-height:76px}
+  .qa-answer{font-size:13.5px}
+}

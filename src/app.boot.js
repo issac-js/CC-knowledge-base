@@ -226,6 +226,9 @@ function bindGlobal() {
     const libTopic = e.target.closest('[data-libtopic]');
     if (libTopic) { LIB.topic = libTopic.dataset.libtopic; render(); return; }
 
+    const qatab = e.target.closest('[data-qatab]');
+    if (qatab) { QA.tab = qatab.dataset.qatab === 'qa' ? 'qa' : 'search'; render(); return; }
+
     const srmode = e.target.closest('[data-srmode]');
     if (srmode) { SRCH.mode = srmode.dataset.srmode; SRCH.ran = !!SRCH.q; render(); return; }
 
@@ -323,6 +326,22 @@ function bindGlobal() {
         const wrong = SES.ids.filter(id => SES.results[id] && SES.results[id].g !== 2);
         if (!wrong.length) { toast('本轮没有错题'); break; }
         startSession(wrong);
+        break;
+      }
+      case 'qaAsk': {
+        const box = document.getElementById('qaQ');
+        qaAsk(box ? box.value : '').catch(err => { QA.running = false; QA.error = String(err && err.message || err); render(); });
+        break;
+      }
+      case 'qaCancel': { qaCancel(); break; }
+      case 'qaToSearch': {
+        const box2 = document.getElementById('qaQ');
+        SRCH.q = (box2 ? box2.value : QA.q) || QA.q;
+        SRCH.mode = 'fwd'; SRCH.ran = !!SRCH.q; QA.tab = 'search'; render();
+        break;
+      }
+      case 'qaOpenRef': {
+        qaOpenRef(act.dataset.id, act.dataset.pt);
         break;
       }
       case 'doSearch': {

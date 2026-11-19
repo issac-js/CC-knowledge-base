@@ -236,6 +236,8 @@ function viewSearch() {
     rel.forEach(id => { const it = itemById(id); if (it) related.push(it); });
   }
 
+  if (QA.tab === 'qa') return qaPanelHTML();
+
   return `
   <section class="card">
     <div class="sec-head">
@@ -243,6 +245,10 @@ function viewSearch() {
       <p class="muted small" style="margin-top:4px">${SRCH.mode === 'fwd'
       ? '输入问题或关键词，在标题、题目、答案和步骤里找。'
       : '记得一段答案或遇到一种情况？输入几个词，找对应条目和相关内容。'}</p></div>
+    </div>
+    <div class="seg" style="margin-bottom:12px">
+      <button data-qatab="search" aria-pressed="true">普通检索</button>
+      <button data-qatab="qa" aria-pressed="false">AI 问答</button>
     </div>
     <div class="seg" style="margin-bottom:13px">
       <button data-srmode="fwd" aria-pressed="${SRCH.mode === 'fwd'}">按问题或关键词找</button>
