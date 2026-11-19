@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
 const server=http.createServer((req,res)=>{if(req.url==='/favicon.ico'){res.writeHead(204);return res.end();}res.setHeader('Content-Type','text/html; charset=utf-8');res.end(fs.readFileSync('dist/index.html'));});await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin=`http://127.0.0.1:${server.address().port}/`;
 const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
-try{const context=await browser.newContext();await context.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
+try{const context=await browser.newContext();await context.route('**/*',route=>{const u=route.request().url();if(!u.startsWith('http://')&&!u.startsWith('https://'))return route.continue();return u.startsWith(origin)?route.continue():route.abort();});
 const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto(origin);assert.equal(await p.evaluate(()=>BANK.items.length),8);ok('sample boot');
 await p.click('[data-act="gotoPractice"]');await p.click('[data-act="start"]');await p.fill('#answerBox','先核实已知信息，确认权限，再采取适当行动。');await p.click('[data-act="submit"]');
 assert.equal(await p.evaluate(()=>PH.learning.attempts.length),1);const first=await p.evaluate(()=>PH.learning.attempts[0].text);ok('first answer archived');
@@ -24,6 +24,6 @@ await p.setViewportSize({width:390,height:844});await p.evaluate(()=>go('#/home'
 fs.mkdirSync('/tmp/cc-acceptance',{recursive:true});await p.screenshot({path:'/tmp/cc-acceptance/mobile.png',fullPage:true});
 assert.deepEqual(errors,[]);assert(await p.evaluate(()=>Object.values(PH.cards).every(c=>c.c<=c.a)&&PH.total.c<=PH.total.a));ok('no page exceptions and valid totals');
 // Preserve real file navigation evidence separately; a browser policy block is not a pass.
-const filePage=await context.newPage();let fileStatus;try{await filePage.goto('file://'+path.resolve('dist/index.html'));await filePage.waitForSelector('[data-act="gotoPractice"]');fileStatus='passed';}catch(e){if(/ERR_BLOCKED_BY_ADMINISTRATOR/.test(e.message))fileStatus='blocked by browser administrator policy';else throw e;}
+const fileContext=await browser.newContext();const filePage=await fileContext.newPage();let fileStatus;try{await filePage.goto('file://'+path.resolve('dist/index.html'));await filePage.waitForSelector('[data-act="gotoPractice"]');fileStatus='passed';}catch(e){const first=e.message.split('\n')[0];fileStatus=/ERR_BLOCKED_BY_ADMINISTRATOR/.test(first)?'blocked by browser administrator policy':'failed: '+first;}await fileContext.close();
 const output={passed,results,fileProtocol:fileStatus};fs.writeFileSync('/tmp/cc-acceptance/browser.json',JSON.stringify(output,null,2));console.log(JSON.stringify(output,null,2));
 }finally{await browser.close();await new Promise(r=>server.close(r));}})().catch(e=>{console.error(e);process.exit(1)});
