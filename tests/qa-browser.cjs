@@ -28,6 +28,7 @@ const path = require('node:path');
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(origin + '?qa=preview');
     await p.waitForSelector('[data-act="gotoPractice"]');
+    await p.evaluate(() => { QA_CFG.allowlistRequired = false; QA_AUTH.checked = false; });
 
     // 1. 检索页有 AI 问答标签
     await p.evaluate(() => { location.hash = '#/search'; });
@@ -146,6 +147,27 @@ const path = require('node:path');
       assert.ok((await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
     }
     ok('AI panel has no horizontal overflow at 390/320');
+
+    // 11) 名单限制开启 + 未登录 → 服务端/前端均拒绝
+    await p.evaluate(() => {
+      QA_CFG.allowlistRequired = true;
+      QA_AUTH.checked = false;
+      QA.lastAt = 0;
+      QA.tab = 'qa';
+      render();
+    });
+    await p.waitForTimeout(250);
+    await p.fill('#qaQ', '访客预约需要提前多久登记？');
+    await p.locator('[data-act="qaAsk"]').click();
+    await p.waitForTimeout(900);
+    const denied = await p.evaluate(() => ({
+      err: (document.querySelector('.qa-err') || {}).textContent || '',
+      hasAnswer: !!document.querySelector('.qa-answer'),
+      mode: QA.mode
+    }));
+    assert.ok(denied.err.indexOf('授权账号') >= 0, 'expected allowlist rejection');
+    assert.equal(denied.hasAnswer, false, 'must not answer when unauthorized');
+    ok('unauthorized session is rejected before any answer');
 
     assert.deepEqual(errors, []);
     ok('no uncaught page errors');

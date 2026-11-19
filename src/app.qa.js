@@ -42,6 +42,40 @@ function qaEnabled() {
   return false;
 }
 
+/* ---------- 身份与名单（A 方案：服务端校验） ---------- */
+const QA_AUTH = { checked: false, userId: '', email: '', allowed: false, error: '' };
+
+function qaLoggedIn() {
+  return typeof CLOUD !== 'undefined' && CLOUD && CLOUD.user && CLOUD.user.id;
+}
+
+async function qaCheckAllowlist() {
+  if (QA_AUTH.checked) return QA_AUTH;
+  QA_AUTH.checked = true;
+  QA_AUTH.error = '';
+  if (!qaLoggedIn()) { QA_AUTH.allowed = false; QA_AUTH.error = '未登录'; return QA_AUTH; }
+  QA_AUTH.userId = CLOUD.user.id;
+  QA_AUTH.email = CLOUD.user.email || '';
+  if (!QA_CFG.allowlistRequired) { QA_AUTH.allowed = true; return QA_AUTH; }
+  try {
+    if (typeof cloudClient === 'undefined' || !cloudClient || !cloudClient.database) throw new Error('云服务未初始化');
+    const { data, error } = await cloudClient.database
+      .from(QA_CFG.allowlistTable)
+      .select('enabled')
+      .eq('user_id', QA_AUTH.userId)
+      .maybeSingle();
+    if (error) throw error;
+    QA_AUTH.allowed = !!(data && data.enabled);
+    if (!QA_AUTH.allowed) QA_AUTH.error = '账号不在授权名单';
+  } catch (e) {
+    QA_AUTH.allowed = false;
+    QA_AUTH.error = '名单校验不可用：' + String(e && e.message || e).slice(0, 60);
+  }
+  return QA_AUTH;
+}
+
+function qaResetAuth() { QA_AUTH.checked = false; QA_AUTH.allowed = false; QA_AUTH.error = ''; QA_AUTH.userId = ''; }
+
 function qaBlockedReason() {
   if (!qaEnabled()) return 'AI 问答尚未开放：应用未开通 AI 能力，且缺少服务端名单校验入口。';
   if (QA.modelState === 'disabled') return '模型通道未开通（403 capability_disabled），当前显示本地检索参考。';
@@ -203,6 +237,18 @@ async function qaAsk(q) {
   QA.q = question; QA.running = true; QA.error = ''; QA.result = null; QA.mode = '';
   render();
 
+  qaSyncAuth();
+  if (qaEnabled() && QA_CFG.allowlistRequired) {
+    const auth = await qaCheckAllowlist();
+    if (seq !== QA.seq) return;
+    if (!auth.allowed) {
+      QA.running = false;
+      QA.mode = 'denied';
+      QA.error = 'AI 问答仅向授权账号开放：' + (auth.error || '未授权') + '。';
+      render(); return;
+    }
+  }
+
   const evidence = qaEvidence(question);
   const decided = qaDecide(question, evidence);
 
@@ -252,7 +298,13 @@ function qaStateLabel(state) {
   return state === 'grounded' ? '有依据' : state === 'need' ? '需要补充条件' : '知识库没有明确答案';
 }
 
+function qaSyncAuth() {
+  const uid = qaLoggedIn() ? CLOUD.user.id : '';
+  if (QA_AUTH.checked && QA_AUTH.userId !== uid) qaResetAuth();
+}
+
 function qaPanelHTML() {
+  qaSyncAuth();
   const r = QA.result;
   const blocked = qaBlockedReason();
   return `
@@ -267,6 +319,10 @@ function qaPanelHTML() {
       ${qaEnabled() ? '<span class="chip chip-warn sm">内部预览</span>' : '<span class="chip sm">未开放</span>'}
     </div>
     ${blocked ? `<div class="qa-notice"><b>当前状态</b><p class="small">${esc(blocked)}</p><p class="tiny muted">可继续用下方「按问题找 / 按答案找」，或在下方看到本地检索参考。</p></div>` : ''}
+    ${qaEnabled() ? `<div class="qa-notice"><b>授权状态</b><p class="small">${qaLoggedIn()
+      ? (QA_AUTH.checked ? (QA_AUTH.allowed ? '已授权（' + esc(QA_AUTH.email || QA_AUTH.userId.slice(0, 8)) + '）' : '未授权：' + esc(QA_AUTH.error || '不在名单'))
+        : '尚未校验；提问时会查询授权名单')
+      : '未登录：请先在数据页登录，再使用 AI 问答'}</p></div>` : ''}
     <div class="qa-input">
       <textarea id="qaQ" rows="3" placeholder="例如：有客人到了，名单上查不到，该找谁？">${esc(QA.q)}</textarea>
       <div class="row wrap" style="margin-top:10px">
