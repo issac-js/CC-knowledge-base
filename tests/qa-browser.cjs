@@ -26,7 +26,7 @@ const path = require('node:path');
     });
     const p = await ctx.newPage(), errors = [];
     p.on('pageerror', e => errors.push(e.message));
-    await p.goto(origin + '?qa=preview');
+    await p.goto(origin);
     await p.waitForSelector('[data-act="gotoPractice"]');
     await p.evaluate(() => { QA_CFG.allowlistRequired = false; QA_AUTH.checked = false; });
 
@@ -109,11 +109,12 @@ const path = require('node:path');
     await p2.waitForTimeout(250);
     const closed = await p2.evaluate(() => ({
       notice: !!document.querySelector('.qa-notice'),
+      text: (document.querySelector('.qa-notice') || {}).textContent || '',
       hasModelChip: [...document.querySelectorAll('.chip')].some(x => x.textContent.trim() === '模型回答')
     }));
-    assert.ok(closed.notice, 'should show blocked notice');
+    assert.ok(closed.notice, 'should show auth/model notice');
     assert.equal(closed.hasModelChip, false);
-    ok('closed state explains blocker and never claims model answer');
+    ok('panel explains auth or model state and never claims model answer');
     await p2.close();
 
     // 8. 限流与取消按钮存在性

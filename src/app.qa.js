@@ -33,13 +33,10 @@ const QA = {
 
 /* ---------- 开关 ---------- */
 function qaEnabled() {
-  /* 线上默认关闭；本地预览可用 ?qa=preview 打开（仍受模型与名单限制） */
-  try {
-    const p = new URLSearchParams(location.search);
-    if (p.get('qa') === 'preview') return true;
-    if (localStorage.getItem('e118.qa.preview') === '1') return true;
-  } catch (e) { }
-  return false;
+  /* B 方案：名单校验在服务端（表 e118_qa_allowlist + RLS 只读自己那行）。
+     未登录或不在名单时，qaCheckAllowlist() 拒绝，前端不隐藏也不放行。 */
+  if (location.protocol === 'file:') return false;
+  return true;
 }
 
 /* ---------- 身份与名单（A 方案：服务端校验） ---------- */
@@ -77,8 +74,8 @@ async function qaCheckAllowlist() {
 function qaResetAuth() { QA_AUTH.checked = false; QA_AUTH.allowed = false; QA_AUTH.error = ''; QA_AUTH.userId = ''; }
 
 function qaBlockedReason() {
-  if (!qaEnabled()) return 'AI 问答尚未开放：应用未开通 AI 能力，且缺少服务端名单校验入口。';
-  if (QA.modelState === 'disabled') return '模型通道未开通（403 capability_disabled），当前显示本地检索参考。';
+  if (!qaEnabled()) return 'AI 问答需要在线上环境使用（本地文件打开时不启用）。';
+  if (QA.modelState === 'disabled') return '模型通道未开通（403 capability_disabled），当前显示本地检索参考；开通后自动切换为生成式回答。';
   return '';
 }
 
