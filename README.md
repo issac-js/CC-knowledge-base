@@ -1,35 +1,36 @@
 # E118 指挥中心业务知识库
 
-当前开发候选：**2.4.0-rc.1，代码待交付；未部署**。
+当前候选：**2.6.2，更新可靠性修复；尚未部署**。基于已同步的2.6.1源码73d2fad。
 
-新增**业务练习场与每周抽测**：选择白话快练、按主题专项、独立回忆、虚构情境、错题复测或订正后复测。周测从学过、至少隔了一天的业务内容抽取最多10道，兼顾主题并去重；先保存整轮首次答案，再核对参考。客观题表现与回忆自评分开，保存完整报告后才更新周测提醒。
+更新检测改为读取同源版本文件并比较构建号，解决同大小版本漏检。点击更新时先保存主刷题、快练、情境及练习场草稿；保存失败就留在当前页，可导出当前草稿。更新前另保留当前标签页的草稿副本，旧题变化后仍可导出参考。
 
-练习场可暂停恢复，首次原话与订正并存；新记录仅在本机、可随JSON备份恢复，不自动改主成绩/FSRS或上传云端。沿用v2.3短题干、单一重点、已审核白话题与可选原文核对。**真实107条仍需在WorkBuddy本地逐题审阅**，不能将样例或源段落映射当作完成业务审核。
+构建号覆盖完整程序与题库，包含CSS和模板；同次生成的index.html与version.json必须配套部署。使用本机既有133条完整库和已审侧车，内容、判分、排程和SQL均不改。样例ZIP不能覆盖生产库。
 
-- [练习场规则与边界](docs/PRACTICE_ARENA.md)
-- [白话出题标准](docs/QUESTION_STYLE.md)
-- [WorkBuddy可复制发布提示词](release/WORKBUDDY_PROMPT.md) · [交接说明](release/WORKBUDDY_HANDOFF.md)
+- [更新机制与边界](docs/SAFE_UPDATE.md)
+- [WorkBuddy发布提示词](release/WORKBUDDY_PROMPT.md) · [交接说明](release/WORKBUDDY_HANDOFF.md)
+- [验收记录](docs/ACCEPTANCE_v2.6.2.md)
 
 ```bash
-python tools/check.py          # 46核心 + 25练习场 + 10构建 + 7出题器 + 9白话编辑
-node tests/browser.cjs         # 原学习流程
-node tests/quick-browser.cjs   # 基础快练
-node tests/generated-browser.cjs # 107条合成原文题
-node tests/plain-browser.cjs   # 白话题与手机布局
-node tests/arena-browser.cjs   # 周测、回忆、备份恢复、手机布局
-python tools/package_release.py # 只含8条样例，不能覆盖生产题库
+python tools/check.py
+node tests/browser.cjs
+node tests/quick-browser.cjs
+node tests/generated-browser.cjs # 107条合成规模，非生产条数
+node tests/plain-browser.cjs
+node tests/arena-browser.cjs
+node tests/update-browser.cjs
+python tools/package_release.py # 仅8条样例，不能直接发布
 ```
 
-生产完整命令须提供本地已审阅的`--rewrite-bank`，并带`--require-full --expected-count 107 --require-quick-coverage --require-practical-coverage --require-arena-ready --compress`；详见交接。原有规则判分阈值、原应用/账号与SQL均不改。
+完整生产命令须使用本地已审侧车，并保留`--require-full --expected-count 133 --require-quick-coverage --require-practical-coverage --require-arena-ready --compress`，详见交接。首次从旧版升级前先保存/复制当前未提交文字并导出完整备份，旧标签加载新版后才具备新保护。
 
 面向 NYU Shanghai 公共安全部 E118 指挥中心的业务复习与自测应用。单页、零框架、可离线运行，线上以 WorkBuddy 云应用形式发布，支持登录后跨设备合并学习进度。
 
-- 题库：107 条（《指挥中心业务复习手册 V6》75 条 FAQ ＋《E118日常业务》幕布导图 32 条 OPS）
+- 题库：当前生产基线133条；完整内容仅在授权本机维护，仓库提供8条样例。
 - 形态：单个 HTML 文件（样式、脚本、题库、云 SDK 全部内联），`file://` 双击即用
 - 线上：`https://wbapp-c671adra9izmrmbo7R72eu.app.workbuddy.host/`
 
 > ⚠️ 内容含校内安全处置流程、岗位联系方式与内部口径，仓库必须保持 **Private**。
-> 完整题库（`build/data.json`，107 条）不随仓库分发，仓库内只有 8 条样例题库用于开发调试。
+> 完整题库（`build/data.json`，当前133条）不随仓库分发，仓库内只有 8 条样例题库用于开发调试。
 
 ## 技术栈
 
@@ -85,7 +86,7 @@ python build.py --no-dist  # 只出根目录文件
 
 ```jsonc
 {
-  "source": { "file": "...", "code": "NYUSH-SAFETY-201", "count": 107, "supplement": "E118日常业务（幕布导图）" },
+  "source": { "file": "...", "code": "NYUSH-SAFETY-201", "count": 133, "supplement": "E118日常业务（幕布导图）" },
   "topics": [{ "id": "visitor", "name": "访客与入校", "desc": "..." }],
   "items": [{
     "id": "FAQ-001",          // FAQ-xxx / OPS-xx

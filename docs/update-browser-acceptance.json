@@ -1,0 +1,19 @@
+{
+  "passed": 14,
+  "results": [
+    "unchanged manifest causes no prompt; checks are throttled",
+    "same-size new build is detected through query-preserving JSON, without HEAD or forced refresh",
+    "healthy update flushes the latest textarea, keeps route/access query and does not grade an answer",
+    "failed primary-session save blocks navigation, keeps input and exports a self-contained draft",
+    "failed recovery-copy write blocks update before primary draft is discarded",
+    "quick storage failure blocks update and preserves its active state",
+    "scenario storage failure blocks update and preserves its active state",
+    "arena storage failure blocks update and preserves its active state",
+    "typing during the asynchronous version confirmation is captured immediately before navigation",
+    "changed question safely invalidates the old round while the pre-update question and selection remain exportable",
+    "HTML fallback, HTTP error, malformed JSON and oversized metadata do not create false update prompts",
+    "metadata failure at click time keeps the current page",
+    "offline update is blocked without forcing a refresh",
+    "update prompt fits 390px, 320px dark and landscape above mobile navigation"
+  ]
+}

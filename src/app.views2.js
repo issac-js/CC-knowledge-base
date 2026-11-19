@@ -326,6 +326,7 @@ function viewData() {
     <div id="importStatus" class="small muted" style="margin-top:12px"></div>
   </section>
 
+  ${updateRecoveryHTML()}
   <section class="card">
     <div class="sec-head"><h2>备份与存储</h2><span class="hint">${(bytes / 1024).toFixed(1)} KB</span></div>
     <div class="row wrap">

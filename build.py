@@ -19,7 +19,6 @@ import os
 import re
 import shutil
 import sys
-import hashlib
 import argparse
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -92,9 +91,6 @@ def main():
     raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     if len(raw)>8*1024*1024:
         raise SystemExit('题库还原后的JSON超过8MB，请先精简重复题，不能只检查压缩体积')
-    build_id = hashlib.sha256(raw + js.encode('utf-8')).hexdigest()[:16]
-    html_tmp = None
-    js = js.replace('__BUILD_ID__', build_id)
     if args.compress:
         payload = base64.b64encode(gzip.compress(raw, 9, mtime=0)).decode('ascii')
         bank_enc = 'gzip-base64'
@@ -116,6 +112,10 @@ def main():
                .replace('__BANK_JSON__', payload)
                .replace('/*__APP__*/', js))
 
+    if html.count('__BUILD_ID__')!=1 or html.count('@@SZ0000000000@@')!=1:
+        raise SystemExit('更新构建占位符数量错误')
+    build_id=hashlib.sha256(html.encode('utf-8')).hexdigest()[:16]
+    html=html.replace('__BUILD_ID__',build_id)
     html = html.replace('@@SZ0000000000@@', '@@SZ%010d@@' % len(html.encode('utf-8')))
     open(OUT, 'w', encoding='utf-8', newline='\n').write(html)
     print('built %s  %.1f KB  (%d 条 / %s)' % (
@@ -130,7 +130,7 @@ def main():
     os.makedirs(dist, exist_ok=True)
     shutil.copyfile(OUT, os.path.join(dist, 'index.html'))
     with open(os.path.join(dist, 'version.json'), 'w', encoding='utf-8') as f:
-        json.dump({'version': app_version, 'buildId': build_id, 'builtAt': datetime.datetime.now().astimezone().isoformat(timespec='seconds')}, f, ensure_ascii=False)
+        json.dump({'version': app_version, 'buildId': build_id, 'sha256': hashlib.sha256(html.encode('utf-8')).hexdigest(), 'bytes':len(html.encode('utf-8')), 'builtAt': datetime.datetime.now().astimezone().isoformat(timespec='seconds')}, f, ensure_ascii=False)
     print('synced dist/index.html + version.json (%s / %s)' % (app_version, build_id))
 
 

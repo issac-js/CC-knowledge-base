@@ -267,6 +267,7 @@ function bindGlobal() {
       return;
     }
     const a = act.dataset.act;
+    if (updateDraftAction(act)) return;
     if (arenaAction(act)) return;
     if (quickAction(act)) return;
     if (learningAction(act)) return;
@@ -360,7 +361,7 @@ function bindGlobal() {
         PH.learning=emptyLearning();
         try {commitStorage({[LS.progress]:PH,[LS.session]:null,[LS.arena]:emptyArena()},'清空进度');} catch(e){PH=prevPH;toast('清空失败，原记录保留');break;}
         SES = null; saveSession(); render();
-        quickInvalidate();quickResetHistory(false);arenaInvalidate();render();toast('进度已清空');
+        quickInvalidate();quickResetHistory(false);arenaInvalidate();const draftCleared=clearUpdateDraftCopy();render();toast(draftCleared?'进度已清空':'进度已清空，但草稿副本未能清除，请在数据页重试');
         break;
       }
       case 'openAccount': openCloudSheet(); break;

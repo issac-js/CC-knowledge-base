@@ -96,6 +96,24 @@ class BuildGuards(unittest.TestCase):
         p=self.run_build('--require-full','--expected-count','3','--require-practical-coverage','--require-arena-ready','--compress')
         self.assertEqual(p.returncode,0,p.stderr)
 
+    def test_manifest_identity_covers_same_length_css_and_template_changes(self):
+        import hashlib,re
+        (self.stage/'build/data.json').write_text(json.dumps(self.synthetic),encoding='utf-8')
+        def build_identity():
+            p=self.run_build('--compress');self.assertEqual(p.returncode,0,p.stderr)
+            html=(self.stage/'dist/index.html').read_bytes()
+            manifest=json.loads((self.stage/'dist/version.json').read_text())
+            self.assertEqual(manifest['sha256'],hashlib.sha256(html).hexdigest())
+            self.assertEqual(manifest['bytes'],len(html))
+            self.assertIn(('const BUILD_ID = '+repr(manifest['buildId'])).encode(),html)
+            return manifest['buildId'],len(html)
+        first,size=build_identity()
+        css=self.stage/'src/style.css';text=css.read_text();self.assertIn('#191624',text);css.write_text(text.replace('#191624','#191625',1))
+        second,changed_size=build_identity();self.assertNotEqual(first,second);self.assertEqual(size,changed_size)
+        template=self.stage/'src/template.html';text=template.read_text();template.write_text(text.replace('业务知识库','业务知识站',1))
+        third,changed_size=build_identity();self.assertNotEqual(second,third);self.assertEqual(size,changed_size)
+        fourth,_=build_identity();self.assertEqual(third,fourth)
+
     def test_compressed_raw_size_guard_and_repeatability(self):
         (self.stage/'build/data.json').write_text(json.dumps(self.synthetic),encoding='utf-8')
         first=self.run_build('--compress');self.assertEqual(first.returncode,0,first.stderr)

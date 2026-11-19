@@ -1,5 +1,5 @@
 /* Learning records stay local unless the user explicitly enables cloud learning sync. */
-const APP_VERSION = '2.6.1';
+const APP_VERSION = '2.6.2';
 const MAX_ATTEMPTS = 5000;
 function emptyLearning() { return { attempts: [], schedule: {} }; }
 function learningState() { return PH.learning || (PH.learning = emptyLearning()); }
@@ -172,8 +172,8 @@ function knowledgeHTML(item) {
 }
 
 function saveScenario() {
- try {if(scenarioState)sessionStorage.setItem('e118.scenario.v2',JSON.stringify(scenarioState));else sessionStorage.removeItem('e118.scenario.v2');}
- catch(e){toast('情境草稿未暂存，关闭或刷新可能丢失；已保存的首次答案不受影响',4000);}
+ try {if(scenarioState)sessionStorage.setItem('e118.scenario.v2',JSON.stringify(scenarioState));else sessionStorage.removeItem('e118.scenario.v2');return true;}
+ catch(e){toast('情境草稿未暂存，关闭或刷新可能丢失；已保存的首次答案不受影响',4000);return false;}
 }
 function loadScenario() {
  try {const s=JSON.parse(sessionStorage.getItem('e118.scenario.v2')||'null');

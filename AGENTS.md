@@ -134,7 +134,18 @@ python build.py --no-dist  # 只出根目录文件
 ## v2.6 载荷压缩与版本检测（当前生产要求）
 
 - `build.py --compress`：题库 JSON 用 gzip(9)+base64 内嵌，整页约 4.0 MB → 1.2 MB；运行时用 `DecompressionStream` 解压，缺该 API 时显示「题库加载失败，请升级浏览器」，不白屏。默认不加该参数时走原同步解析路径，测试契约不变。
-- `src/app.update.js`：部署后版本检测。单文件托管会把所有路径回落到 index.html，因此不用 `version.json`，改比对自身 `HEAD` 的 `Content-Length` 与内嵌 `BUILD_SIZE`；命中差异时底部提示「有新版本可用 / 立即更新」，点更新带时间戳参数重载。`file://` 与离线场景静默跳过，5 分钟节流，切回前台再查。
+- v2.6.1历史实现按Content-Length判断更新；v2.6.2已替换为版本文件构建号核对。当前托管带原访问参数的version.json可读取，不能再假定所有路径都回落HTML。
 - 生产构建命令（当前）：
   `python build.py --require-full --expected-count 133 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress`
 - 严禁为通过门禁而修改 `--expected-count` 或关闭 `--require-*`；条数变化必须先核对内容清单再更新参数。
+
+
+## v2.6.2 更新可靠性（当前要求）
+
+- 分支fix/safe-app-update基于73d2fad，候选版本2.6.2。本次只改程序；完整库仍用本机既有133条和已审侧车，不重写知识、不改SQL/成绩/FSRS，不自动合并main或发布。
+- app.update.js用同源version.json比较buildId，保留访问参数，不用长度回退；非法/HTML回落/离线/超时不得强制刷新。5分钟节流，原30分钟/前台触发保留。
+- buildId覆盖完整HTML占位状态（包括CSS/模板/SDK/题库/脚本），最终SHA和bytes写入version.json。必须配套发布同一次构建的HTML与版本文件，示例包也包含版本文件。
+- 更新先再确认版本，然后同步捕获并检查主刷题/订正、快练、情境、练习场草稿的保存；任一失败不得重载。不要仅依赖pagehide，也不要在保存成功与导航之间await。
+- sessionStorage的e118.update-drafts.v1只存本标签页更新前草稿副本，可从失败提示或数据页导出。题目变化不强行迁移旧答案；副本不得上传GitHub/云端，清空进度要一并清除。
+- 检查命令包括tests/update.cjs和tests/update-browser.cjs；同大小更新、CSS/模板变更构建号、各存储失败、版本请求期间新输入、旧题副本导出必须回归。使用合成数据，不制造个人生产记录故障。
+- 交付流程见release/WORKBUDDY_PROMPT.md和docs/SAFE_UPDATE.md。Codex只交付代码/样例包；平台在用户发送发布授权后通过必需检查才发布。旧版首次升级请先完成作答或复制未提交文字、导出完整备份，再重开链接。
