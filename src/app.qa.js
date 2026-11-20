@@ -231,6 +231,34 @@ const QA_FORECAST_METRICS = {
   orders: /\d[\d.]*\s*[万千百]?\s*单|(?:预约量|单量)\s*[:：为]?\s*\d/u,
   trips: /\d[\d.]*\s*[万千百]?\s*趟/u
 };
+const QA_AUDIENCE_TERMS = new Map([
+  ['校友', '校友'], ['访客', '来宾'], ['来宾', '来宾'], ['嘉宾', '来宾'], ['宾客', '来宾'], ['外宾', '外宾'],
+  ['本科新生', '本科新生'], ['研究生新生', '研究生新生'], ['外籍新生', '外籍新生'],
+  ['外籍学生', '外籍学生'], ['国际学生', '国际学生'], ['交换生', '交换生'], ['本科生', '本科生'], ['研究生', '研究生'],
+  ['新生', '新生'], ['学生', '学生'], ['同学', '学生'], ['家长', '家长'], ['观众', '观众'],
+  ['教职员工', '教职工'], ['教职工', '教职工'], ['教师', '教师'], ['员工', '员工'],
+  ['报名者', '报名者'], ['与会者', '与会者'], ['参与者', '参与者'], ['乘客', '乘客']
+]);
+const QA_AUDIENCE_WORD = `(?:${[...QA_AUDIENCE_TERMS.keys()].join('|')})`;
+const QA_AUDIENCE_LIST = `${QA_AUDIENCE_WORD}(?:\\s*(?:和|与|及|、)\\s*${QA_AUDIENCE_WORD})*`;
+const QA_ASKED_AUDIENCE = new RegExp(`(?:多少|几)\\s*[名位个]?\\s*${QA_AUDIENCE_LIST}`, 'u');
+const QA_COUNTED_AUDIENCE = new RegExp(`\\d[\\d.]*\\s*[万千百]?\\s*[名位个]?\\s*${QA_AUDIENCE_LIST}`, 'gu');
+
+function qaForecastAudiences(text) {
+  const words = text.match(new RegExp(QA_AUDIENCE_WORD, 'gu')) || [];
+  return [...new Set(words.map(word => QA_AUDIENCE_TERMS.get(word)))];
+}
+
+function qaAudienceCoversForecast(clause, estimate, audience) {
+  if (!audience.length) return true;
+  const sameGroups = groups => groups.length === audience.length && audience.every(group => groups.includes(group));
+  const counts = estimate.match(QA_COUNTED_AUDIENCE);
+  if (counts) return counts.some(count => sameGroups(qaForecastAudiences(count)));
+  const stated = qaForecastAudiences(clause);
+  if (stated.length) return sameGroups(stated);
+  // An unqualified count of arrivals can cover visitors, but not a named subgroup.
+  return audience.length === 1 && audience[0] === '来宾' && /到访|来访|来校|入校/u.test(clause);
+}
 
 function qaNormalizeForecastTime(text) {
   return String(text).normalize('NFKC').replace(/下个/g, '下').replace(/接下来/g, '未来')
@@ -247,26 +275,32 @@ function qaFutureCountRequests(question) {
   for (const clause of clauses) {
     const localPeriod = clause.match(QA_FORECAST_PERIOD)?.[0];
     if (localPeriod) currentPeriod = localPeriod;
+    const counted = clause.match(QA_ASKED_AUDIENCE)?.[0];
     const estimate = /预测|估算|算出|预计|预估/u.test(clause) && /人数|人次|客流|乘客量|来访量|到访量|访客量|预约量|单量/u.test(clause);
-    const asksCount = QA_COUNT_QUESTION.test(clause) || QA_ATTENDANCE_QUESTION.test(clause) || estimate;
+    const asksCount = counted || QA_COUNT_QUESTION.test(clause) || QA_ATTENDANCE_QUESTION.test(clause) || estimate;
     if (!asksCount || QA_CAPACITY_TERMS.test(clause)) continue;
     if (localPeriod || /会|预计|实际|要来|将来|届时/u.test(clause) || clauses.some(part => part.trim() === currentPeriod)) {
       const metric = /(?:多少|几)\s*单|预约量|单量/u.test(clause) ? 'orders'
         : /(?:多少|几)\s*趟/u.test(clause) ? 'trips' : 'people';
-      requests.push({ period: currentPeriod, metric });
+      const audience = metric === 'people' ? qaForecastAudiences(counted || clause) : [];
+      requests.push({ period: currentPeriod, metric, audience });
     }
   }
   return requests;
 }
 
-function qaHasCountForecast(text, {period, metric}) {
+function qaHasCountForecast(text, {period, metric, audience}) {
   const sentences = qaNormalizeForecastTime(text).split(/[。？！；\n]/u);
-  return sentences.some(sentence => (period === '未来' || sentence.match(QA_FORECAST_PERIOD)?.[0] === period)
-    && sentence.replace(/(\d),(?=\d)/gu, '$1').split(',').some(clause => {
+  return sentences.some(sentence => {
+    let currentPeriod = '';
+    return sentence.replace(/(\d),(?=\d)/gu, '$1').split(',').some(clause => {
+      currentPeriod = clause.match(QA_FORECAST_PERIOD)?.[0] || currentPeriod;
       const marker = clause.match(QA_FORECAST_MARKER);
-      return marker && !QA_CAPACITY_TERMS.test(clause)
-        && QA_FORECAST_METRICS[metric].test(clause.slice(marker.index + marker[0].length));
-    }));
+      if (!marker || (period !== '未来' && currentPeriod !== period) || QA_CAPACITY_TERMS.test(clause)) return false;
+      const estimate = clause.slice(marker.index + marker[0].length);
+      return QA_FORECAST_METRICS[metric].test(estimate) && qaAudienceCoversForecast(clause, estimate, audience);
+    });
+  });
 }
 
 const QA_FACT_CHECKS = [
@@ -293,7 +327,7 @@ function qaRequestedFacts(question) {
 function qaMissingFact(question, evidence) {
   const texts = evidence.filter(e => e.itemId === evidence[0]?.itemId).map(e => e.text);
   if (qaFutureCountRequests(question).some(forecast => !texts.some(text => qaHasCountForecast(text, forecast)))) {
-    return '资料里没有找到这段时间的实际人数或业务量预测。现行上限只能说明最多能接待或预约多少。';
+    return '资料里没有找到这段时间的实际人数或业务量预测。需要核对人数时，也要确认数字对应的是你问的那类人。';
   }
   const payment = question.match(/(?:用|通过|刷)\s*([^，。？！；?]{2,24}?)(?:来)?(?:付款|支付|结算)/u);
   if (payment) {
@@ -312,37 +346,10 @@ function qaMissingFact(question, evidence) {
   return '';
 }
 
-/* 人群别名：问新生时「学生」也算覆盖（子集），问来宾接受嘉宾/外宾 */
-const QA_AUDIENCE_ALIASES = {
-  '校友': ['校友'],
-  '来宾': ['来宾', '嘉宾', '外宾'],
-  '新生': ['新生', '学生', '同学'],
-  '学生': ['学生', '同学'],
-  '家长': ['家长'],
-  '观众': ['观众'],
-  '教职工': ['教职工', '员工', '教师'],
-  '访客': ['访客', '来宾']
-};
-function qaAudienceMismatch(question, evidence) {
-  const asked = Object.keys(QA_AUDIENCE_ALIASES).filter(key => question.includes(key));
-  if (!asked.length) return false;
-  const corpus = evidence.map(e => e.text).join('\n');
-  const askedWords = asked.flatMap(key => QA_AUDIENCE_ALIASES[key]);
-  if (askedWords.some(word => corpus.includes(word))) return false;
-  /* 未提提问人群时，只有明确指向其他人群才算不匹配；
-     像「预计到访1500人」这类不含人群名词的通用表述不算冲突。 */
-  const otherWords = Object.keys(QA_AUDIENCE_ALIASES)
-    .filter(key => !asked.includes(key))
-    .flatMap(key => QA_AUDIENCE_ALIASES[key]);
-  return otherWords.some(word => corpus.includes(word));
-}
-
 function qaMatchesRequestedFact(question, evidence) {
   const changing = /(?:明年|明天|下周|未来|预计).{0,28}(?:会|将).{0,16}(?:涨|变|换|下雨|直播|赢|升|降)/u;
   if (changing.test(question) && !evidence.some(e => /预计|计划|将于|通知/.test(e.text))) return false;
   if (/票价|多少钱|收费多少|费用多少/.test(question) && !evidence.some(e => /票价|收费|费用|免费|\d+\s*元/.test(e.text))) return false;
-  /* 人数/业务量预测：证据必须覆盖提问的人群，避免用其他人群的数字作答 */
-  if (qaFutureCountRequests(question).length && qaAudienceMismatch(question, evidence)) return false;
   return true;
 }
 
@@ -631,9 +638,16 @@ function qaDecide(q, evidence) {
   return { state: 'grounded', evidence };
 }
 
-const QA_DECLINE_ANSWER = /^(?:知识库|资料)(?:里|中)?(?:并|也)?(?:没有|未)(?:找到|收录|记载)?(?:明确|相关|相应)?的?(?:答案|信息|内容)$/u;
+const QA_DECLINE_ANSWER = /^(?:(?:现有|当前|上述|这份|所给|提供的)?(?:知识库|资料|材料)(?:里|中)?)?(?:目前|暂时|并|也)?(?:没有|暂无|未|尚未|暂未|未能|找不到)(?:找到|查到|检索到|收录|记载|提供|给出)?(?:明确|相关|相应|足够|充分|可核对)?的?(?:答案|信息|内容|依据)$/u;
 function qaDeclaresNoAnswer(text) {
-  return QA_DECLINE_ANSWER.test(String(text || '').trim().replace(/[。！!，,、\s]+$/u, ''));
+  const answer = String(text || '').trim().replace(/^[>*_#\s]*(?:答|回答|结论)[*_ \t]*(?:[:：]|\r?\n)\s*/u, '');
+  const lead = answer.split(/[。！？.!?；;\r\n]/u, 1)[0]
+    .replace(/^[\s*_>#「“`-]+|[\s*_」”`，,]+$/gu, '')
+    .replace(/^抱歉[，,：:\s]*/u, '')
+    .replace(/^(?:根据|依据)(?:现有|上述|提供的|所给出的|所给)?(?:知识库|资料|材料)[，,：:\s]*/u, '')
+    .replace(/[，,]\s*(?:但|不过)?\s*(?:建议|请向|请联系|可向|可联系).*$/u, '')
+    .replace(/^[\s*_「“`]+|[\s*_」”`]+$/gu, '');
+  return QA_DECLINE_ANSWER.test(lead);
 }
 
 function qaParseModelAnswer(text, evidence) {
@@ -643,8 +657,6 @@ function qaParseModelAnswer(text, evidence) {
   const footer = lines.pop()?.match(/^\s*引用\s*[:：]\s*(.*)$/u);
   const answer = lines.join('\n').trim();
   if (!footer || !answer) return null;
-  /* 正文本身声明无答案时，引用不能把它升级为有依据结论 */
-  if (qaDeclaresNoAnswer(answer)) return { state: 'none', answer: '', citations: [] };
   const ids = footer[1].split(/[,，、;；\s]+/u).filter(Boolean);
   const allowed = new Set(evidence.map(qaEvidenceKey));
   if (!ids.length || ids.some(id => !allowed.has(id))) return null;

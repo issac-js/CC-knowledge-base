@@ -213,3 +213,59 @@ test('future counts written as ordinary questions cannot be answered by capacity
   assert.equal(c.run("qaDecide('下个月预约实际有多少单？',forecast('下月预计收到80单预约。')).state"), 'grounded');
   assert.equal(c.run("qaDecide('下个月预计来多少人，明天又会来多少人？',forecast('下月预计来80人。')).state"), 'need');
 });
+
+test('forecasts match the people counted, not incidental references or aggregate totals', () => {
+  const c = searchApp();
+  c.run(`
+    const byAudience = (question, ...texts) => qaDecide(question, texts.map((text,i) => ({
+      itemId:'SYN-061',pointId:'answer:'+i,score:9,strong:true,text
+    })));
+  `);
+  for (const [question, texts, expected] of [
+    ['明年校庆会邀请多少校友', ['明年校庆预计邀请300位来宾。校友人数待定。'], 'need'],
+    ['明年校庆会邀请多少校友', ['明年校庆预计邀请300位来宾。', '校友参加条件另行通知。'], 'need'],
+    ['明年校庆会邀请多少校友', ['去年有50名校友，明年预计邀请300位来宾。'], 'need'],
+    ['明年校庆会邀请多少校友', ['明年预计到访1500人。'], 'need'],
+    ['明年会有多少名校友到场？', ['明年预计校友和来宾合计300人。'], 'need'],
+    ['下学期会有多少新生入学？', ['下学期预计共有800名学生到校。'], 'need'],
+    ['下学期会有多少学生到校？', ['下学期预计有120名新生到校。'], 'need'],
+    ['下学期会有多少学生到校？', ['下学期预计有120名国际学生到校。'], 'need'],
+    ['下学期会有多少外籍学生到校？', ['下学期预计共有800名学生到校。'], 'need'],
+    ['明年校庆会邀请多少校友', ['明年校庆预计邀请80名校友。'], 'grounded'],
+    ['下学期会有多少新生入学？', ['下学期预计有120名新生到校。'], 'grounded'],
+    ['下学期会有多少外籍学生到校？', ['下学期预计有120名外籍学生到校。'], 'grounded'],
+    ['明年典礼会来多少位来宾？', ['明年典礼预计邀请300位嘉宾。'], 'grounded'],
+    ['明年校友见面会会来多少位来宾？', ['明年校友见面会预计邀请300位嘉宾。'], 'grounded'],
+    ['明年会有多少名校友到场？', ['明年预计有50名校友，预计有300位嘉宾。'], 'grounded'],
+    ['明年会有多少名校友到场？', ['明年预计有50名校友和300位嘉宾。'], 'grounded'],
+    ['下个月访客会有多少人？', ['下月预计到访1500人。'], 'grounded']
+  ]) {
+    const result = c.run(`byAudience(${[question,...texts].map(JSON.stringify).join(',')})`);
+    assert.equal(result.state, expected, question + ' / ' + texts.join(' '));
+    if (expected === 'need') assert.match(result.clarify, /对应的是你问的那类人/);
+  }
+});
+
+test('clear refusals with formatting, advice, or citations never become grounded answers', () => {
+  const c = searchApp();
+  c.run("const source=[{itemId:'SYN-061',pointId:'answer:0'}]");
+  for (const text of [
+    '知识库没有明确答案。\n引用：SYN-061/answer:0',
+    '根据现有资料，暂未找到明确答案。建议联系主办方。\n引用：SYN-061/answer:0',
+    '**资料中暂无明确答案。**\n可向服务台咨询。\n引用：SYN-061/answer:0',
+    '**结论**\n这份资料中暂无明确答案。\n引用：SYN-061/answer:0',
+    '资料未给出明确答案，但可向服务台核对。\n引用：SYN-061/answer:0',
+    '**结论**：\n抱歉，资料里没有找到明确答案，建议联系服务台。\n引用：SYN-061/answer:0'
+  ]) {
+    const result = c.run(`qaParseModelAnswer(${JSON.stringify(text)},source)`);
+    assert.equal(result.state, 'none', text);
+    assert.equal(result.answer, '');
+    assert.equal(result.citations.length, 0);
+  }
+  for (const text of [
+    '可以先提交预约。资料没有说明节假日安排。\n引用：SYN-061/answer:0',
+    '资料里没有找到节假日的明确安排，但日常可按原流程提交。\n引用：SYN-061/answer:0'
+  ]) {
+    assert.equal(c.run(`qaParseModelAnswer(${JSON.stringify(text)},source).state`), 'grounded', text);
+  }
+});

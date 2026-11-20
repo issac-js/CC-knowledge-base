@@ -215,15 +215,18 @@ const path = require('node:path');
         window.fetch = async () => new Response(`data: ${JSON.stringify({choices:[{delta:{content:text}}]})}\n\ndata: [DONE]\n\n`);
         QA.lastAt = 0;
         await qaAsk(q);
-        return { mode: QA.mode, answer: QA.result?.answer, cited: QA.result?.citations || [] };
+        return { mode: QA.mode, state: QA.result?.state, answer: QA.result?.answer, cited: QA.result?.citations || [] };
       };
       try {
         QA_CFG.allowlistRequired = false;
         qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://example.invalid' });
         const unsupported = await reply('这一段合成回复故意写得很长，帮助检查没有有效引用时用户不会看到模型给出的业务结论。');
         const ambiguous = await reply('一段合成回复\n引用：answer:0');
+        const declined = await reply(`根据现有资料，暂未找到明确答案。建议联系服务台。\n引用：${key}`);
+        const showsDeclinedAnswer = !!document.querySelector('.qa-answer');
         const valid = await reply(`一段合成回复\n引用：${key}`);
-        return { unsupported, ambiguous, valid, key, visibleCites: document.querySelectorAll('.qa-ev-list .cited').length };
+        return { unsupported, ambiguous, declined, showsDeclinedAnswer, valid, key,
+          visibleCites: document.querySelectorAll('.qa-ev-list .cited').length };
       } finally {
         window.fetch = originalFetch;
         QA_CFG.allowlistRequired = originalAllowlist;
@@ -233,6 +236,8 @@ const path = require('node:path');
     assert.equal(model.unsupported.mode, 'local');
     assert.equal(model.unsupported.answer, '');
     assert.equal(model.ambiguous.mode, 'local');
+    assert.deepEqual(model.declined, { mode: 'model', state: 'none', answer: '', cited: [] });
+    assert.equal(model.showsDeclinedAnswer, false);
     assert.equal(model.valid.mode, 'model');
     assert.equal(model.valid.answer, '一段合成回复');
     assert.deepEqual(model.valid.cited, [model.key]);
@@ -298,6 +303,33 @@ const path = require('node:path');
     }
     assert.equal(unsupportedCondition.requests, 0);
     ok('unsupported requested fact stays local without rewrite or answer requests');
+
+    const audience = await p.evaluate(async () => {
+      const previousBank = BANK;
+      const originalFetch = window.fetch;
+      const originalAllowlist = QA_CFG.allowlistRequired;
+      let requests = 0;
+      try {
+        BANK = { ...BANK, items: [{
+          ...BANK.items[0], id: 'SYN-022', title: '校庆来宾和校友', question: '明年校庆会邀请多少校友',
+          answer: [{ text: '明年校庆预计邀请300位来宾。校友人数待定。' }], steps: [], special: []
+        }] };
+        window.fetch = async () => { requests++; throw new Error('unexpected model request'); };
+        QA_CFG.allowlistRequired = false;
+        qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://example.invalid' });
+        QA.lastAt = 0;
+        await qaAsk('明年校庆会邀请多少校友');
+        return { mode: QA.mode, state: QA.result?.state, hasEvidence: QA.result?.evidence.some(e => e.itemId === 'SYN-022'),
+          answer: !!document.querySelector('.qa-answer'), requests };
+      } finally {
+        BANK = previousBank;
+        window.fetch = originalFetch;
+        QA_CFG.allowlistRequired = originalAllowlist;
+        qaClearApiKey();
+      }
+    });
+    assert.deepEqual(audience, { mode:'local', state:'need', hasEvidence:true, answer:false, requests:0 });
+    ok('a forecast for another audience makes no rewrite or answer request');
 
     const supplement = await p.evaluate(async () => {
       const originalFetch = window.fetch;
