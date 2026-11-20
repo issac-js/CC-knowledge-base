@@ -1,5 +1,5 @@
 /* Learning records stay local unless the user explicitly enables cloud learning sync. */
-const APP_VERSION = '2.8.5';
+const APP_VERSION = '2.9.0';
 const MAX_ATTEMPTS = 5000;
 function emptyLearning() { return { attempts: [], schedule: {} }; }
 function learningState() { return PH.learning || (PH.learning = emptyLearning()); }
