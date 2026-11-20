@@ -68,7 +68,7 @@ a:hover{text-decoration:underline}
 button,input,select,textarea{font:inherit; color:inherit}
 button{cursor:pointer; background:none; border:0; touch-action:manipulation}
 :focus-visible{outline:2px solid var(--brand); outline-offset:2px; border-radius:6px}
-.skip{position:absolute; left:-9999px; top:0; background:var(--surface); padding:10px 16px; z-index:99}
+.skip{position:absolute; left:-9999px; top:0; display:inline-flex; align-items:center; min-height:44px; background:var(--surface); padding:10px 16px; z-index:99}
 .skip:focus{left:8px; top:8px}
 svg{width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
 
@@ -191,6 +191,12 @@ svg{width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; s
 .chip-bad{background:var(--bad-soft); color:var(--bad); border-color:var(--bad-line)}
 .chip-btn{cursor:pointer; transition:background .15s,color .15s,border-color .15s}
 .chip-btn:hover{border-color:var(--line-2)}
+/* 触摸设备按 Apple HIG 保证 44px 目标；桌面鼠标保持紧凑。用 pointer:coarse 而非宽度断点，
+   横屏 iPhone 宽度超过 700px 时同样生效。 */
+@media (pointer: coarse){
+  .chip-btn{min-height:44px; padding-top:0; padding-bottom:0}
+  .chip-btn.sm{min-height:44px; padding-top:0; padding-bottom:0; font-size:12px}
+}
 .chip-btn[aria-pressed="true"]{background:var(--brand); color:#fff; border-color:var(--brand)}
 .chips{display:flex; gap:7px; flex-wrap:wrap}
 
@@ -465,7 +471,7 @@ html[data-theme="dark"] mark{background:var(--brand-soft); background:color-mix(
   .seg button{min-height:44px;padding-left:14px;padding-right:14px}
   .btn{min-height:44px;padding-top:11px;padding-bottom:11px}
   .btn-sm{min-height:44px}
-  .chip,.lib-cat button,.hot-word button,.hotword button,[data-hot],.quick-filter button{min-height:36px;padding-top:8px;padding-bottom:8px}
+  .chip,.lib-cat button,.hot-word button,.hotword button,[data-hot],.quick-filter button{min-height:44px;padding-top:8px;padding-bottom:8px}
   .tabbar button{min-height:44px;padding-top:8px;padding-bottom:8px}
   . lib-row button,.lib-row .btn{min-height:44px}
 }
