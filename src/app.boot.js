@@ -378,8 +378,8 @@ function bindGlobal() {
       }
       case 'clearSearch': SRCH.q = ''; SRCH.ran = false; render(); break;
       case 'backup': {
-        const data = storageBlocked ? {repairSnapshot:storageSnapshot(),exportedAt:new Date().toISOString()} : { schemaVersion:2, appVersion:APP_VERSION, bank: BANK, progress: PH, settings: ST, ...arenaBackupFields(), exportedAt: new Date().toISOString() };
-        download(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), `E118备份-${fileStamp()}.json`);
+        const data = storageBlocked ? {repairSnapshot:storageSnapshot(),exportedAt:new Date().toISOString()} : fullBackup();
+        download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `E118备份-${fileStamp()}.json`);
         toast('备份已导出');
         break;
       }
@@ -402,9 +402,9 @@ function bindGlobal() {
         const prevPH = PH;
         PH = { v: 1, cards: {}, days: {}, total: { a: 0, c: 0 } };
         PH.learning=emptyLearning();
-        try {commitStorage({[LS.progress]:PH,[LS.session]:null,[LS.arena]:emptyArena()},'清空进度');} catch(e){PH=prevPH;toast('清空失败，原记录保留');break;}
+        try {commitStorage({[LS.progress]:PH,[LS.session]:null,[LS.arena]:emptyArena(),[LS.quickHistory]:null},'清空进度');} catch(e){PH=prevPH;toast('清空失败，原记录保留');break;}
         SES = null; saveSession(); render();
-        quickInvalidate();quickResetHistory(false);arenaInvalidate();const draftCleared=clearUpdateDraftCopy();render();toast(draftCleared?'进度已清空':'进度已清空，但草稿副本未能清除，请在数据页重试');
+        quickInvalidate();quickHistoryCache=null;quickRotationNotice='';arenaInvalidate();const draftCleared=clearUpdateDraftCopy();render();toast(draftCleared?'进度已清空':'进度已清空，但草稿副本未能清除，请在数据页重试');
         break;
       }
       case 'openAccount': openCloudSheet(); break;
@@ -573,7 +573,7 @@ function sanitizeSettings(raw) {
 
 async function handleRestore(file) {
   try {
-    if (file.size > 8 * 1024 * 1024) throw new Error('备份文件超过 8MB，已拒绝');
+    if (file.size > BACKUP_MAX_BYTES) throw new Error('备份文件超过 16 MB，已拒绝');
     const txt = await file.text();
     const j = JSON.parse(txt);
     if (!j || typeof j !== 'object') throw new Error('不是有效的备份文件');

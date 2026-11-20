@@ -156,3 +156,27 @@ test('supplements are bounded, sourced to the lead entry and cannot make a weak 
   assert.ok(result.evidence.slice(1).every(e => e.itemId === 'SYN-030' && e.supporting));
   assert.equal(new Set(result.evidence.map(e => e.pointId)).size, result.evidence.length);
 });
+
+test('an explicit unestablished payment method or staffing change keeps the answer local', () => {
+  const c = searchApp();
+  c.run(`
+    const policy = [{ itemId:'SYN-050', score:8, strong:true, text:'校园卡可用现金支付。' }];
+    const schedule = [{ itemId:'SYN-051', score:8, strong:true, text:'访客预约由值班员审核。' }];
+  `);
+  assert.equal(c.run("qaDecide('办卡能不能用白星代币付款？',policy).state"), 'need');
+  assert.equal(c.run("qaDecide('办卡能不能用现金付款？',policy).state"), 'grounded');
+  assert.equal(c.run("qaDecide('访客审批人什么时候换成我朋友？',schedule).state"), 'need');
+  assert.equal(c.run("qaDecide('能算出预约未来三个月的人数吗？',schedule).state"), 'need');
+  assert.match(c.run("qaDecide('办卡能不能用白星代币付款？',[]).clarify"), /支付方式/);
+});
+
+test('coverage checks accept a needed paragraph from the same source and reject a different entry', () => {
+  const c = searchApp();
+  c.run(`
+    const q='谁需要办理活动登记？';
+    const main={itemId:'SYN-050',score:8,strong:true,text:'活动登记须提前办理。'};
+    const condition={itemId:'SYN-051',supporting:true,text:'适用对象为参加课程的学生。'};
+  `);
+  assert.equal(c.run('qaDecide(q,[main,condition]).state'), 'need');
+  assert.equal(c.run("qaDecide(q,[main,{...condition,itemId:'SYN-050'}]).state"), 'grounded');
+});

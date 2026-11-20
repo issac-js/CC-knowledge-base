@@ -1,6 +1,6 @@
 # E118 指挥中心业务知识库
 
-当前检索候选为 **v2.9.3**，基于线上 v2.9.2。AI 问答会为明确询问的时限、权限和例外补查依据。当前生产基线为 166 条知识。见 [检索验收](docs/RETRIEVAL_ACCEPTANCE.md) 与 [WorkBuddy 发布提示词](release/WORKBUDDY_PROMPT.md)。
+当前候选为 **v2.9.4**，基于线上 v2.9.3。问答核对用户明确提出的条件，并修复完整备份恢复与切换账号后的问答状态。当前生产基线为 166 条知识。见 [验收记录](docs/RETRIEVAL_ACCEPTANCE.md) 与 [WorkBuddy 发布提示词](release/WORKBUDDY_PROMPT.md)。
 
 更新检测改为读取同源版本文件并比较构建号，解决同大小版本漏检。点击更新时先保存主刷题、快练、情境及练习场草稿；保存失败就留在当前页，可导出当前草稿。更新前另保留当前标签页的草稿副本，旧题变化后仍可导出参考。
 
@@ -62,7 +62,7 @@ python tools/package_release.py # 仅8条样例，不能直接发布
 │   ├── enrich.py            # parsed.json → data.json（主题、标签、关键数字、高亮词）
 │   ├── mm_enrich.py         # 《E118日常业务》.mm（幕布）→ 追加 OPS-xx 条目
 │   ├── parsed.json          # 手册解析中间产物（可复现 enrich，本地）
-│   ├── data.json            # 完整题库 107 条（本地，含内部内容，不入库）
+│   ├── data.json            # 正式题库（授权本机维护）
 │   └── data.sample.json     # 仓库内样例题库 8 条，供开发调试
 └── src/lib/                 # 固定版本SDK/FSRS、摘要与许可（入库）
 ```

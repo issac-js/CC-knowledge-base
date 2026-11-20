@@ -216,8 +216,10 @@ function searchAliases(q) {
   else if (card && /丢了|丢失|遗失|挂失|补卡|补办|重新领/.test(text)) aliases.push('校园卡补办');
   if (card && /刷不开|刷不了|刷不出|刷卡没反应|刷不进去|失效|刷卡失败|刷卡不成功|无法刷卡|突然不能刷/.test(text)) aliases.push('校园卡失效');
   if (!card && found && /物品|东西|包|伞/.test(text)) aliases.push('失物招领');
+  const alumni = /校友/.test(text) && /入校|进校|进学校|来校|返校|预约/.test(text) && !/图书馆/.test(text);
   const visitor = /访客|来访|来客|客人|访校|参观|朋友.*来|亲友|家里人|家属|家长/.test(text);
-  if (visitor && /访客|进校|进校园|入校|预约|报备|登记|名单|刷不进/.test(text)) {
+  if (alumni) aliases.push('校友 入校');
+  else if (visitor && /访客|进校|进校园|入校|预约|报备|登记|名单|刷不进/.test(text)) {
     aliases.push(/宿舍|住的楼|住宿楼|寝室/.test(text) ? '宿舍访客' : '访客预约');
   }
   add('机动车停车证', /停车(通行|许可证|证)|机动车.*(停放|许可)|私家车.*停车证/);

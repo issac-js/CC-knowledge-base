@@ -1,5 +1,5 @@
 /* Separate local rotation metadata. No answers/source text, PH, FSRS or cloud writes. */
-const QUICK_HISTORY_STORAGE='e118.quick-history.v1';
+const QUICK_HISTORY_STORAGE=LS.quickHistory;
 let quickHistoryCache=null,quickRotationNotice='';
 function quickVersion(q) {
   const canonical=value=>Array.isArray(value)?'['+value.map(canonical).join(',')+']':value&&typeof value==='object'?'{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}':JSON.stringify(value);
@@ -7,17 +7,24 @@ function quickVersion(q) {
   for(let i=0;i<text.length;i++){x=Math.imul(x^text.charCodeAt(i),16777619);y=Math.imul(y^text.charCodeAt(i),3266489909);}
   return (x>>>0).toString(16).padStart(8,'0')+(y>>>0).toString(16).padStart(8,'0');
 }
+function sanitizeQuickHistory(raw) {
+  if(raw?.v!==1||!raw.records||typeof raw.records!=='object'||Array.isArray(raw.records))throw Error('快练轮换记录格式无效');
+  const entries=Object.entries(raw.records);
+  if(entries.length>50000)throw Error('快练轮换记录超过上限');
+  const records=Object.create(null);
+  for(const [id,r] of entries){
+    if(!id||id.length>160||!r||!/^[0-9a-f]{16}$/.test(r.version)||!Number.isFinite(r.last)||r.last<0||!Number.isInteger(r.count)||r.count<1||typeof r.correct!=='boolean')continue;
+    records[id]={version:r.version,last:r.last,count:Math.min(r.count,1000000),correct:r.correct};
+  }
+  if(entries.length&&!Object.keys(records).length)throw Error('备份中没有有效的快练轮换记录');
+  return {v:1,records};
+}
 function quickHistory() {
   if(quickHistoryCache)return quickHistoryCache;
   quickHistoryCache=Object.create(null);
   try{
-    const text=localStorage.getItem(QUICK_HISTORY_STORAGE);if(!text)return quickHistoryCache;
-    if(text.length>6000000)throw Error('rotation too large');
-    const raw=JSON.parse(text);if(raw.v!==1||!raw.records||typeof raw.records!=='object'||Array.isArray(raw.records))throw Error('rotation invalid');
-    for(const [id,r] of Object.entries(raw.records).slice(0,50000)){
-      if(id.length>160||!r||!/^[0-9a-f]{16}$/.test(r.version)||!Number.isFinite(r.last)||r.last<0||!Number.isInteger(r.count)||r.count<1||typeof r.correct!=='boolean')continue;
-      quickHistoryCache[id]={version:r.version,last:r.last,count:Math.min(r.count,1000000),correct:r.correct};
-    }
+    const text=localStorage.getItem(QUICK_HISTORY_STORAGE);
+    if(text)quickHistoryCache=sanitizeQuickHistory(JSON.parse(text)).records;
   }catch(e){quickRotationNotice='轮换记录暂时无法读取，本次会重新计算未练题；主学习记录不受影响。';}
   return quickHistoryCache;
 }

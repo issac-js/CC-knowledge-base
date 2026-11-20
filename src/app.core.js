@@ -32,7 +32,8 @@ const LS = {
   settings: 'e118.settings.v1',
   bank: 'e118.bank.v1',
   session: 'e118.session.v1',
-  arena: 'e118.arena.v1'
+  arena: 'e118.arena.v1',
+  quickHistory: 'e118.quick-history.v1'
 };
 
 let storageBlocked = false;

@@ -38,38 +38,41 @@ function qaEnabled() {
 }
 
 /* ---------- 身份与名单（A 方案：服务端校验） ---------- */
-const QA_AUTH = { checked: false, userId: '', email: '', allowed: false, error: '' };
+const QA_AUTH = { checked: false, userId: '', email: '', allowed: false, error: '', epoch: 0 };
 
 function qaLoggedIn() {
   return typeof CLOUD !== 'undefined' && CLOUD && CLOUD.user && CLOUD.user.id;
 }
 
 async function qaCheckAllowlist() {
-  if (QA_AUTH.checked) return QA_AUTH;
-  QA_AUTH.checked = true;
-  QA_AUTH.error = '';
-  if (!qaLoggedIn()) { QA_AUTH.allowed = false; QA_AUTH.error = '未登录'; return QA_AUTH; }
-  QA_AUTH.userId = CLOUD.user.id;
-  QA_AUTH.email = CLOUD.user.email || '';
-  if (!QA_CFG.allowlistRequired) { QA_AUTH.allowed = true; return QA_AUTH; }
+  const userId = qaLoggedIn() || '';
+  if (QA_AUTH.checked && QA_AUTH.userId === userId) return { ...QA_AUTH };
+  if (!userId) return { allowed: false, error: '未登录' };
+  const epoch = QA_AUTH.epoch;
+  const result = { checked: true, userId, email: CLOUD.user.email || '', allowed: false, error: '' };
+  if (!QA_CFG.allowlistRequired) return { ...result, allowed: true };
   try {
     if (typeof cloudClient === 'undefined' || !cloudClient || !cloudClient.database) throw new Error('云服务未初始化');
     const { data, error } = await cloudClient.database
       .from(QA_CFG.allowlistTable)
       .select('enabled')
-      .eq('user_id', QA_AUTH.userId)
+      .eq('user_id', userId)
       .maybeSingle();
     if (error) throw error;
-    QA_AUTH.allowed = !!(data && data.enabled);
-    if (!QA_AUTH.allowed) QA_AUTH.error = '账号不在授权名单';
+    result.allowed = !!(data && data.enabled);
+    if (!result.allowed) result.error = '账号不在授权名单';
   } catch (e) {
-    QA_AUTH.allowed = false;
-    QA_AUTH.error = '名单校验不可用：' + String(e && e.message || e).slice(0, 60);
+    result.checked = false;
+    result.error = '名单校验不可用：' + String(e && e.message || e).slice(0, 60);
   }
-  return QA_AUTH;
+  if (QA_AUTH.epoch !== epoch || qaLoggedIn() !== userId) return { allowed: false, error: '账号已变化，请重新提问' };
+  Object.assign(QA_AUTH, result);
+  return result;
 }
 
-function qaResetAuth() { QA_AUTH.checked = false; QA_AUTH.allowed = false; QA_AUTH.error = ''; QA_AUTH.userId = ''; }
+function qaResetAuth() {
+  Object.assign(QA_AUTH, { checked: false, allowed: false, error: '', userId: '', email: '', epoch: QA_AUTH.epoch + 1 });
+}
 
 function qaBlockedReason() {
   if (!qaEnabled()) return 'AI 问答需要在线上环境使用（本地文件打开时不启用）。';
@@ -218,6 +221,44 @@ function qaRelatedScore(paragraph, terms) {
   return score;
 }
 
+const QA_FACT_CHECKS = [
+  { asks: /(?:预测|估算|算出).{0,16}(?:未来|明年|下周|下个月)|(?:未来|明年|下周|下个月).{0,16}(?:预测|估算)/,
+    supports: /(?:预测|预计|预估).{0,24}\d|\d.{0,24}(?:预测|预计|预估)/ },
+  { asks: /谁(?:还)?需要|哪些人(?:要|需要|必须|不用|可以|不能)|谁要办理/,
+    supports: /适用人群|适用对象|办理对象|(?:仅限|只有|全体).{0,12}(?:学生|人员|职工|户籍)/ },
+  { asks: /(?:用|借).{0,6}(?:家人|亲属|父母).{0,6}车.{0,12}(?:凭证|证明|材料)/,
+    supports: /(?:亲属|父母|家人).{0,14}(?:核验|证明|材料|证件)/ },
+  { asks: /(?:给|找|发|提供).{0,5}(?:网址|链接)|(?:网址|链接).{0,6}(?:在哪|是什么|多少)/,
+    supports: /https?:\/\//i },
+  { asks: /赔偿.{0,6}(?:减多少|减少多少|减几成)/,
+    supports: /法院裁量|酌情|幅度.{0,10}(?:确定|认定)|\d\s*(?:%|％|成|倍)/ },
+  { asks: /(?:怎么|如何|怎样).{0,6}(?:填|写).{0,4}(?:事由|理由|原因)/,
+    supports: /事由|理由|原因|\bmemo\b/i }
+];
+
+function qaRequestedFacts(question) {
+  return QA_FACT_CHECKS.filter(rule => rule.asks.test(question));
+}
+
+function qaMissingFact(question, evidence) {
+  const texts = evidence.filter(e => e.itemId === evidence[0]?.itemId).map(e => e.text);
+  const payment = question.match(/(?:用|通过|刷)\s*([^，。？！；?]{2,24}?)(?:来)?(?:付款|支付|结算)/u);
+  if (payment) {
+    const method = norm(payment[1].replace(/^(?:虚构的|所谓的)|(?:这种方式|这个方式)$/gu, ''));
+    if (method && !texts.some(text => norm(text).includes(method))) return '资料里没有说明你问的支付方式。';
+  }
+  const switchTo = question.match(/(?:什么时候|何时|哪天|下周|预计).{0,12}(?:换成|改由|改成)\s*([^，。？！；?]{2,24})/u);
+  if (switchTo && !texts.some(text => norm(text).includes(norm(switchTo[1])))) {
+    return '资料里没有说明这次人员或规则变更。';
+  }
+  if (qaRequestedFacts(question).some(rule => !texts.some(text => rule.supports.test(text)))) {
+    return texts.length
+      ? '找到了相关资料，但段落里还缺少你问到的具体条件。可以把这个条件单独问一次，或打开原文核对。'
+      : '资料里没有找到能核对这个条件的段落。可以把这个条件单独问一次。';
+  }
+  return '';
+}
+
 function qaMatchesRequestedFact(question, evidence) {
   const changing = /(?:明年|明天|下周|未来|预计).{0,28}(?:会|将).{0,16}(?:涨|变|换|下雨|直播|赢|升|降)/u;
   if (changing.test(question) && !evidence.some(e => /预计|计划|将于|通知/.test(e.text))) return false;
@@ -318,7 +359,8 @@ function qaPickEvidence(scored, question) {
 function qaSupplementEvidence(evidence, terms, question, purpose) {
   const first = evidence[0];
   const requested = QA_QUALIFIERS.filter(qualifier => qualifier.ask.test(question));
-  if (!first || first.score < 3.2 || !requested.length) return evidence;
+  const facts = qaRequestedFacts(question);
+  if (!first || first.score < 3.2 || (!requested.length && !facts.length)) return evidence;
   const anchors = [...terms];
   if (/代领|代拿/.test(question)) anchors.push('领取', '授权');
   if (/续期|续证|续吗|过期|到期/.test(question)) anchors.push('续证', '有效期', '更新');
@@ -332,9 +374,11 @@ function qaSupplementEvidence(evidence, terms, question, purpose) {
     && (!oppositePurpose || !oppositePurpose.test(p.text) || samePurpose.test(p.text)));
   for (let i = 0; i < 2; i++) {
     const represented = new Set(topic.flatMap(supported));
+    const missingFacts = facts.filter(rule => !topic.some(p => rule.supports.test(p.text)));
     const ranked = candidates.filter(p => !used.has(qaEvidenceKey(p))).flatMap(p => {
       const matches = supported(p);
-      if (!matches.length) return [];
+      const fillsFact = missingFacts.some(rule => rule.supports.test(p.text));
+      if (!matches.length && !fillsFact) return [];
       const hits = [...new Set(anchors.filter(term => p.matchText.includes(term)))];
       const novel = hits.filter(term => !topic.some(e => e.matchText.includes(term)));
       const distinct = novel.filter(term => !novel.some(other => other !== term && other.includes(term)));
@@ -342,9 +386,9 @@ function qaSupplementEvidence(evidence, terms, question, purpose) {
       const newSection = p.sec !== 'steps' && !topic.some(e => e.sec === p.sec);
       const overlap = hits.some(term => term.length >= 3);
       const specificHit = distinct.some(term => term.length >= 3 || matches.some(qualifier => qualifier.ask.test(term)));
-      if (!specificHit && !(newCoverage && distinct.length) && !(newSection && overlap)) return [];
+      if (!specificHit && !(newCoverage && distinct.length) && !(newSection && overlap) && !fillsFact) return [];
       const lexical = distinct.reduce((score, term) => score + (term.length >= 3 ? 2 : 0.7), 0);
-      return [{ paragraph: p, rank: lexical + (newCoverage ? 1.5 : 0) }];
+      return [{ paragraph: p, rank: lexical + (newCoverage ? 1.5 : 0) + (fillsFact ? 5 : 0) }];
     }).sort((a, b) => b.rank - a.rank);
     if (!ranked.length) break;
     const { paragraph } = ranked[0];
@@ -499,6 +543,8 @@ async function qaPingApi() {
 /* ---------- 三态判定 ---------- */
 function qaDecide(q, evidence) {
   if (qaEventPurpose(q) === 'clarify') return { state: 'need', evidence: [], clarify: QA_EVENT_CLARIFY };
+  const clarify = qaMissingFact(q, evidence);
+  if (clarify) return { state: 'need', evidence, clarify };
   const top = evidence[0];
   if (!top || top.score < 1.4) return { state: 'none', evidence: [] };
   if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence.filter(e => !e.supporting))) return { state: 'need', evidence, ask: QA_CONDITION.test(q) };

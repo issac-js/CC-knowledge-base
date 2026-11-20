@@ -308,11 +308,20 @@ function sanitizeProgress(raw) {
   return out;
 }
 
+function bankStorageValue(bank, clean) {
+  if (bank === DEFAULT_BANK) return null;
+  if (bank.items?.length === DEFAULT_BANK?.items.length) {
+    const bundled = validateBank(DEFAULT_BANK, '内置题库');
+    if (JSON.stringify(clean) === JSON.stringify(bundled)) return null;
+  }
+  return clean;
+}
+
 function applyBank(bank, fileName) {
   const clean = validateBank(bank, fileName);
 
   // Stable IDs survive title/content revisions; removed records remain archived.
-  commitStorage({[LS.bank]: clean,[LS.session]:null}, '换题库');
+  commitStorage({[LS.bank]: bankStorageValue(bank, clean),[LS.session]:null}, '换题库');
   BANK = clean;
   Object.keys(TOPIC_MAP).forEach(k=>delete TOPIC_MAP[k]);
   BANK.topics.forEach(t=>{TOPIC_MAP[t.id]=t;});

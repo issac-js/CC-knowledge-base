@@ -264,6 +264,29 @@ const path = require('node:path');
     assert.equal(event.requests, 0);
     ok('ambiguous event questions clarify locally without sending a model request');
 
+    const unsupportedCondition = await p.evaluate(async () => {
+      const originalFetch = window.fetch;
+      const originalAllowlist = QA_CFG.allowlistRequired;
+      let requests = 0;
+      try {
+        window.fetch = async () => { requests++; throw new Error('unexpected model request'); };
+        QA_CFG.allowlistRequired = false;
+        qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://example.invalid' });
+        QA.lastAt = 0;
+        await qaAsk('补办校园卡能用月光代币付款吗？');
+        return { requests, state: QA.result?.state, detail: QA.result?.clarify, answer: QA.result?.answer };
+      } finally {
+        window.fetch = originalFetch;
+        QA_CFG.allowlistRequired = originalAllowlist;
+        qaClearApiKey();
+      }
+    });
+    assert.equal(unsupportedCondition.state, 'need');
+    assert.match(unsupportedCondition.detail, /支付方式/);
+    assert.equal(unsupportedCondition.answer, '');
+    assert.equal(unsupportedCondition.requests, 0);
+    ok('unsupported requested fact stays local without rewrite or answer requests');
+
     const supplement = await p.evaluate(async () => {
       const originalFetch = window.fetch;
       const originalAllowlist = QA_CFG.allowlistRequired;

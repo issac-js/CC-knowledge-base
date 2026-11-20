@@ -1,5 +1,6 @@
 /* Learning records stay local unless the user explicitly enables cloud learning sync. */
-const APP_VERSION = '2.9.3';
+const APP_VERSION = '2.9.4';
+const BACKUP_MAX_BYTES = 16 * 1024 * 1024;
 const MAX_ATTEMPTS = 5000;
 function emptyLearning() { return { attempts: [], schedule: {} }; }
 function learningState() { return PH.learning || (PH.learning = emptyLearning()); }
@@ -120,16 +121,24 @@ function saveLearningChange(fn) {
  try {fn();if(!saveProgress())throw new Error('学习记录未保存，请导出备份');if(typeof cloudTouch==='function')cloudTouch();}
  catch(e){PH=JSON.parse(before);throw e;}
 }
+function fullBackup() {
+ return {
+  schemaVersion:2,appVersion:APP_VERSION,bank:BANK,progress:PH,settings:ST,
+  ...arenaBackupFields(),quickHistory:{v:1,records:quickHistory()},exportedAt:new Date().toISOString()
+ };
+}
 function restoreBackup(j) {
  if(!j||typeof j!=='object'||Array.isArray(j))throw new Error('备份格式错误');
  const values={},bank=j.bank?validateBank(j.bank,'备份恢复'):BANK;
- if(j.bank)values[LS.bank]=bank;
+ if(j.bank)values[LS.bank]=bankStorageValue(j.bank,bank);
  if(j.progress){values[LS.progress]=sanitizeProgress(j.progress);if(Object.keys(j.progress.cards||{}).length && !Object.keys(values[LS.progress].cards).length)throw new Error('备份记录无效');}
  if(j.settings)values[LS.settings]=sanitizeSettings(j.settings);
  if(Object.hasOwn(j,'practiceArena'))values[LS.arena]=sanitizeArena(j.practiceArena);
+ if(Object.hasOwn(j,'quickHistory'))values[LS.quickHistory]=sanitizeQuickHistory(j.quickHistory);
  if(!Object.keys(values).length)throw new Error('备份里没有可恢复的内容');
  values[LS.session]=null;commitStorage(values,'恢复备份');storageBlocked=false;
  BANK=bank;PH=values[LS.progress]||PH;ST=values[LS.settings]||ST;SES=null;scenarioState=null;saveScenario();quickInvalidate();arenaInvalidate();SIDX=null;
+ if(Object.hasOwn(values,LS.quickHistory)){quickHistoryCache=null;quickRotationNotice='';}
  if(j.bank)qaReset();
  Object.keys(TOPIC_MAP).forEach(k=>delete TOPIC_MAP[k]);BANK.topics.forEach(t=>{TOPIC_MAP[t.id]=t;});
 }
@@ -157,8 +166,10 @@ function learningAction(act) {
  if(action==='rollback'){
   if(!confirm('恢复上次换库、导入或清空前的本机记录？当前记录会另存为回滚副本。'))return true;
   const previous=JSON.parse(localStorage.getItem('e118.rollback.v2')||'null');if(!previous)throw new Error('没有回滚副本');
-  const j={};for(const [k,label] of [[LS.bank,'bank'],[LS.progress,'progress'],[LS.settings,'settings'],[LS.arena,'practiceArena']])if(previous.snapshot[k])j[label]=JSON.parse(previous.snapshot[k]);
+  const j={};for(const [k,label] of [[LS.bank,'bank'],[LS.progress,'progress'],[LS.settings,'settings'],[LS.arena,'practiceArena'],[LS.quickHistory,'quickHistory']])if(previous.snapshot[k])j[label]=JSON.parse(previous.snapshot[k]);
+  if(Object.hasOwn(previous.snapshot,LS.bank)&&previous.snapshot[LS.bank]===null)j.bank=DEFAULT_BANK;
   if(Object.hasOwn(previous.snapshot,LS.arena)&&previous.snapshot[LS.arena]===null)j.practiceArena=emptyArena();
+  if(Object.hasOwn(previous.snapshot,LS.quickHistory)&&previous.snapshot[LS.quickHistory]===null)j.quickHistory={v:1,records:{}};
   restoreBackup(j);applyTheme();toast('已恢复上次操作前的记录');
  }
  saveScenario();render();

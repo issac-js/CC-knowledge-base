@@ -52,6 +52,16 @@ function cloudSessionUser(session) {
   return session && session.user ? session.user : null;
 }
 
+function cloudSetUser(user) {
+  const changed = CLOUD.user?.id !== user?.id;
+  CLOUD.user = user;
+  if (!changed) return;
+  clearTimeout(cloudPushTimer);
+  qaResetAuth();
+  qaReset();
+  if (QA.tab === 'qa' && typeof currentView === 'function' && currentView() === 'search') render();
+}
+
 async function cloudHandleCallback() {
   const url = new URL(location.href);
   if (!url.searchParams.has('code') && !url.searchParams.has('error')) return false;
@@ -80,7 +90,7 @@ async function cloudBoot() {
   try {
     const { data, error } = await cloudClient.auth.getSession();
     if (error) throw error;
-    CLOUD.user = cloudSessionUser(data);
+    cloudSetUser(cloudSessionUser(data));
     CLOUD.status = CLOUD.user ? 'synced' : 'anon';
     if (CLOUD.user) {
       cloudWireAuth();
@@ -98,8 +108,8 @@ function cloudWireAuth() {
   cloudAuthWired = true;
   try {
     cloudClient.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') { CLOUD.user = null; CLOUD.status = 'anon'; renderCloudBits(); }
-      else if (session && session.user) { CLOUD.user = session.user; renderCloudBits(); }
+      if (event === 'SIGNED_OUT') { cloudSetUser(null); CLOUD.status = 'anon'; renderCloudBits(); }
+      else if (session && session.user) { cloudSetUser(session.user); renderCloudBits(); }
     });
   } catch (e) { /* 老版本 SDK 无此方法时忽略 */ }
 }
@@ -136,7 +146,7 @@ async function cloudVerifyCode(phone, token) {
   });
   if (error) return { error };
   cloudOtp = null;
-  CLOUD.user = cloudSessionUser(data);
+  cloudSetUser(cloudSessionUser(data));
   CLOUD.status = CLOUD.user ? 'synced' : 'anon';
   cloudWireAuth();
   await cloudSync();
@@ -145,7 +155,7 @@ async function cloudVerifyCode(phone, token) {
 
 async function cloudLogout() {
   try { await cloudClient.auth.signOut(); } catch (e) { /* 忽略 */ }
-  clearTimeout(cloudPushTimer);CLOUD.user = null; CLOUD.status = 'anon'; CLOUD.lastAt = 0;
+  cloudSetUser(null);CLOUD.status = 'anon'; CLOUD.lastAt = 0;
   renderCloudBits();
 }
 

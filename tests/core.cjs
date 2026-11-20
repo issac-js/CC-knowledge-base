@@ -14,6 +14,22 @@ test('SRS state and first records roundtrip without loss',()=>{const c=app();c.r
 test('future versions and corrupt schedules rejected',()=>{const c=app();assert.throws(()=>c.run('sanitizeProgress({v:3})'),/升级/);assert.throws(()=>c.run(`sanitizeLearning({attempts:[],schedule:{'X|recall':{due:'invalid'}}})`),/日期/) });
 function cloudFixture(){const c=app();c.run(`renderCloudBits=()=>{};CLOUD.ready=true;CLOUD.user={id:'synthetic'};PH=sanitizeProgress({});globalThis.calls=[];globalThis.remoteRow=null;cloudClient={database:{from:()=>({select:()=>({maybeSingle:async()=>({data:remoteRow,error:null})})}),rpc:async(name,args)=>{calls.push({name,args});return {data:{updated_at:'2026-11-14T00:00:00Z'},error:null};}}};`);return c;}
 test('cloud payload excludes first answers until explicit opt in',()=>{const c=cloudFixture();c.run(`addAttempt('X','recall','仅本机',{g:0,pct:0})`);assert.equal(c.run(`'learning' in cloudPayload()`),false);c.run(`saveJSON(cloudMetaKey(),{includeLearning:true})`);assert.equal(c.run('cloudPayload().learning.attempts[0].text'),'仅本机')});
+test('an old allowlist response cannot grant access after an account change',async()=>{
+  const c=cloudFixture();
+  const old=c.run(`
+    cloudClient.database.from=()=>({select:()=>({eq:(key,id)=>({maybeSingle:()=>
+      id==='synthetic'?new Promise(resolve=>globalThis.resolveOld=resolve):Promise.resolve({data:null})
+    })})});
+    qaCheckAllowlist();
+  `);
+  c.run(`QA.result={answer:'旧会话'};cloudSetUser({id:'next'});`);
+  assert.equal(c.run('QA.result'),null);
+  assert.equal((await c.run('qaCheckAllowlist()')).allowed,false);
+  c.run('resolveOld({data:{enabled:true}})');
+  assert.equal((await old).allowed,false);
+  assert.equal(c.run('QA_AUTH.userId'),'next');
+  assert.equal(c.run('QA_AUTH.allowed'),false);
+});
 test('first cloud upload uses CAS RPC with null expected version',async()=>{const c=cloudFixture();assert.equal(await c.run('cloudSync()'),true);assert.equal(c.run('calls[0].name'),'e118_save_progress_v2');assert.equal(c.run('calls[0].args.p_expected_at'),null)});
 test('divergent remote blocks automatic upload and preserves local',async()=>{const c=cloudFixture();c.run(`remoteRow={updated_at:'2026-01-01Z',data:{cards:{X:{a:1,c:1,g:2,t:1}}}};`);assert.equal(await c.run('cloudSync()'),false);assert.equal(c.run('calls.length'),0);assert.equal(c.run('CLOUD.status'),'conflict');assert.equal(c.run('Object.keys(PH.cards).length'),0)});
 test('server conflict leaves local intact and never marks synced',async()=>{const c=cloudFixture();c.run(`cloudClient.database.rpc=async()=>({error:{message:'Conflict: stale remote'}})`);assert.equal(await c.run('cloudSync()'),false);assert.equal(c.run('CLOUD.status'),'error');assert.equal(c.run('CLOUD.lastAt'),0)});
@@ -38,6 +54,36 @@ test('rotation persists across reload and stores metadata without question text'
 test('when exhausted oldest-first rotation and bounded due-wrong priority apply',()=>{const c=app();c.run(`const pool=quickPool();pool.forEach((q,i)=>quickRecord(q,q.correct,1000+i));globalThis.plan=quickPlan(pool,'all','all',2000);`);assert.equal(c.run('new Set(plan.slice(0,6)).size'),6);assert(c.run(`plan.every(id=>quickSeen(quickPool().find(q=>q.id===id)).last<=1005)`));c.run(`quickPool().slice(-3).forEach(q=>quickRecord(q,[],1100));globalThis.wrongPlan=quickPlan(quickPool(),'all','all',86402000);`);assert.equal(c.run(`wrongPlan.slice(0,2).filter(id=>!quickSeen(quickPool().find(q=>q.id===id)).correct).length`),2)});
 test('content revision resets only the revised question seen status',()=>{const c=app();assert(c.run(`const q=quickPool()[0];quickRecord(q,q.correct,100);quickSeen({...q,question:q.question+'更新'})===null&&!!quickSeen(q)`))});
 test('reset rotation preserves primary progress and temporary practice answers',()=>{const c=app();c.run(`globalThis.before=JSON.stringify(PH);quickStart(['F01']);quickState.selected=['B'];quickSubmit();quickResetHistory(false)`);assert.equal(c.run('quickRotationStats(quickPool()).seen'),0);assert.equal(c.run('JSON.stringify(PH)===before'),true);assert.equal(c.run('quickState.answers.length'),1)});
+test('full backup restores rotation and does not duplicate the embedded bank in local storage',()=>{
+  const c=app();
+  c.run(`
+    globalThis.sanitizeSettings=options=>options;
+    const q=quickPool()[0];
+    quickRecord(q,q.correct,1000);
+    const backup=JSON.parse(JSON.stringify(fullBackup()));
+    quickResetHistory(false);
+    const set=localStorage.setItem;
+    localStorage.setItem=(key,value)=>{if(key===LS.bank)throw Error('quota');set(key,value);};
+    restoreBackup(backup);
+  `);
+  assert.equal(c.run('quickSeen(q).last'),1000);
+  assert.equal(c.run('localStorage.getItem(LS.bank)'),null);
+  c.run('restoreBackup({progress:PH})');
+  assert.equal(c.run('quickSeen(q).last'),1000);
+});
+test('undoing a bank replacement restores the default bank and the former rotation records',()=>{
+  const c=app();
+  c.run(`
+    globalThis.confirm=()=>true;globalThis.applyTheme=()=>{};globalThis.render=()=>{};toast=()=>{};
+    const q=quickPool()[0];quickRecord(q,q.correct,1000);
+    applyBank({items:[{id:'SYN-060',question:'外部题目',answer:[{text:'示例'}]}]},'test');
+    quickResetHistory(false);
+    learningAction({dataset:{act:'rollback'}});
+  `);
+  assert.equal(c.run('BANK.items.length'),8);
+  assert.equal(c.run('localStorage.getItem(LS.bank)'),null);
+  assert.equal(c.run('quickSeen(q).last'),1000);
+});
 test('source coverage excludes foundation exercises and unmapped authored questions',()=>{const c=app();assert.equal(c.run('quickCoverage().withQuestions'),0);assert(c.run('quickCoverage().points>0'));assert.equal(c.run('quickCoverage().mapped'),0)});
 test('source mappings reject invented point ids',()=>{const c=app();assert.throws(()=>c.run(`const item=validateBank(DEFAULT_BANK).items[0];validateItemQuick({sourceText:itemSourceText(item),questions:[{...QUICK_BASE[0],pointIds:['answer:99999']}]},item)`),/不存在/)});
 test('stored original bank inherits new embedded questions only for identical source',()=>{const c=app();c.run(`globalThis.original=structuredClone(DEFAULT_BANK.items[0]);const item=DEFAULT_BANK.items[0];item.quickQuiz={sourceText:itemSourceText(item),questions:[{...QUICK_BASE[0],id:'SYNQ',pointIds:['answer:0']}]};BANK={...DEFAULT_BANK,items:[original]};`);assert.equal(c.run('quickCoverage().withQuestions'),1);assert.equal(c.run('quickCoverage().mapped'),1);c.run(`BANK.items[0].answer[0].text+='已变'`);assert.equal(c.run('quickCoverage().withQuestions'),0)});
