@@ -174,6 +174,38 @@ const path = require('node:path');
     assert.equal(denied.hasAnswer, false, 'must not answer when unauthorized');
     ok('unauthorized session is rejected before any answer');
 
+    // 12) 改写词二次检索（合成：不调用模型，直接验证检索函数）
+    const rewrite = await p.evaluate(() => {
+      const a = qaEvidence('访客来了查不到');
+      const b = qaEvidenceByTerms(['访客预约', '名单登记', '来访接待'], '访客来了查不到');
+      const merged = qaMergeEvidence(a, b);
+      const ids = merged.map(x => x.pointId);
+      return { a: a.length, b: b.length, merged: merged.length, unique: new Set(ids).size === ids.length,
+        hitFaq001: merged.some(x => x.itemId === 'FAQ-001') };
+    });
+    assert.ok(rewrite.b >= 1, 'rewritten terms should retrieve evidence');
+    assert.ok(rewrite.unique, 'merged evidence must not contain duplicate pointIds');
+    assert.ok(rewrite.hitFaq001, 'merged evidence should contain the expected item');
+    ok('query rewrite retrieval merges without duplicate citations');
+
+    // 13) 改写词解析（mock 模型响应，无真实调用）
+    const parsed = await p.evaluate(async () => {
+      const orig = window.fetch;
+      window.fetch = async () => ({
+        ok: true, status: 200,
+        json: async () => ({ choices: [{ message: { content: '1. 宿舍用电\n2. 违禁电器\n- 大功率电器' } }] })
+      });
+      qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://api.deepseek.com', model: 'deepseek-chat' });
+      let terms = [];
+      try { terms = await qaRewriteQuery('宿舍里能不能用电磁炉'); } catch (e) { terms = ['ERR:' + e.message]; }
+      window.fetch = orig;
+      qaClearApiKey();
+      return terms;
+    });
+    assert.equal(parsed.length, 3, 'should parse three rewritten terms');
+    assert.ok(parsed.every(x => !/^[0-9.\-]/.test(x)), 'numbering should be stripped');
+    ok('query rewrite response parses to three clean terms');
+
     assert.deepEqual(errors, []);
     ok('no uncaught page errors');
     fs.mkdirSync('/tmp/cc-acceptance', { recursive: true });

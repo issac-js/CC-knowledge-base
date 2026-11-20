@@ -172,16 +172,81 @@ function qaEvidence(q) {
     .map(p => ({ p, s: qaScore(p, terms, q) }))
     .filter(x => x.s > 0)
     .sort((a, b) => b.s - a.s);
+  return qaPickEvidence(scored);
+}
+
+function qaPickEvidence(scored) {
   const picked = [];
   const seenItem = {};
   for (const x of scored) {
     if (picked.length >= QA_CFG.maxEvidence) break;
-    /* 同一条目最多取两段，优先不同条目 */
     seenItem[x.p.itemId] = (seenItem[x.p.itemId] || 0) + 1;
     if (seenItem[x.p.itemId] > 2) continue;
     picked.push({ itemId: x.p.itemId, title: x.p.title, pointId: x.p.pointId, text: x.p.text, score: Math.round(x.s * 10) / 10 });
   }
   return picked;
+}
+
+/* 用模型改写出的检索词再检索同一份已审核段落 */
+function qaEvidenceByTerms(terms, originalQ) {
+  const all = new Set(qaExpandTerms(originalQ));
+  (terms || []).forEach(t => {
+    const base = String(t || '').toLowerCase();
+    const raw = base.match(/[a-z0-9]{2,}|[\u4e00-\u9fa5]{2,}/g) || [];
+    raw.forEach(x => {
+      if (/^[a-z0-9]+$/i.test(x)) { all.add(x); return; }
+      all.add(x);
+      for (let i = 0; i < x.length - 1; i++) all.add(x.slice(i, i + 2));
+      for (let i = 0; i < x.length - 2; i++) all.add(x.slice(i, i + 3));
+    });
+  });
+  const scored = qaParagraphs()
+    .map(p => ({ p, s: qaScore(p, [...all], originalQ) }))
+    .filter(x => x.s > 0)
+    .sort((a, b) => b.s - a.s);
+  return qaPickEvidence(scored);
+}
+
+/* 模型只收到用户问题，不收到任何内部资料 */
+async function qaRewriteQuery(question, signal) {
+  const sys = '你是检索词生成助手。把用户问题改写成最多3条用于中文全文检索的短词或短语，每行一条。'
+    + '不要编号、不要解释、不要标点，每条不超过20字。只输出这些短词。';
+  let text = '';
+  if (qaCustomReady()) {
+    const cfg = qaApiConfig();
+    const res = await fetch(cfg.base.replace(/\/+$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
+      body: JSON.stringify({ model: cfg.model, max_tokens: 80, stream: false, temperature: 0,
+        messages: [{ role: 'system', content: sys }, { role: 'user', content: question }] }),
+      signal
+    });
+    if (!res.ok) throw new Error('改写请求 HTTP ' + res.status);
+    const j = await res.json();
+    text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+  } else if (qaModelReady()) {
+    const it = cloudClient.llm.chat.completions.create({ model: QA_CFG.model, stream: true, temperature: 0,
+      messages: [{ role: 'system', content: sys }, { role: 'user', content: question }] });
+    for await (const chunk of it) {
+      if (signal && signal.aborted) break;
+      const d = chunk && chunk.choices && chunk.choices[0] && chunk.choices[0].delta && chunk.choices[0].delta.content;
+      if (d) text += d;
+      if (text.length > 200) break;
+    }
+  } else return [];
+  return text.split('\n')
+    .map(x => x.replace(/^[\s\-–*0-9.、]+/, '').trim())
+    .filter(x => x.length >= 2 && x.length <= 30)
+    .slice(0, 3);
+}
+
+function qaMergeEvidence(a, b) {
+  const map = new Map();
+  [...a, ...b].forEach(e => {
+    const old = map.get(e.pointId);
+    if (!old || old.score < e.score) map.set(e.pointId, e);
+  });
+  return [...map.values()].sort((x, y) => y.score - x.score).slice(0, QA_CFG.maxEvidence);
 }
 
 /* ---------- 自定义模型接口（DeepSeek 等 OpenAI 兼容端点） ---------- */
@@ -367,8 +432,32 @@ async function qaAsk(q) {
     }
   }
 
-  const evidence = qaEvidence(question);
-  const decided = qaDecide(question, evidence);
+  let evidence = qaEvidence(question);
+  let decided = qaDecide(question, evidence);
+  QA.rewritten = false;
+
+  /* 弱命中时用模型把问题改写成检索词，再检索同一份已审核清单 */
+  if (decided.state !== 'grounded' && (qaCustomReady() || qaModelReady()) && ctrl && !ctrl.signal.aborted) {
+    const rewriteCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const rewriteTimer = setTimeout(() => { try { rewriteCtrl && rewriteCtrl.abort(); } catch (e) { } }, 9000);
+    try {
+      const terms = await qaRewriteQuery(question, rewriteCtrl ? rewriteCtrl.signal : null);
+      if (seq !== QA.seq) return;
+      clearTimeout(rewriteTimer);
+      if (terms.length) {
+        const extra = qaEvidenceByTerms(terms, question);
+        const merged = qaMergeEvidence(evidence, extra);
+        if (merged.length > evidence.length || (merged[0] && evidence[0] && merged[0].score > evidence[0].score)) {
+          evidence = merged;
+          decided = qaDecide(question, evidence);
+          QA.rewritten = true;
+        }
+      }
+    } catch (e) {
+      clearTimeout(rewriteTimer);
+      /* 改写失败不改变原结果，继续回答流程 */
+    }
+  }
 
   /* 未开通模型时：直接给本地检索参考，不伪装成 AI 回答 */
   if (!qaEnabled() || (!qaModelReady() && !qaCustomReady())) {
