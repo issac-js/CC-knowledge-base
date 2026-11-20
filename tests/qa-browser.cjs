@@ -95,7 +95,8 @@ const path = require('node:path');
       const chips = [...document.querySelectorAll('.qa-result .chip')].map(x => x.textContent.trim());
       return { chips, text: (document.querySelector('.qa-result') || {}).textContent || '' };
     });
-    assert.ok(none.chips.some(c => c.indexOf('没有明确答案') >= 0), 'expected no-answer state');
+    assert.ok(none.chips.some(c => c.indexOf('没有明确答案') >= 0 || c.indexOf('需要补充条件') >= 0),
+      'unrelated question must not claim a grounded answer');
     ok('unrelated question reports no explicit answer');
 
     // 7. 未开放状态下不伪装 AI

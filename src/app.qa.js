@@ -194,10 +194,13 @@ function qaEvidence(q) {
 function qaPickEvidence(scored, q) {
   const picked = [];
   const seenItem = {};
+  const EXCEPTION = /(狂犬|疫苗|就医|接种|不对外|不可提供|禁止|不得)/;
   for (const x of scored) {
     if (picked.length >= QA_CFG.maxEvidence) break;
-    seenItem[x.p.itemId] = (seenItem[x.p.itemId] || 0) + 1;
-    if (seenItem[x.p.itemId] > 2) continue;
+    const n = seenItem[x.p.itemId] || 0;
+    /* 同条目最多2段；第3段仅在含关键例外且问题确实问到此例外时允许 */
+    if (n >= 2 && !(n === 2 && EXCEPTION.test(x.p.text) && EXCEPTION.test(String(q || '')))) continue;
+    seenItem[x.p.itemId] = n + 1;
     picked.push({ itemId: x.p.itemId, title: x.p.title, pointId: x.p.pointId, text: x.p.text, score: Math.round(x.s * 10) / 10 });
   }
   /* 问「找谁 / 投诉 / 怎么办」时，在首选条目内补一段处置口径，替换末位证据 */
