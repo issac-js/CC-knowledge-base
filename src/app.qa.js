@@ -148,6 +148,16 @@ const QA_LIMIT = /不得|禁止|例外|仅限|不对外|须经|授权|除外/;
 const QA_EVENT_FILING = /活动.{0,10}(?:申报|报备|审批|申请)|(?:申报|报备|审批|申请).{0,10}活动/;
 const QA_VISITOR_ENTRY = /访客预约|入校预约|预约入校|(?:访客|来宾|校外人员).{0,10}(?:进校|入校).{0,10}(?:预约|登记)|(?:预约|登记).{0,10}(?:访客|来宾).{0,10}(?:进校|入校)/;
 const QA_EVENT_CLARIFY = '你是想报名参加活动、确认到校当天怎么进校，还是作为主办方申报活动？如果是报名，请告诉我活动名称。';
+const QA_QUALIFIERS = [
+  { ask: /例外|特殊|除外|如果|假如|已经|没带|挂失|事后|过期|延毕|失败|不对|不算|不符合|没单|未成年/,
+    support: /例外|除外|豁免|不予|不计|不适用|无需|仍可|另行|失效|未.*(?:不得|须|需|不予|无法)|失败|过期|事后|特殊|延毕/ },
+  { ask: /谁.{0,6}(?:能|可|批|办|签|管|确认)|哪[些种类]人|权限|授权|代领|审核|审批|签字|范围|凭证|材料|证明/,
+    support: /权限|授权|有权|审批|审核|签字|核验|仅限|适用人群|不得|主管|证明|材料|凭证|文件|确认书|登记表|名单/ },
+  { ask: /多久|多长|多早|何时|几点|什么时候|有效期|时段|时限|截止|续期|续证|续吗|续办|续签|提前|来得及/,
+    support: /时效|有效期|时限|截止|到期|续期|时段|\d\s*(?:个?工作日|小?时|分钟|天|个月|年)|\d{1,2}:\d{2}/ },
+  { ask: /多少钱|怎么收费|收费|费用|罚款|多少[张项人次]|最多|最少|第几次|倍率|几倍/,
+    support: /收费|报销|费用|免费|罚款|上限|\d\s*(?:元|人|次|张|行|倍)/ }
+];
 
 function qaEventPurpose(question) {
   if (!/活动|参会/.test(question) || !/申报|报备|审批|申请|手续|报名|预约|登记|进校|入校|进校园/.test(question)) return '';
@@ -279,7 +289,7 @@ function qaEvidence(question, rewrittenTerms = []) {
     scored.push({ ...paragraph, score, strong });
   }
   scored.sort((a, b) => b.score - a.score);
-  return qaPickEvidence(scored, query);
+  return qaSupplementEvidence(qaPickEvidence(scored, query), terms, query, purpose);
 }
 
 function qaPickEvidence(scored, question) {
@@ -301,6 +311,46 @@ function qaPickEvidence(scored, question) {
     if (selected.filter(e => e.itemId === p.itemId).length >= 2) continue;
     selected.push(p);
     used.add(qaEvidenceKey(p));
+  }
+  return selected;
+}
+
+function qaSupplementEvidence(evidence, terms, question, purpose) {
+  const first = evidence[0];
+  const requested = QA_QUALIFIERS.filter(qualifier => qualifier.ask.test(question));
+  if (!first || first.score < 3.2 || !requested.length) return evidence;
+  const anchors = [...terms];
+  if (/代领|代拿/.test(question)) anchors.push('领取', '授权');
+  if (/续期|续证|续吗|过期|到期/.test(question)) anchors.push('续证', '有效期', '更新');
+  const selected = [...evidence];
+  const used = new Set(evidence.map(qaEvidenceKey));
+  const topic = evidence.filter(p => p.itemId === first.itemId);
+  const supported = paragraph => requested.filter(qualifier => qualifier.support.test(paragraph.text));
+  const oppositePurpose = purpose === 'filing' ? QA_VISITOR_ENTRY : purpose === 'entry' ? QA_EVENT_FILING : null;
+  const samePurpose = purpose === 'filing' ? QA_EVENT_FILING : purpose === 'entry' ? QA_VISITOR_ENTRY : null;
+  const candidates = qaParagraphs().filter(p => p.itemId === first.itemId && !used.has(qaEvidenceKey(p))
+    && (!oppositePurpose || !oppositePurpose.test(p.text) || samePurpose.test(p.text)));
+  for (let i = 0; i < 2; i++) {
+    const represented = new Set(topic.flatMap(supported));
+    const ranked = candidates.filter(p => !used.has(qaEvidenceKey(p))).flatMap(p => {
+      const matches = supported(p);
+      if (!matches.length) return [];
+      const hits = [...new Set(anchors.filter(term => p.matchText.includes(term)))];
+      const novel = hits.filter(term => !topic.some(e => e.matchText.includes(term)));
+      const distinct = novel.filter(term => !novel.some(other => other !== term && other.includes(term)));
+      const newCoverage = matches.some(qualifier => !represented.has(qualifier));
+      const newSection = p.sec !== 'steps' && !topic.some(e => e.sec === p.sec);
+      const overlap = hits.some(term => term.length >= 3);
+      const specificHit = distinct.some(term => term.length >= 3 || matches.some(qualifier => qualifier.ask.test(term)));
+      if (!specificHit && !(newCoverage && distinct.length) && !(newSection && overlap)) return [];
+      const lexical = distinct.reduce((score, term) => score + (term.length >= 3 ? 2 : 0.7), 0);
+      return [{ paragraph: p, rank: lexical + (newCoverage ? 1.5 : 0) }];
+    }).sort((a, b) => b.rank - a.rank);
+    if (!ranked.length) break;
+    const { paragraph } = ranked[0];
+    used.add(qaEvidenceKey(paragraph));
+    topic.push(paragraph);
+    selected.push({ ...paragraph, supporting: true });
   }
   return selected;
 }
@@ -451,7 +501,7 @@ function qaDecide(q, evidence) {
   if (qaEventPurpose(q) === 'clarify') return { state: 'need', evidence: [], clarify: QA_EVENT_CLARIFY };
   const top = evidence[0];
   if (!top || top.score < 1.4) return { state: 'none', evidence: [] };
-  if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence)) return { state: 'need', evidence, ask: QA_CONDITION.test(q) };
+  if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence.filter(e => !e.supporting))) return { state: 'need', evidence, ask: QA_CONDITION.test(q) };
   return { state: 'grounded', evidence };
 }
 

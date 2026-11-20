@@ -112,3 +112,47 @@ test('event questions separate organizer filing, visitor entry, and ambiguous pa
   assert.equal(missing.state, 'none');
   assert.equal(missing.evidence.length, 0);
 });
+
+test('event filing evidence includes a matching exception omitted by the primary filter', () => {
+  const c = searchApp();
+  const result = c.run(`
+    BANK = makeBank(
+      makeItem('SYN-020', '校园活动申报', '校园活动申报由主办方填写申请表。', [
+        '有未成年人参加时需另交监护人确认书。',
+        '访客预约审核通过后才可入校。'
+      ]),
+      makeItem('SYN-021', '访客登记', '有未成年人参加时需查验访客登记材料。')
+    );
+    const q = '校园活动如何申报？有未成年人参加，需要补交什么材料？';
+    qaDecide(q, qaEvidence(q));
+  `);
+  assert.equal(result.state, 'grounded');
+  assert.equal(result.evidence[0].itemId, 'SYN-020');
+  const keys = result.evidence.map(e => `${e.itemId}/${e.pointId}`);
+  assert.ok(keys.includes('SYN-020/special:0'));
+  assert.ok(!keys.includes('SYN-020/special:1'));
+  assert.ok(!keys.includes('SYN-021/answer:0'));
+});
+
+test('supplements are bounded, sourced to the lead entry and cannot make a weak match grounded', () => {
+  const c = searchApp();
+  const result = c.run(`
+    BANK = makeBank(
+      makeItem('SYN-030', '物品借用指南', '学生在服务台登记后可以借用物品。', [
+        '逾期续期需经管理员批准。',
+        '未带卡的申请人须经工作人员核验。',
+        '如果授权手续不全，需另行确认。',
+        '超期未归还时不予再次借用。'
+      ]),
+      makeItem('SYN-031', '借用违规', '如果逾期，管理员有权取消授权。')
+    );
+    const q = '如果未带卡，逾期续期是否需要管理员批准和授权？';
+    const [primary] = qaParagraphs();
+    const original = [{ ...primary, score: 4, strong: false }];
+    qaDecide(q, qaSupplementEvidence(original, qaQueryTerms(q), q, ''));
+  `);
+  assert.equal(result.state, 'need');
+  assert.equal(result.evidence.length, 3);
+  assert.ok(result.evidence.slice(1).every(e => e.itemId === 'SYN-030' && e.supporting));
+  assert.equal(new Set(result.evidence.map(e => e.pointId)).size, result.evidence.length);
+});

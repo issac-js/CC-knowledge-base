@@ -264,6 +264,43 @@ const path = require('node:path');
     assert.equal(event.requests, 0);
     ok('ambiguous event questions clarify locally without sending a model request');
 
+    const supplement = await p.evaluate(async () => {
+      const originalFetch = window.fetch;
+      const originalAllowlist = QA_CFG.allowlistRequired;
+      const previousBank = BANK;
+      const id = 'SYN-021';
+      const key = `${id}/special:0`;
+      const statement = '有未成年人参加时需另交监护人确认书。';
+      let received = '';
+      try {
+        BANK = { ...BANK, items: [{
+          ...BANK.items[0], id, title: '校园活动申报', question: '校园活动如何申报',
+          answer: [{ text: '校园活动申报由主办方填写申请表。' }],
+          steps: [], special: [{ text: statement }]
+        }] };
+        window.fetch = async (url, options) => {
+          received = JSON.parse(options.body).messages.at(-1).content;
+          const content = `未成年人参加需另交监护人确认书。\n引用：${key}`;
+          return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`);
+        };
+        QA_CFG.allowlistRequired = false;
+        qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://example.invalid' });
+        QA.lastAt = 0;
+        await qaAsk('校园活动如何申报？有未成年人参加，需要补交什么材料？');
+        const reference = document.querySelector('.qa-ev-list .cited [data-pt="special:0"]');
+        reference?.click();
+        return { mode: QA.mode, inContext: received.includes(`[${key}] ${statement}`),
+          cited: reference?.dataset.id, highlight: document.querySelector('#sheetBody .qa-hit')?.dataset.pt };
+      } finally {
+        BANK = previousBank;
+        window.fetch = originalFetch;
+        QA_CFG.allowlistRequired = originalAllowlist;
+        qaClearApiKey();
+      }
+    });
+    assert.deepEqual(supplement, { mode: 'model', inContext: true, cited: 'SYN-021', highlight: 'special:0' });
+    ok('supplement reaches the model and opens to its exact cited paragraph');
+
     assert.deepEqual(errors, []);
     ok('no uncaught page errors');
     fs.mkdirSync('/tmp/cc-acceptance', { recursive: true });

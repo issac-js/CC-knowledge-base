@@ -210,7 +210,9 @@ function searchAliases(q) {
   const add = (key, pattern) => { if (pattern.test(text)) aliases.push(key); };
   const card = /校园卡|学生卡|学生证|身份卡/.test(text);
   const found = /捡到|拾到|拾获|捡了|拾得|捡着/.test(text);
-  if (card && found) aliases.push('遗失校园卡');
+  const dormNoCard = /宿舍|寝室/.test(text) && /未带.{0,4}卡|(?:忘带|没带|没拿).{0,4}卡/.test(text);
+  if (dormNoCard) aliases.push('宿舍 未带卡');
+  else if (card && found) aliases.push('遗失校园卡');
   else if (card && /丢了|丢失|遗失|挂失|补卡|补办|重新领/.test(text)) aliases.push('校园卡补办');
   if (card && /刷不开|刷不了|刷不出|刷卡没反应|刷不进去|失效|刷卡失败|刷卡不成功|无法刷卡|突然不能刷/.test(text)) aliases.push('校园卡失效');
   if (!card && found && /物品|东西|包|伞/.test(text)) aliases.push('失物招领');

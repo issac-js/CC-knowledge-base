@@ -8,7 +8,9 @@ async function main() {
   const cases = JSON.parse(fs.readFileSync(casePath, 'utf8'));
   if (!Array.isArray(cases) || !cases.length || cases.some(c =>
     typeof c.question !== 'string' || !c.question.trim() || !Array.isArray(c.expectedItems) ||
-    c.expectedItems.some(id => typeof id !== 'string') || (c.requiredRefs && !Array.isArray(c.requiredRefs))
+    c.expectedItems.some(id => typeof id !== 'string')
+    || (c.requiredRefs !== undefined && (!Array.isArray(c.requiredRefs)
+      || c.requiredRefs.some(ref => typeof ref !== 'string' || !/^.+\/(?:answer|steps|special):\d+$/u.test(ref))))
     || (c.expectedState !== undefined && !['grounded', 'need', 'none'].includes(c.expectedState)))) {
     throw new Error('Each case needs a question and expectedItems. requiredRefs and expectedState are optional.');
   }
@@ -31,7 +33,8 @@ async function main() {
           const out = { version: APP_VERSION, items: BANK.items.length, answerable: 0, unanswerable: 0,
             forward: newCount(), reverse: newCount(), qaEvidence: newCount(),
             falseGrounded: 0, wrongTopGrounded: 0, noAnswer: 0, insufficient: 0,
-            casesWithExpectedState: 0, expectedStateMatched: 0, casesWithRequiredRefs: 0, allRequiredRefsFound: 0 };
+            casesWithExpectedState: 0, expectedStateMatched: 0,
+            casesWithRequiredRefs: 0, allRequiredRefsFound: 0, groundedMissingRequiredRefs: 0 };
           for (const c of input) {
             const rawEvidence = qaEvidence(c.question);
             const decision = qaDecide(c.question, rawEvidence);
@@ -60,6 +63,7 @@ async function main() {
               out.casesWithRequiredRefs++;
               const found = new Set(decision.evidence.map(e => `${e.itemId}/${e.pointId}`));
               if (c.requiredRefs.every(id => found.has(id))) out.allRequiredRefsFound++;
+              else if (decision.state === 'grounded') out.groundedMissingRequiredRefs++;
             }
           }
           return out;
