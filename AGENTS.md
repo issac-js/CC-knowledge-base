@@ -158,3 +158,9 @@ python build.py --no-dist  # 只出根目录文件
 - 线上默认关闭；`?qa=preview` 仅作本地预览。名单校验依赖服务端函数，当前平台未提供，属未解决阻断。
 - 段落定位依赖 `revealHTML` 输出的 `data-pt="answer:0"` 等属性，改动该渲染逻辑时不要移除。
 - 验收 `node tests/qa-browser.cjs`（11 项，合成数据）。详见 [docs/KNOWLEDGE_QA.md](docs/KNOWLEDGE_QA.md)。
+
+## v2.9.1 检索交接
+
+- 当前生产基线为 v2.9.0 的 166 条、1610 段，其真实数据及批准资料仍在本机。以 `release/WORKBUDDY_PROMPT.md` 的严格构建和配套发布步骤为准。
+- `tools/eval_retrieval.cjs` 只比较本地 HTML，拦截模型和外部请求。业务题集另存于授权工作区，仓库测试使用样例与合成用例。
+- 新引用使用 `条目ID/段落ID`；定位仍沿用 `data-pt`。人工核对数字、条件及例外，格式校验不能替代业务语义审阅。

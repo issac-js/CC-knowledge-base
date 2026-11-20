@@ -95,7 +95,7 @@ const path = require('node:path');
       const chips = [...document.querySelectorAll('.qa-result .chip')].map(x => x.textContent.trim());
       return { chips, text: (document.querySelector('.qa-result') || {}).textContent || '' };
     });
-    assert.ok(none.chips.some(c => c.indexOf('没有明确答案') >= 0 || c.indexOf('需要补充条件') >= 0),
+    assert.ok(none.chips.some(c => /没有明确答案|需要补充条件|资料不足/.test(c)),
       'unrelated question must not claim a grounded answer');
     ok('unrelated question reports no explicit answer');
 
@@ -175,19 +175,17 @@ const path = require('node:path');
     assert.equal(denied.hasAnswer, false, 'must not answer when unauthorized');
     ok('unauthorized session is rejected before any answer');
 
-    // 12) 改写词二次检索（合成：不调用模型，直接验证检索函数）
+    // 12) 改写词在同一批段落中重新排序，来源标识不会串条目
     const rewrite = await p.evaluate(() => {
-      const a = qaEvidence('访客来了查不到');
-      const b = qaEvidenceByTerms(['访客预约', '名单登记', '来访接待'], '访客来了查不到');
-      const merged = qaMergeEvidence(a, b);
-      const ids = merged.map(x => x.pointId);
-      return { a: a.length, b: b.length, merged: merged.length, unique: new Set(ids).size === ids.length,
-        hitFaq001: merged.some(x => x.itemId === 'FAQ-001') };
+      const rows = qaEvidenceByTerms(['访客预约', '名单登记', '来访接待'], '访客来了查不到');
+      return {
+        keys: rows.map(qaEvidenceKey),
+        hitFaq001: rows.some(x => x.itemId === 'FAQ-001')
+      };
     });
-    assert.ok(rewrite.b >= 1, 'rewritten terms should retrieve evidence');
-    assert.ok(rewrite.unique, 'merged evidence must not contain duplicate pointIds');
-    assert.ok(rewrite.hitFaq001, 'merged evidence should contain the expected item');
-    ok('query rewrite retrieval merges without duplicate citations');
+    assert.ok(rewrite.hitFaq001, 'rewritten terms should retrieve expected evidence');
+    assert.equal(new Set(rewrite.keys).size, rewrite.keys.length);
+    ok('query rewrite reranks distinct item-and-paragraph references');
 
     // 13) 改写词解析（mock 模型响应，无真实调用）
     const parsed = await p.evaluate(async () => {
@@ -206,6 +204,40 @@ const path = require('node:path');
     assert.equal(parsed.length, 3, 'should parse three rewritten terms');
     assert.ok(parsed.every(x => !/^[0-9.\-]/.test(x)), 'numbering should be stripped');
     ok('query rewrite response parses to three clean terms');
+
+    // Model responses are mocked here. Only a complete reference may highlight a citation.
+    const model = await p.evaluate(async () => {
+      const originalFetch = window.fetch;
+      const originalAllowlist = QA_CFG.allowlistRequired;
+      const q = 'FAQ-001';
+      const key = qaEvidenceKey(qaEvidence(q)[0]);
+      const reply = async text => {
+        window.fetch = async () => new Response(`data: ${JSON.stringify({choices:[{delta:{content:text}}]})}\n\ndata: [DONE]\n\n`);
+        QA.lastAt = 0;
+        await qaAsk(q);
+        return { mode: QA.mode, answer: QA.result?.answer, cited: QA.result?.citations || [] };
+      };
+      try {
+        QA_CFG.allowlistRequired = false;
+        qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://example.invalid' });
+        const unsupported = await reply('这一段合成回复故意写得很长，帮助检查没有有效引用时用户不会看到模型给出的业务结论。');
+        const ambiguous = await reply('一段合成回复\n引用：answer:0');
+        const valid = await reply(`一段合成回复\n引用：${key}`);
+        return { unsupported, ambiguous, valid, key, visibleCites: document.querySelectorAll('.qa-ev-list .cited').length };
+      } finally {
+        window.fetch = originalFetch;
+        QA_CFG.allowlistRequired = originalAllowlist;
+        qaClearApiKey();
+      }
+    });
+    assert.equal(model.unsupported.mode, 'local');
+    assert.equal(model.unsupported.answer, '');
+    assert.equal(model.ambiguous.mode, 'local');
+    assert.equal(model.valid.mode, 'model');
+    assert.equal(model.valid.answer, '一段合成回复');
+    assert.deepEqual(model.valid.cited, [model.key]);
+    assert.equal(model.visibleCites, 1);
+    ok('invalid model references fall back to local evidence and complete references cite exactly one paragraph');
 
     assert.deepEqual(errors, []);
     ok('no uncaught page errors');

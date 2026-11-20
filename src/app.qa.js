@@ -11,8 +11,6 @@ const QA_CFG = {
   maxEvidence: 3,
   timeoutMs: 20000,
   rateLimitMs: 4000,
-  minGrounded: 3.2,
-  minWeak: 1.4,
   allowlistTable: 'e118_qa_allowlist',
   allowlistRequired: true
 };
@@ -81,8 +79,8 @@ function qaBlockedReason() {
   return '';
 }
 
-/* ---------- 同义词（业务口径） ---------- */
-const QA_SYNONYMS = [
+/* ---------- 本地证据检索 ---------- */
+const QA_RELATED_TERMS = [
   ['访客', '来访', '客人', '名单', '预约', '登记', '入校'],
   ['门禁', '刷卡', '权限', '开不了门', '闸机', '刷不开'],
   ['监控', '调阅', '录像', '回放', '摄像头', '查监控'],
@@ -121,125 +119,171 @@ const QA_SYNONYMS = [
   ['报告', '会议', '值班', '交接班', '带班']
 ];
 
-function qaExpandTerms(q) {
+let qaIndex = null;
+
+function qaParagraphs() {
+  if (qaIndex?.bank === BANK) return qaIndex.paragraphs;
+  const paragraphs = [];
+  for (const item of BANK.items) {
+    const terms = new Set([...(item.keywords || []), ...(item.phrasings || [])].map(x => String(x).toLowerCase()));
+    for (const sec of ['answer', 'steps', 'special']) {
+      (item[sec] || []).forEach((b, i) => {
+        const text = String(b && (b.text || b.body) || '').trim();
+        if (!text) return;
+        paragraphs.push({ itemId: item.id, title: item.title, pointId: `${sec}:${i}`, sec, text,
+          matchText: norm(text), matchTitle: norm(item.title), body: String(b.body || text).toLowerCase(), terms });
+      });
+    }
+  }
+  qaIndex = { bank: BANK, paragraphs };
+  return paragraphs;
+}
+
+function qaEvidenceKey(e) { return `${e.itemId}/${e.pointId}`; }
+
+const QA_QUERY_FILLER = /的话|这个|那个|这种|请问|一下|一下子|应该|什么|怎么|怎样|如何|哪里|在哪|去哪|哪儿|可以吗|有没有|能不能|怎么办|给谁|找谁|学校的|需要/g;
+const QA_ACTION = /找谁|给谁|联系|反映|投诉|怎么办|怎么处理|如何处理|上报|举报/;
+const QA_CONDITION = /算不算|是否|能不能|可不可以|需不需要|要不要|什么情况|哪些情况|如果|假如|例外|权限|仅限/;
+const QA_LIMIT = /不得|禁止|例外|仅限|不对外|须经|授权|除外/;
+
+function qaQueryTerms(question) {
+  const parts = String(question).normalize('NFKC').toLowerCase().replace(QA_QUERY_FILLER, ' ')
+    .match(/[a-z][a-z0-9.-]{1,}|\d+(?:[:.]\d+)*(?:分钟|小时|天|元|人|名|点)?|[\p{Script=Han}]{2,}/gu) || [];
   const terms = new Set();
-  const base = String(q || '').toLowerCase();
-  if (!base.trim()) return [];
-  /* 英文/数字按整词；中文按「整串 + 2-gram + 3-gram」切分，避免整句无法匹配 */
-  const raw = base.match(/[a-z0-9]{2,}|[\u4e00-\u9fa5]{2,}/g) || [];
-  raw.forEach(t => {
-    if (/^[a-z0-9]+$/i.test(t)) { terms.add(t); return; }
-    terms.add(t);
-    for (let i = 0; i < t.length - 1; i++) terms.add(t.slice(i, i + 2));
-    for (let i = 0; i < t.length - 2; i++) terms.add(t.slice(i, i + 3));
-  });
-  QA_SYNONYMS.forEach(group => {
-    const hit = group.some(w => base.indexOf(w.toLowerCase()) >= 0);
-    if (hit) group.forEach(w => terms.add(w));
-  });
+  for (const part of parts) {
+    if (!/^[\p{Script=Han}]+$/u.test(part)) { terms.add(part); continue; }
+    for (let length = 2; length <= 4; length++) {
+      for (let i = 0; i + length <= part.length; i++) terms.add(part.slice(i, i + length));
+    }
+  }
   return [...terms];
 }
 
-/* ---------- 证据索引 ---------- */
-function qaParagraphs() {
-  if (qaParagraphs.cache && qaParagraphs.cacheLen === BANK.items.length) return qaParagraphs.cache;
-  const out = [];
-  BANK.items.forEach(item => {
-    ['answer', 'steps', 'special'].forEach(sec => {
-      (item[sec] || []).forEach((b, i) => {
-        const text = String(b && (b.body || b.text) || '').trim();
-        if (!text) return;
-        out.push({ itemId: item.id, title: item.title, topic: item.topic, pointId: sec + ':' + i, sec, text,
-          keywords: (item.keywords || []).map(x => String(x).toLowerCase()),
-          phrasings: (item.phrasings || []).map(x => String(x).toLowerCase()) });
-      });
-    });
-  });
-  qaParagraphs.cache = out;
-  qaParagraphs.cacheLen = BANK.items.length;
-  return out;
-}
-
-function qaScore(p, terms, q) {
-  const t = p.text.toLowerCase();
-  let s = 0;
-  if (String(q).indexOf(p.itemId) >= 0) s += 6;
-  terms.forEach(term => {
-    const w = term.toLowerCase();
-    if (w.length < 2) return;
-    let wgt = w.length >= 4 ? 1.6 : (w.length === 3 ? 1.0 : 0.3);
-    if (QA_SYNONYMS.some(g => g.indexOf(w) >= 0)) wgt += 0.7;
-    if (t.indexOf(w) >= 0) s += wgt;
-    if (p.title.toLowerCase().indexOf(w) >= 0) s += w.length >= 3 ? 0.8 : 0.2;
-    /* 精确短语匹配：只认关键词/用户问法字段里的完整词条，泛词不参与，避免抢词误判 */
-    if (w.length >= 3 && p.keywords && p.keywords.some(k => k === w)) s += 1.0;
-    if (w.length >= 3 && p.phrasings && p.phrasings.some(k => k === w)) s += 1.2;
-  });
-  /* 关键数字命中加权 */
-  const nums = String(q).match(/\d{2,4}/g) || [];
-  nums.forEach(n => { if (t.indexOf(n) >= 0) s += 1.2; });
-  return s;
-}
-
-function qaEvidence(q) {
-  const terms = qaExpandTerms(q);
-  if (!terms.length) return [];
-  const scored = qaParagraphs()
-    .map(p => ({ p, s: qaScore(p, terms, q) }))
-    .filter(x => x.s > 0)
-    .sort((a, b) => b.s - a.s);
-  return qaPickEvidence(scored, q);
-}
-
-function qaPickEvidence(scored, q) {
-  const picked = [];
-  const seenItem = {};
-  const EXCEPTION = /(狂犬|疫苗|就医|接种|不对外|不可提供|禁止|不得)/;
-  for (const x of scored) {
-    if (picked.length >= QA_CFG.maxEvidence) break;
-    const n = seenItem[x.p.itemId] || 0;
-    /* 同条目最多2段；第3段仅在含关键例外且问题确实问到此例外时允许 */
-    if (n >= 2 && !(n === 2 && EXCEPTION.test(x.p.text) && EXCEPTION.test(String(q || '')))) continue;
-    seenItem[x.p.itemId] = n + 1;
-    picked.push({ itemId: x.p.itemId, title: x.p.title, pointId: x.p.pointId, text: x.p.text, score: Math.round(x.s * 10) / 10 });
-  }
-  /* 问「找谁 / 投诉 / 怎么办」时，在首选条目内补一段处置口径，替换末位证据 */
-  const INTENT = /(找谁|投诉|怎么办|怎么处理|如何处理|联系|上报|举报|报警)/;
-  const DISPOSE = /(联系|转办|转属地|转交|上报|举报|处置|部门|城管|公安|值班|反馈|处理)/;
-  if (picked.length && INTENT.test(String(q || ''))) {
-    const main = picked[0].itemId;
-    const cand = scored
-      .filter(x => x.p.itemId === main && DISPOSE.test(x.p.text) && x.s > 0)
-      .sort((a, b) => b.s - a.s)[0];
-    if (cand && !picked.some(x => x.pointId === cand.p.pointId)) {
-      picked[picked.length - 1] = {
-        itemId: cand.p.itemId, title: cand.p.title, pointId: cand.p.pointId,
-        text: cand.p.text, score: Math.round(cand.s * 10) / 10
-      };
+function qaRelatedTerms(question) {
+  const text = question.toLowerCase();
+  const terms = new Map();
+  const add = (term, boost) => {
+    if (!terms.has(term) || terms.get(term) < boost) terms.set(term, boost);
+  };
+  for (const part of text.match(/[a-z0-9]{2,}|[\p{Script=Han}]{2,}/gu) || []) {
+    add(part, 0);
+    if (!/^[\p{Script=Han}]+$/u.test(part)) continue;
+    for (let length = 2; length <= 3; length++) {
+      for (let i = 0; i + length <= part.length; i++) add(part.slice(i, i + length), 0);
     }
   }
-  return picked;
+  for (const group of QA_RELATED_TERMS) {
+    if (group.some(term => text.includes(term.toLowerCase()))) {
+      group.forEach(term => add(term.toLowerCase(), 0.7));
+    }
+  }
+  return terms;
 }
 
-/* 用模型改写出的检索词再检索同一份已审核段落 */
-function qaEvidenceByTerms(terms, originalQ) {
-  const all = new Set(qaExpandTerms(originalQ));
-  (terms || []).forEach(t => {
-    const base = String(t || '').toLowerCase();
-    const raw = base.match(/[a-z0-9]{2,}|[\u4e00-\u9fa5]{2,}/g) || [];
-    raw.forEach(x => {
-      if (/^[a-z0-9]+$/i.test(x)) { all.add(x); return; }
-      all.add(x);
-      for (let i = 0; i < x.length - 1; i++) all.add(x.slice(i, i + 2));
-      for (let i = 0; i < x.length - 2; i++) all.add(x.slice(i, i + 3));
-    });
-  });
-  const scored = qaParagraphs()
-    .map(p => ({ p, s: qaScore(p, [...all], originalQ) }))
-    .filter(x => x.s > 0)
-    .sort((a, b) => b.s - a.s);
-  return qaPickEvidence(scored, originalQ);
+function qaRelatedScore(paragraph, terms) {
+  if (!terms) return 0;
+  let score = 0;
+  const title = paragraph.title.toLowerCase();
+  for (const [term, boost] of terms) {
+    const length = term.length;
+    if (paragraph.body.includes(term)) score += (length >= 4 ? 1.6 : length === 3 ? 1 : 0.3) + boost;
+    if (title.includes(term)) score += length >= 3 ? 0.8 : 0.2;
+    if (length >= 3 && paragraph.terms.has(term)) score += 1;
+  }
+  return score;
 }
+
+function qaMatchesRequestedFact(question, evidence) {
+  const changing = /(?:明年|明天|下周|未来|预计).{0,28}(?:会|将).{0,16}(?:涨|变|换|下雨|直播|赢|升|降)/u;
+  if (changing.test(question) && !evidence.some(e => /预计|计划|将于|通知/.test(e.text))) return false;
+  if (/票价|多少钱|收费多少|费用多少/.test(question) && !evidence.some(e => /票价|收费|费用|免费|\d+\s*元/.test(e.text))) return false;
+  return true;
+}
+
+function qaEvidence(question, rewrittenTerms = []) {
+  const query = String(question || '').trim();
+  const explicitId = BANK.items.find(item => query.toLowerCase().split(/[^a-z0-9_-]+/).includes(item.id.toLowerCase()))?.id;
+  const onlyId = explicitId && query.toLowerCase() === explicitId.toLowerCase();
+  const terms = qaQueryTerms(explicitId ? query.toLowerCase().replace(explicitId.toLowerCase(), '') : query);
+  if (!terms.length && !onlyId) return [];
+  const aliases = searchAliases(query);
+  const relatedTerms = !aliases.length && !onlyId ? qaRelatedTerms(query) : null;
+  const primary = searchRun(query, 'fwd', aliases);
+  const reverse = searchRun(query, 'rev', aliases);
+  const candidateRanks = new Map();
+  for (const rows of [primary, reverse]) {
+    rows.slice(0, 10).forEach(({item}, rank) => {
+      candidateRanks.set(item.id, (candidateRanks.get(item.id) || 0) + 2 / (rank + 2));
+    });
+  }
+  const normalizedTerms = terms.map(norm).filter(Boolean);
+  const canonical = aliases.map(alias => alias.split(/\s+/).map(norm));
+  const rewrites = rewrittenTerms.map(norm).filter(term => term.length >= 2);
+  const { df, N } = buildIndex();
+  const action = QA_ACTION.test(query);
+  const scored = [];
+  for (const paragraph of qaParagraphs()) {
+    const { itemId, matchText, matchTitle } = paragraph;
+    if (explicitId && itemId !== explicitId) continue;
+    let direct = 0;
+    let longHit = false;
+    const matching = [];
+    for (const token of normalizedTerms) {
+      const inText = matchText.includes(token), inTitle = matchTitle.includes(token);
+      if (!inText && !inTitle) continue;
+      const rarity = Math.log((N + 1) / ((df.get(token.slice(0, 2)) || 1) + 1));
+      const weight = token.length === 2 ? 0.18 : token.length === 3 ? 0.55 : 0.95;
+      matching.push({ token, strength: weight * (1 + 0.16 * rarity) * (inText ? 1 : 0.65) });
+      if (token.length >= 3) longHit = true;
+    }
+    matching.sort((a, b) => b.strength - a.strength);
+    const covered = [];
+    for (const { token, strength } of matching) {
+      if (covered.some(t => t.includes(token))) continue;
+      direct += strength;
+      covered.push(token);
+    }
+    const aliasTitle = canonical.some(words => words.every(word => matchTitle.includes(word)));
+    const aliasText = canonical.some(words => words.every(word => matchText.includes(word)));
+    const rewriteHit = rewrites.some(term => matchTitle.includes(term) || matchText.includes(term));
+    const relatedScore = qaRelatedScore(paragraph, relatedTerms);
+    if (!direct && !aliasTitle && !aliasText && !rewriteHit && !onlyId && !relatedScore) continue;
+    const rank = candidateRanks.get(itemId) || 0;
+    const strong = Boolean(onlyId || aliasTitle || aliasText || (longHit && direct >= 1.4 && rank >= 0.7));
+    const actionBonus = action && /联系|登记|转办|转交|上报|反馈|处理|办公室|邮箱/.test(paragraph.text) ? 0.55 : 0;
+    const lexicalScore = direct + (aliasTitle ? 3.2 : 0) + (aliasText ? 2.6 : 0) + (rewriteHit ? 1.45 : 0)
+      + ((direct >= 0.45 || aliasTitle || aliasText || rewriteHit) ? rank : 0) + (onlyId ? 5 : 0) + actionBonus;
+    const score = Math.max(lexicalScore, relatedScore * 0.94 + lexicalScore * 0.25);
+    scored.push({ ...paragraph, score, strong });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return qaPickEvidence(scored, query);
+}
+
+function qaPickEvidence(scored, question) {
+  const first = scored[0];
+  if (!first) return [];
+  const selected = [first];
+  const max = QA_CFG.maxEvidence;
+  const secondary = scored.filter(p => p.itemId === first.itemId && qaEvidenceKey(p) !== qaEvidenceKey(first));
+  // Keep the main evidence and reserve space for a relevant condition from the same entry.
+  if (first.strong && QA_CONDITION.test(question)) {
+    const condition = secondary.find(p => p.sec === 'special' && QA_LIMIT.test(p.text) && p.score >= first.score * 0.35);
+    if (condition) selected.push(condition);
+  }
+  const used = new Set(selected.map(qaEvidenceKey));
+  for (const p of scored) {
+    if (selected.length >= max) break;
+    if (used.has(qaEvidenceKey(p))) continue;
+    if (p.score < Math.max(1.4, first.score * 0.45)) break;
+    if (selected.filter(e => e.itemId === p.itemId).length >= 2) continue;
+    selected.push(p);
+    used.add(qaEvidenceKey(p));
+  }
+  return selected;
+}
+
+function qaEvidenceByTerms(terms, originalQ) { return qaEvidence(originalQ, terms); }
 
 /* 模型只收到用户问题，不收到任何内部资料 */
 async function qaRewriteQuery(question, signal) {
@@ -259,7 +303,7 @@ async function qaRewriteQuery(question, signal) {
     const j = await res.json();
     text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
   } else if (qaModelReady()) {
-    const it = cloudClient.llm.chat.completions.create({ model: QA_CFG.model, stream: true, temperature: 0,
+    const it = cloudClient.llm.chat.completions.create({ model: QA_CFG.model, stream: true, temperature: 0, signal,
       messages: [{ role: 'system', content: sys }, { role: 'user', content: question }] });
     for await (const chunk of it) {
       if (signal && signal.aborted) break;
@@ -272,15 +316,6 @@ async function qaRewriteQuery(question, signal) {
     .map(x => x.replace(/^[\s\-–*0-9.、]+/, '').trim())
     .filter(x => x.length >= 2 && x.length <= 30)
     .slice(0, 3);
-}
-
-function qaMergeEvidence(a, b) {
-  const map = new Map();
-  [...a, ...b].forEach(e => {
-    const old = map.get(e.pointId);
-    if (!old || old.score < e.score) map.set(e.pointId, e);
-  });
-  return [...map.values()].sort((x, y) => y.score - x.score).slice(0, QA_CFG.maxEvidence);
 }
 
 /* ---------- 自定义模型接口（DeepSeek 等 OpenAI 兼容端点） ---------- */
@@ -317,20 +352,24 @@ function qaHasCustomKey() {
   return c.mode === 'custom' && !!c.key;
 }
 
+function qaMessages(question, evidence) {
+  const system = '你是业务知识库检索助手。只能依据给出的段落回答。'
+    + '回答应包括简短结论以及会改变结论的条件、时限和例外。'
+    + '末行写「引用：」和用到的完整段落标识，例如 ITEM-001/answer:0，ITEM-002/special:1。'
+    + '证据不足、冲突或缺少必要事实时，只输出「知识库没有明确答案」。';
+  const context = evidence.map(e => `[${qaEvidenceKey(e)}] ${e.text}`).join('\n');
+  return [{ role: 'system', content: system }, { role: 'user', content: `问题：${question}\n\n证据：\n${context}` }];
+}
+
 async function qaAskCustom(question, evidence, signal) {
   const cfg = qaApiConfig();
   if (!cfg.key) throw new Error('未配置 API Key');
-  const sys = '你是校园安全业务知识库的检索助手。只能依据给定证据回答，不得补充证据之外的规则。'
-    + '输出三段：第一段「结论」一句话；第二段「适用条件」逐条列；第三段「引用」列出用到的段落 ID，格式 引用：answer:0, steps:1。'
-    + '把关键数字、时限、权限、禁止项和例外用 **双星号** 包裹，例如 **50单**、**23:00–08:00**、**必须**、**不得**。'
-    + '证据不足时只输出「知识库没有明确答案」。';
-  const ctx = evidence.map(e => `[${e.itemId} ${e.pointId}] ${e.text}`).join('\n');
   const res = await fetch(cfg.base.replace(/\/+$/, '') + '/chat/completions', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
     body: JSON.stringify({
       model: cfg.model, stream: true, temperature: 0.2,
-      messages: [{ role: 'system', content: sys }, { role: 'user', content: `问题：${question}\n\n证据：\n${ctx}` }]
+      messages: qaMessages(question, evidence)
     }),
     signal
   });
@@ -387,19 +426,23 @@ async function qaPingApi() {
 
 /* ---------- 三态判定 ---------- */
 function qaDecide(q, evidence) {
-  if (!evidence.length) return { state: 'none', evidence };
-  const top = evidence[0].score;
-  const asksCondition = /(算不算|是否|能不能|可不可以|需不需要|要不要|什么情况|哪些情况|如果|假如)/.test(q);
-  if (top < QA_CFG.minWeak) return { state: 'none', evidence };
-  if (top < QA_CFG.minGrounded) return { state: 'need', evidence, ask: asksCondition };
+  const top = evidence[0];
+  if (!top || top.score < 1.4) return { state: 'none', evidence: [] };
+  if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence)) return { state: 'need', evidence, ask: QA_CONDITION.test(q) };
   return { state: 'grounded', evidence };
 }
 
-/* ---------- 引用校验 ---------- */
-function qaValidCitations(list, evidence) {
-  const allow = new Set(evidence.map(e => e.pointId));
-  if (!Array.isArray(list)) return [];
-  return list.filter(id => allow.has(id));
+function qaParseModelAnswer(text, evidence) {
+  const trimmed = String(text || '').trim();
+  if (/^知识库没有明确答案[。！!]?$/u.test(trimmed)) return { state: 'none', answer: '', citations: [] };
+  const lines = trimmed.split(/\r?\n/);
+  const footer = lines.pop()?.match(/^\s*引用\s*[:：]\s*(.*)$/u);
+  const answer = lines.join('\n').trim();
+  if (!footer || !answer) return null;
+  const ids = footer[1].split(/[,，、;；\s]+/u).filter(Boolean);
+  const allowed = new Set(evidence.map(qaEvidenceKey));
+  if (!ids.length || ids.some(id => !allowed.has(id))) return null;
+  return { state: 'grounded', answer, citations: [...new Set(ids)] };
 }
 
 /* ---------- 模型通道（流式） ---------- */
@@ -415,13 +458,8 @@ function qaCustomReady() {
 async function qaAskModel(question, evidence, signal) {
   if (qaCustomReady()) return qaAskCustom(question, evidence, signal);
   if (!qaModelReady()) throw new Error('模型通道未初始化');
-  const sys = '你是校园安全业务知识库的检索助手。只能依据给定证据回答，不得补充证据之外的规则。'
-    + '输出三段：第一段「结论」一句话；第二段「适用条件」逐条列；第三段「引用」列出用到的段落 ID，格式 引用：answer:0, steps:1。'
-    + '把关键数字、时限、权限、禁止项和例外用 **双星号** 包裹，例如 **50单**、**23:00–08:00**、**必须**、**不得**。'
-    + '证据不足时只输出「知识库没有明确答案」。';
-  const ctx = evidence.map(e => `[${e.itemId} ${e.pointId}] ${e.text}`).join('\n');
-  const messages = [{ role: 'system', content: sys }, { role: 'user', content: `问题：${question}\n\n证据：\n${ctx}` }];
-  const it = cloudClient.llm.chat.completions.create({ model: QA_CFG.model, stream: true, messages, temperature: 0.2 });
+  const messages = qaMessages(question, evidence);
+  const it = cloudClient.llm.chat.completions.create({ model: QA_CFG.model, stream: true, messages, temperature: 0.2, signal });
   let buf = '';
   for await (const chunk of it) {
     if (signal && signal.aborted) throw new Error('已取消');
@@ -434,12 +472,23 @@ async function qaAskModel(question, evidence, signal) {
 
 /* ---------- 主流程 ---------- */
 function qaReset() {
+  qaIndex = null;
+  QA.seq++;
+  QA.lastAt = 0;
+  QA.rewritten = false;
+  QA.abort?.abort();
+  QA.abort = null;
   QA.q = ''; QA.result = null; QA.error = ''; QA.running = false; QA.mode = ''; QA.openPoint = null;
 }
 
 async function qaAsk(q) {
   const question = String(q || '').trim();
   if (!question) return;
+  if (question.length > 300) {
+    QA.error = '一次最多输入 300 字，请把问题分开提问。';
+    render();
+    return;
+  }
   const now = Date.now();
   if (now - QA.lastAt < QA_CFG.rateLimitMs) {
     QA.error = '操作太快，请稍后再试。'; render(); return;
@@ -466,65 +515,67 @@ async function qaAsk(q) {
     }
   }
 
-  let evidence = qaEvidence(question);
-  let decided = qaDecide(question, evidence);
+  let decided = qaDecide(question, qaEvidence(question));
   QA.rewritten = false;
+  const modelReady = qaEnabled() && (qaModelReady() || qaCustomReady());
 
-  /* 弱命中时用模型把问题改写成检索词，再检索同一份已审核清单 */
-  if (decided.state !== 'grounded' && (qaCustomReady() || qaModelReady()) && ctrl && !ctrl.signal.aborted) {
-    const rewriteCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const rewriteTimer = setTimeout(() => { try { rewriteCtrl && rewriteCtrl.abort(); } catch (e) { } }, 9000);
+  if (decided.state !== 'grounded' && modelReady && ctrl && !ctrl.signal.aborted) {
+    const rewriteCtrl = new AbortController();
+    const cancelRewrite = () => rewriteCtrl.abort();
+    ctrl.signal.addEventListener('abort', cancelRewrite, { once: true });
+    const timer = setTimeout(cancelRewrite, 9000);
     try {
-      const terms = await qaRewriteQuery(question, rewriteCtrl ? rewriteCtrl.signal : null);
+      const terms = await qaRewriteQuery(question, rewriteCtrl.signal);
       if (seq !== QA.seq) return;
-      clearTimeout(rewriteTimer);
       if (terms.length) {
-        const extra = qaEvidenceByTerms(terms, question);
-        const merged = qaMergeEvidence(evidence, extra);
-        if (merged.length > evidence.length || (merged[0] && evidence[0] && merged[0].score > evidence[0].score)) {
-          evidence = merged;
-          decided = qaDecide(question, evidence);
+        const reranked = qaDecide(question, qaEvidenceByTerms(terms, question));
+        if ((reranked.evidence[0]?.score || 0) > (decided.evidence[0]?.score || 0)) {
+          decided = reranked;
           QA.rewritten = true;
         }
       }
     } catch (e) {
-      clearTimeout(rewriteTimer);
-      /* 改写失败不改变原结果，继续回答流程 */
+      if (seq !== QA.seq) return;
+    } finally {
+      clearTimeout(timer);
+      ctrl.signal.removeEventListener('abort', cancelRewrite);
     }
   }
 
-  /* 未开通模型时：直接给本地检索参考，不伪装成 AI 回答 */
-  if (!qaEnabled() || (!qaModelReady() && !qaCustomReady())) {
-    QA.running = false;
+  const showLocal = () => {
     QA.mode = 'local';
-    QA.result = { state: decided.state, evidence, answer: '', citations: evidence.map(e => e.pointId), local: true, ask: decided.ask };
+    QA.result = { ...decided, answer: '', citations: [], local: true };
+  };
+  if (!modelReady || decided.state !== 'grounded') {
+    showLocal();
+    QA.running = false;
     render();
     return;
   }
 
-  const timer = setTimeout(() => { if (ctrl) { try { ctrl.abort(); } catch (e) { } } }, QA_CFG.timeoutMs);
+  const timer = setTimeout(() => ctrl?.abort(), QA_CFG.timeoutMs);
   try {
-    const text = await qaAskModel(question, evidence, ctrl ? ctrl.signal : null);
-    if (seq !== QA.seq) return;                 /* 丢弃迟到响应 */
-    clearTimeout(timer);
-    const cites = qaValidCitations((text.match(/(?:answer|steps|special):\d+/g) || []), evidence);
-    let state = decided.state;
-    if (/知识库没有明确答案/.test(text)) state = 'none';
-    else if (cites.length || text.length > 30) state = 'grounded';
-    QA.result = { state, evidence, answer: text, citations: cites, local: false, ask: decided.ask };
-    QA.running = false;
-    QA.mode = 'model';
+    const raw = await qaAskModel(question, decided.evidence, ctrl?.signal);
+    if (seq !== QA.seq) return;
+    const parsed = ctrl?.signal.aborted ? null : qaParseModelAnswer(raw, decided.evidence);
+    if (!parsed) {
+      showLocal();
+      QA.error = '模型未提供可核对的引用，以下为本地检索参考。';
+    } else {
+      QA.result = { ...parsed, evidence: parsed.state === 'none' ? [] : decided.evidence, local: false };
+      QA.mode = 'model';
+    }
   } catch (e) {
     if (seq !== QA.seq) return;
-    clearTimeout(timer);
-    QA.running = false;
-    QA.mode = 'local';
+    showLocal();
     QA.modelState = /403|capability_disabled|未开通/.test(String(e && e.message)) ? 'disabled' : QA.modelState;
     QA.error = QA.modelState === 'disabled'
       ? '模型通道未开通（403），以下为本地检索参考。'
       : '模型调用失败，以下为本地检索参考。';
-    QA.result = { state: decided.state, evidence, answer: '', citations: evidence.map(e => e.pointId), local: true, ask: decided.ask };
+  } finally {
+    clearTimeout(timer);
   }
+  QA.running = false;
   render();
 }
 
@@ -566,7 +617,7 @@ function qaPanelHTML() {
       <p class="muted small" style="margin-top:4px">描述现场情况，给出结论、适用条件与可核对的原文段落。</p></div>
     </div>
     <div class="qa-input">
-      <textarea id="qaQ" rows="3" placeholder="例如：有客人到了，名单上查不到，该找谁？">${esc(QA.q)}</textarea>
+      <textarea id="qaQ" rows="3" maxlength="300" placeholder="例如：有客人到了，名单上查不到，该找谁？">${esc(QA.q)}</textarea>
       <div class="row wrap" style="margin-top:10px">
         <button class="btn btn-primary" data-act="qaAsk" ${QA.running ? 'disabled' : ''}>${QA.running ? '回答中…' : '提问'}</button>
         ${QA.running ? '<button class="btn btn-ghost" data-act="qaCancel">取消</button>' : ''}
@@ -597,16 +648,6 @@ function qaPanelHTML() {
   </section>`;
 }
 
-function qaCleanAnswer(text) {
-  /* 去掉模型回写的内部引用行（依据已在下方列出）与多余空行 */
-  return String(text || '')
-    .split('\n')
-    .filter(l => !/^\s*引用\s*[:：]/.test(l))
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
 function qaRich(text) {
   const NUM = /(\d{1,4}(?:[:：]\d{2})?(?:\s*[–\-~至]\s*\d{1,4}(?:[:：]\d{2})?)?\s*(?:元|单|名|天|小时|分钟|米|个|次|处|层|周|个月|年))/g;
   const KEY = /(必须|不得|严禁|禁止|仅限|不超过|最多|至少|除外|需先|须先)/g;
@@ -626,21 +667,23 @@ function qaRich(text) {
 function qaResultHTML(r) {
   const ev = r.evidence || [];
   const cite = new Set(r.citations || []);
-  const showState = r.state !== 'grounded';
+  const showState = r.local || r.state !== 'grounded';
+  const stateLabel = r.local && r.state === 'grounded' ? '找到相关段落'
+    : r.state === 'need' && !r.ask ? '资料不足' : qaStateLabel(r.state);
   return `
   <div class="qa-result">
     ${showState ? `<div class="row wrap" style="gap:8px;margin-bottom:10px">
-      <span class="chip ${r.state === 'need' ? 'chip-warn' : ''}">${esc(qaStateLabel(r.state))}</span>
+      <span class="chip ${r.state === 'need' ? 'chip-warn' : ''}">${esc(stateLabel)}</span>
       ${r.local ? '<span class="chip sm">本地检索</span>' : ''}
     </div>` : ''}
-    ${r.answer ? `<div class="qa-answer">${qaRich(qaCleanAnswer(r.answer))}</div>` : ''}
-    ${r.state === 'need' && r.ask ? '<p class="small" style="margin-top:10px"><b>请先确认：</b>是否已确认、由谁批准、人数与时段——这些会改变结论。</p>' : ''}
+    ${r.answer ? `<div class="qa-answer">${qaRich(r.answer)}</div>` : ''}
+    ${r.state === 'need' && r.ask ? '<p class="small" style="margin-top:10px">请补充与这件事有关的对象、条件或时间，再试一次。</p>' : ''}
     ${r.state === 'none' ? '<p class="small" style="margin-top:10px">资料里没有直接对应的规则。换个说法，或用下方普通检索按关键词查找。</p>' : ''}
     ${ev.length ? `
     <div class="qa-ev">
-      <div class="block-h">依据段落 <span class="sub">共 ${ev.length} 段 · 点击打开原文并定位</span></div>
+      <div class="block-h">${r.state === 'grounded' ? '依据段落' : '待核对段落'} <span class="sub">共 ${ev.length} 段 · 点击打开原文并定位</span></div>
       <ul class="qa-ev-list">
-        ${ev.map(e => `<li class="${cite.has(e.pointId) ? 'cited' : ''}">
+        ${ev.map(e => `<li class="${cite.has(qaEvidenceKey(e)) ? 'cited' : ''}">
           <button class="qa-ev-btn" data-act="qaOpenRef" data-id="${esc(e.itemId)}" data-pt="${esc(e.pointId)}">
             <span class="qa-ev-head"><span class="q-id">${esc(e.itemId)}</span><span class="qa-ev-m">${esc(e.pointId)}</span></span>
             <span class="qa-ev-t">${esc(e.text)}</span>

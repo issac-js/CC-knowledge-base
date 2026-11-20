@@ -1,5 +1,5 @@
 /* Learning records stay local unless the user explicitly enables cloud learning sync. */
-const APP_VERSION = '2.9.0';
+const APP_VERSION = '2.9.1';
 const MAX_ATTEMPTS = 5000;
 function emptyLearning() { return { attempts: [], schedule: {} }; }
 function learningState() { return PH.learning || (PH.learning = emptyLearning()); }
@@ -130,6 +130,7 @@ function restoreBackup(j) {
  if(!Object.keys(values).length)throw new Error('备份里没有可恢复的内容');
  values[LS.session]=null;commitStorage(values,'恢复备份');storageBlocked=false;
  BANK=bank;PH=values[LS.progress]||PH;ST=values[LS.settings]||ST;SES=null;scenarioState=null;saveScenario();quickInvalidate();arenaInvalidate();SIDX=null;
+ if(j.bank)qaReset();
  Object.keys(TOPIC_MAP).forEach(k=>delete TOPIC_MAP[k]);BANK.topics.forEach(t=>{TOPIC_MAP[t.id]=t;});
 }
 function learningAction(act) {

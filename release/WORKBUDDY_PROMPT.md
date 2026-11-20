@@ -1,45 +1,25 @@
-请在原WorkBuddy应用完成v2.6.2更新机制修复的构建、验收和发布。我授权你在全部必需检查通过后发布；失败停在待发布，不绕过保护。
+# WorkBuddy 发布提示词 · v2.9.1 检索改进
 
-仓库：issac-js/CC-knowledge-base
-目标分支：fix/safe-app-update
-基线：chore/sync-source-v2.6.1，73d2fad3e81c12f938c7ca0875dd6fcc5bcec0b6
-目标版本：2.6.2
-原应用：wbapp_c671AdRa9izmrmbo7R72eu
+请在原 E118 知识库应用完成 v2.9.1 的验收与发布。仓库为 `issac-js/CC-knowledge-base`，目标分支为 `fix/knowledge-retrieval`，源码基线为线上 v2.9.0 对应的 `feat/knowledge-qa@2a8ae36`。
 
-本次只改更新检测和草稿保护。保留原应用、原域名、账号、133条完整知识库、全部本地私有编辑成果和学习记录。不改题目口径、判分算法、FSRS或SQL，不新建应用，不合并main。
+1. 核对线上版本及本机工作区，备份当前代码、私有题库和侧车、学习备份及线上配套的 `index.html` 与 `version.json`。安全合入目标分支并保留本地改动。若实际生产基线已有更新，先确认差异与兼容性，保留更新的内容。
+2. 使用本机现有 166 条完整业务库。沿用上一版真实生产构建的侧车组合和知识口径。保持现有模型通道和访问权限。避免把私有题库、侧车、测试问句、构建后的生产 HTML 或学习备份推到 GitHub。
 
-1. 保存当前实际在线HTML及版本文件作为回滚，记录SHA-256；导出完整学习JSON，备份build/data.json和现有build/quick.*。先检查本地改动，再安全拉取/合并目标分支，禁止reset/clean丢失本地内容。以当前真实工作区为准；若版本或条目数已超出2.6.1/133，先保留并核对差异，不能降级覆盖。
+```bash
+python tools/check.py
+python build.py --require-full --expected-count 166 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress
+```
 
-2. 阅读docs/SAFE_UPDATE.md和release/WORKBUDDY_HANDOFF.md。完整题库、生成题、学习备份和生产HTML不得推送GitHub。本次不重新编写或批量批准题目，使用本机既有已核定的133条内容和侧车。
+如果上一版直接使用含全部已审题的完整题库，按实际构建方式提供侧车文件，保留所有 `--require-*` 和压缩参数。生产条数应以实际内容清单和上一版产物为准。仓库的 8 条样例包仅用于测试。
 
-3. 在隔离样例/合成数据中运行检查：
-   python tools/check.py
-   node tests/browser.cjs
-   node tests/quick-browser.cjs
-   node tests/generated-browser.cjs
-   node tests/plain-browser.cjs
-   node tests/arena-browser.cjs
-   node tests/update-browser.cjs
-   浏览器工具可用PLAYWRIGHT_MODULE/CHROMIUM_PATH指定。不用个人生产记录制造测试数据，也不调用生产云表做故障测试。
+3. 用合成数据跑 `node tests/qa-browser.cjs` 及原学习、快练、白话题、生成题、练习场和更新浏览器回归。评测工具可跑两份本地 HTML，外部请求会被拦截。题集留在本机，使用未参与调参的问题，覆盖常用口语问法、易混条目、条件/权限/例外、资料不足和跨条目引用。
 
-4. 使用本地完整库和现有有效侧车构建候选：
-   python build.py --require-full --expected-count 133 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress
-   不更改原始内容、不去掉任何require门禁。之前生产若未加载可选原文生成包，可仅省略--quick-bank及其路径，其他参数保留。缺库、缺侧车或验证失败就停止并说明，不能拿样例包覆盖线上。
+```bash
+node tools/eval_retrieval.cjs 本地验收题集.json 上版备份.html dist/index.html
+```
 
-5. 核对同一次构建的dist/index.html及dist/version.json：
-   - APP_VERSION=2.6.2，真实题库仍133条/8主题，原始题库SHA未改变，白话及原文题量沿用现有真实内容，实际统计后报告。
-   - 版本文件version=2.6.2；buildId与HTML的BUILD_ID一致；sha256、bytes分别与实际HTML摘要和字节数一致。
-   - 同大小新构建可提示更新；同一构建不提示。版本请求保留原访问参数，不依赖Content-Length，也不使用旧HEAD回退。
-   - HTML回落页、403/错误JSON、离线或版本文件不可读时，当前页不被强制刷新。
-   - 仅在隔离浏览器/测试资料中模拟主刷题、快练、情境、练习场存储失败：点击更新停止导航，当前输入保留且可导出。不要破坏个人生产记录或真实存储来制造故障。
-   - 正常存储时，未到500ms的主刷题输入能保存；等待版本确认期间继续输入，最后文字也能恢复。未提交订正、情境重答、快练选择与练习场草稿都得到保护；不自动提交或改成绩。
-   - 若题目变化导致旧轮失效，数据页仍能导出更新前的旧题和选择；不把旧答案套给新题。副本仅当前标签页暂存，不能代替完整备份。
-   - 390/320宽、横屏、深浅色无溢出，更新条不压住底部导航，输入仍16px；原iOS分享/PDF/安全区路径保持。真机项目不能代测时如实标未验证。
+题集每行对象含 `question` 和 `expectedItems`。库内无答案时 `expectedItems` 为 `[]`。需要逐段核对的题可设 `requiredRefs`，格式如 `SYN-001/answer:0`。记录正反向首条和前三命中、问答证据命中、必要段落齐全率及无答案误判。对比同一份题库，前三召回应持平或提升，无答案误判应持平或减少。数字、权限和例外的失败逐条复核后再发布。
 
-6. 保存候选HTML摘要、Git提交、实际产物/版本信息和回滚路径。用户初次从旧版升级时，先完成当前作答或复制未提交文字并导出完整备份，再用保留sharecode、带新v构建号参数的原链接重开并核对版本，不清空网站数据；旧标签不会在加载新版前自动获得新的保护。
-
-7. 全部必需检查通过后，将同一构建的index.html和version.json一起发布到原应用。不能只发布HTML或发布来自不同构建的版本文件。GitHub交付ZIP只有8条样例，不直接发布其index.html。
-
-8. 发布后用原真实链接及带原访问参数的/version.json复核版本和构建号/摘要。确认正常加载、133条、核心入口及更新检测；不登录个人账号做故障注入。版本文件与HTML不一致或核心回归时立即恢复上次配套HTML/版本文件，并保留新版备份；本次没有SQL可回滚。
-
-最终回复：发布链接、版本、Git SHA、实际HTML SHA-256、manifest buildId、真实条目/题量、通过/失败/未验证项和回滚位置。不要公开内部题文、联系方式、草稿或学习记录。
+4. 在隔离浏览器验收同条数换库后检索新资料、跨条目 `answer:0` 只标亮对应条目、证据不足时不生成业务结论、模型回复缺少有效引用时退回本地参考。使用已获准的模型通道与合成问句，复核模型遵循 `条目ID/段落ID` 引用格式。真实业务模型验收只用获准资料，分别记录模型实测与模拟结果。模型通道不可用时，验证本地参考路径并据实记录，保留当前开放范围。手机回归检查窄屏与横屏下的检索、打开出处和返回。
+5. 核对 166 条、1610 段、5437 道来源绑定题或实际已核实的更新基线。检查原始题库摘要及业务内容保持，确认生成的 `index.html` 与 `version.json` 来自同一构建，两者构建号一致，版本文件的字节数和 SHA-256 与实际 HTML 相符。核心验收通过后，将两个文件配套发布到现有应用 `wbapp_c671AdRa9izmrmbo7R72eu`。模型权限、数据库和账号沿用现行配置。
+6. 线上用原访问链接和带原访问参数的 `version.json` 复核版本、构建号、题库数量。用获准账号抽查检索、出处定位和模型回答或本地参考。核心回归时停在候选，已发布则用上版配套文件回滚。最终汇报 Git 提交、版本、实际题库数量、改动前后评测、模型实测范围、配套产物摘要及回滚位置。

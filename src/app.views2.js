@@ -91,7 +91,7 @@ function gramSet(s) {
   return out;
 }
 function buildIndex(force) {
-  if (SIDX && !force) return SIDX;
+  if (SIDX?.bank === BANK && !force) return SIDX;
   const docs = BANK.items.map(item => {
     const fields = {
       title: item.title,
@@ -111,7 +111,7 @@ function buildIndex(force) {
   });
   const df = new Map();
   docs.forEach(d => d.all.forEach(g => df.set(g, (df.get(g) || 0) + 1)));
-  SIDX = { docs, df, N: docs.length };
+  SIDX = { bank: BANK, docs, df, N: docs.length };
   return SIDX;
 }
 
@@ -139,7 +139,7 @@ function exactRows(q, W) {
   return rows.slice(0, 20);
 }
 
-function searchRun(q, mode) {
+function searchLexical(q, mode) {
   const idx = buildIndex();
   const terms = searchTerms(q);
   if (!terms.length) return [];
@@ -201,6 +201,52 @@ function searchRun(q, mode) {
   });
   rows.sort((a, b) => b.score - a.score);
   return rows.slice(0, 20);
+}
+
+// Narrow intent aliases keep nearby procedures (e.g. losing vs finding a card) separate.
+function searchAliases(q) {
+  const text = String(q || '').normalize('NFKC').toLowerCase();
+  const aliases = [];
+  const add = (key, pattern) => { if (pattern.test(text)) aliases.push(key); };
+  const card = /校园卡|学生卡|学生证|身份卡/.test(text);
+  const found = /捡到|拾到|拾获|捡了|拾得|捡着/.test(text);
+  if (card && found) aliases.push('遗失校园卡');
+  else if (card && /丢了|丢失|遗失|挂失|补卡|补办|重新领/.test(text)) aliases.push('校园卡补办');
+  if (card && /刷不开|刷不了|刷不出|刷卡没反应|刷不进去|失效|刷卡失败|刷卡不成功|无法刷卡|突然不能刷/.test(text)) aliases.push('校园卡失效');
+  if (!card && found && /物品|东西|包|伞/.test(text)) aliases.push('失物招领');
+  const visitor = /访客|来访|来客|客人|访校|参观|朋友.*来|亲友|家里人|家属|家长/.test(text);
+  if (visitor && /访客|进校|进校园|入校|预约|报备|登记|名单|刷不进/.test(text)) {
+    aliases.push(/宿舍|住的楼|住宿楼|寝室/.test(text) ? '宿舍访客' : '访客预约');
+  }
+  add('机动车停车证', /停车(通行|许可证|证)|机动车.*(停放|许可)|私家车.*停车证/);
+  add('校园班车', /接驳车|校车|校园班车|班车|穿梭巴士/);
+  add('图书馆联系', /图书馆.*(联系|电话|邮箱)|借书的地方|图书馆.*找谁/);
+  add('IT 技术支持', /校园(网|网络|无线).{0,10}(连不上|用不了|不通|断了)|(?:连不上|无法连接).{0,10}校园(网|无线)|(?:校园|学校).{0,10}(?:wi[ -]?fi|无线网).{0,12}(?:断|连不上|报修)|it.{0,6}(支持|报修|联系)/);
+  add('宿舍管理联系', /(?:管理|负责).{0,3}宿舍.{0,5}(?:部门|办公室|老师)|宿管.{0,6}(?:联系|电话|找谁)|住宿.{0,6}(?:管理|联系|找谁)/);
+  add('光污染', /光污染|光害|广告屏.{0,8}(太亮|刺眼|眩光)|(?:广告牌|灯箱).{0,6}(?:刺眼|晃眼)/);
+  add('Workday 报销', /workday.{0,14}报销|(?:先)?垫.{0,4}(钱|款).{0,25}(费用|报销|报回来)/);
+  return [...new Set(aliases)].slice(0, 3);
+}
+
+function searchRun(q, mode, aliases = searchAliases(q)) {
+  const query = String(q || '').trim();
+  const exactId = buildIndex().docs.find(({ item }) => item.id.toLowerCase() === query.toLowerCase());
+  if (exactId) return [{ item: exactId.item, fields: exactId.fields, score: 100, best: { f: 'question' } }];
+  const original = searchLexical(query, mode);
+  if (!aliases.length || original[0]?.item.title.includes(query)) return original;
+  const merged = new Map();
+  const add = (rows, weight) => rows.forEach((row, rank) => {
+    const prior = merged.get(row.item.id);
+    const votes = weight / (rank + 3);
+    if (prior) prior.votes += votes;
+    else merged.set(row.item.id, { row, votes });
+  });
+  add(original, 1);
+  for (const alias of aliases) {
+    const rows = searchLexical(alias, mode);
+    add(rows, 1.25);
+  }
+  return [...merged.values()].sort((a, b) => b.votes - a.votes).slice(0, 20).map(x => x.row);
 }
 
 function snippet(text, terms, idx) {

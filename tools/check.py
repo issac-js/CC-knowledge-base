@@ -23,7 +23,7 @@ def main():
         js.write_text(app, encoding='utf-8')
         run('node', '--check', str(js))
     assert (ROOT / 'dist/index.html').read_bytes() == (ROOT / 'E118指挥中心业务知识库.html').read_bytes()
-    run('node', '--test', 'tests/core.cjs','tests/arena.cjs','tests/update.cjs')
+    run('node', '--test', 'tests/core.cjs','tests/arena.cjs','tests/update.cjs','tests/retrieval.cjs')
     run('python', 'tests/build_guards.py')
     run('python', 'tests/quick_bank_test.py')
     run('python','tests/plain_questions_test.py')
