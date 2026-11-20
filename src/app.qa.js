@@ -106,6 +106,7 @@ const QA_SYNONYMS = [
   ['证件', '无犯罪记录', '护照', '签证'],
   ['请假', '休学', '实习', '宿舍入住', '退宿'],
   ['无人机', '无人驾驶', '飞行', '空域', '管制空域', 'UOM', '起飞', '降落', '航拍'],
+  ['光污染', '光害', '广告屏', '广告牌', '灯箱', '媒体立面墙', '玻璃幕墙', '反光', '刺眼', '强光', '眩光', '夜间照明'],
   ['宠物', '养宠', '猫', '狗', '动物入园'],
   ['报告', '会议', '值班', '交接班', '带班']
 ];
@@ -172,10 +173,10 @@ function qaEvidence(q) {
     .map(p => ({ p, s: qaScore(p, terms, q) }))
     .filter(x => x.s > 0)
     .sort((a, b) => b.s - a.s);
-  return qaPickEvidence(scored);
+  return qaPickEvidence(scored, q);
 }
 
-function qaPickEvidence(scored) {
+function qaPickEvidence(scored, q) {
   const picked = [];
   const seenItem = {};
   for (const x of scored) {
@@ -183,6 +184,21 @@ function qaPickEvidence(scored) {
     seenItem[x.p.itemId] = (seenItem[x.p.itemId] || 0) + 1;
     if (seenItem[x.p.itemId] > 2) continue;
     picked.push({ itemId: x.p.itemId, title: x.p.title, pointId: x.p.pointId, text: x.p.text, score: Math.round(x.s * 10) / 10 });
+  }
+  /* 问「找谁 / 投诉 / 怎么办」时，在首选条目内补一段处置口径，替换末位证据 */
+  const INTENT = /(找谁|投诉|怎么办|怎么处理|如何处理|联系|上报|举报|报警)/;
+  const DISPOSE = /(联系|转办|转属地|转交|上报|举报|处置|部门|城管|公安|值班|反馈|处理)/;
+  if (picked.length && INTENT.test(String(q || ''))) {
+    const main = picked[0].itemId;
+    const cand = scored
+      .filter(x => x.p.itemId === main && DISPOSE.test(x.p.text) && x.s > 0)
+      .sort((a, b) => b.s - a.s)[0];
+    if (cand && !picked.some(x => x.pointId === cand.p.pointId)) {
+      picked[picked.length - 1] = {
+        itemId: cand.p.itemId, title: cand.p.title, pointId: cand.p.pointId,
+        text: cand.p.text, score: Math.round(cand.s * 10) / 10
+      };
+    }
   }
   return picked;
 }
@@ -204,7 +220,7 @@ function qaEvidenceByTerms(terms, originalQ) {
     .map(p => ({ p, s: qaScore(p, [...all], originalQ) }))
     .filter(x => x.s > 0)
     .sort((a, b) => b.s - a.s);
-  return qaPickEvidence(scored);
+  return qaPickEvidence(scored, originalQ);
 }
 
 /* 模型只收到用户问题，不收到任何内部资料 */
