@@ -453,6 +453,22 @@ html[data-theme="dark"] mark{background:var(--brand-soft); background:color-mix(
   .toast-wrap{bottom:calc(78px + env(safe-area-inset-bottom))}
   .foot{padding:0 14px 90px}
 }
+/* iOS/Android 触摸目标：HIG 建议 >=44px，仅移动端生效 */
+@media (max-width:900px){
+  .icon-btn{min-width:44px;min-height:44px}
+  .tabbar button,button.tab{min-height:44px}
+  .btn{min-height:44px}
+  .seg button{min-height:44px;padding-left:14px;padding-right:14px}
+}
+@media (max-width:700px){
+  .icon-btn{min-width:44px;min-height:44px}
+  .seg button{min-height:44px;padding-left:14px;padding-right:14px}
+  .btn{min-height:44px;padding-top:11px;padding-bottom:11px}
+  .btn-sm{min-height:44px}
+  .chip,.lib-cat button,.hot-word button,.hotword button,[data-hot],.quick-filter button{min-height:36px;padding-top:8px;padding-bottom:8px}
+  .tabbar button{min-height:44px;padding-top:8px;padding-bottom:8px}
+  . lib-row button,.lib-row .btn{min-height:44px}
+}
 @media (hover:none){
   .kbd-hint{display:none}
 }
