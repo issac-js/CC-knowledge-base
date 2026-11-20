@@ -104,16 +104,24 @@ const QA_SYNONYMS = [
   ['盗窃', '被偷', '偷东西', '职务侵占'],
   ['骚扰', '性骚扰', '隐私', '信息泄露'],
   ['证件', '无犯罪记录', '护照', '签证'],
-  ['请假', '休学', '实习', '宿舍入住', '退宿']
+  ['请假', '休学', '实习', '宿舍入住', '退宿'],
+  ['无人机', '无人驾驶', '飞行', '空域', '管制空域', 'UOM', '起飞', '降落', '航拍'],
+  ['宠物', '养宠', '猫', '狗', '动物入园'],
+  ['报告', '会议', '值班', '交接班', '带班']
 ];
 
 function qaExpandTerms(q) {
   const terms = new Set();
   const base = String(q || '').toLowerCase();
   if (!base.trim()) return [];
-  /* 原文里出现过的连续中文片段与英文/数字 */
+  /* 英文/数字按整词；中文按「整串 + 2-gram + 3-gram」切分，避免整句无法匹配 */
   const raw = base.match(/[a-z0-9]{2,}|[\u4e00-\u9fa5]{2,}/g) || [];
-  raw.forEach(t => terms.add(t));
+  raw.forEach(t => {
+    if (/^[a-z0-9]+$/i.test(t)) { terms.add(t); return; }
+    terms.add(t);
+    for (let i = 0; i < t.length - 1; i++) terms.add(t.slice(i, i + 2));
+    for (let i = 0; i < t.length - 2; i++) terms.add(t.slice(i, i + 3));
+  });
   QA_SYNONYMS.forEach(group => {
     const hit = group.some(w => base.indexOf(w.toLowerCase()) >= 0);
     if (hit) group.forEach(w => terms.add(w));
@@ -146,8 +154,10 @@ function qaScore(p, terms, q) {
   terms.forEach(term => {
     const w = term.toLowerCase();
     if (w.length < 2) return;
-    if (t.indexOf(w) >= 0) s += w.length >= 4 ? 1.6 : 1.1;
-    if (p.title.toLowerCase().indexOf(w) >= 0) s += 0.8;
+    let wgt = w.length >= 4 ? 1.6 : (w.length === 3 ? 1.0 : 0.3);
+    if (QA_SYNONYMS.some(g => g.indexOf(w) >= 0)) wgt += 0.7;
+    if (t.indexOf(w) >= 0) s += wgt;
+    if (p.title.toLowerCase().indexOf(w) >= 0) s += w.length >= 3 ? 0.8 : 0.2;
   });
   /* 关键数字命中加权 */
   const nums = String(q).match(/\d{2,4}/g) || [];
