@@ -417,7 +417,18 @@ function qaEvidence(question, rewrittenTerms = []) {
     scored.push({ ...paragraph, score, strong });
   }
   scored.sort((a, b) => b.score - a.score);
+  if (!explicitId) qaFollowReference(scored);
   return qaSupplementEvidence(qaPickEvidence(scored, query), terms, query, purpose);
+}
+
+function qaFollowReference(scored) {
+  const first = scored[0];
+  if (!first?.strong) return;
+  const reference = first.text.match(/^[^。！？；\n，,]{0,100}(?:流程|规则|说明|联系方式)(?:可)?(?:参见|详见|请查阅)\s*[「《]?([A-Za-z0-9_-]{1,32})[」》]?[。！？\s]*$/u)?.[1];
+  if (!reference) return;
+  const index = scored.findIndex(p => p.itemId.toLowerCase() === reference.toLowerCase()
+    && p.itemId !== first.itemId && p.strong && p.score >= first.score * 0.65);
+  if (index > 0) scored.unshift(scored.splice(index, 1)[0]);
 }
 
 function qaPickEvidence(scored, question) {

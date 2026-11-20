@@ -115,25 +115,31 @@ function buildIndex(force) {
   return SIDX;
 }
 
-function exactRows(q, W) {
+function exactRows(q, W, numeric = false) {
   const idx = buildIndex();
   const terms = searchTerms(q).map(t => t.toLowerCase());
+  const number = numeric ? new RegExp(`(?:^|[^0-9])${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![0-9])`) : null;
+  const matches = (value, term) => number ? number.test(value.normalize('NFKC').replace(/[—–−]/g, '-'))
+    : value.toLowerCase().includes(term);
   const rows = [];
   idx.docs.forEach(d => {
     let score = 0, bestField = null, bestVal = 0;
-    let hit = false;
+    let hit = false, matchAt = 0;
     terms.forEach(t => {
       Object.keys(d.fields).forEach(f => {
-        if (d.fields[f].toLowerCase().indexOf(t) >= 0) {
+        if (matches(d.fields[f], t)) {
           hit = true;
           score += W[f] * 1.4;
-          if (W[f] > bestVal) { bestVal = W[f]; bestField = f; }
+          if (W[f] > bestVal) {
+            bestVal = W[f]; bestField = f;
+            if (number) matchAt = d.fields[f].normalize('NFKC').replace(/[—–−]/g, '-').search(number);
+          }
         }
       });
     });
     if (!hit) return;
-    if (d.fields.title.toLowerCase().indexOf(terms[0]) >= 0) score += 10;
-    rows.push({ item: d.item, score, best: { f: bestField || 'answer' }, fields: d.fields });
+    if (matches(d.fields.title, terms[0])) score += 10;
+    rows.push({ item: d.item, score, best: { f: bestField || 'answer', idx: matchAt }, fields: d.fields });
   });
   rows.sort((a, b) => b.score - a.score);
   return rows.slice(0, 20);
@@ -144,13 +150,10 @@ function searchLexical(q, mode) {
   const terms = searchTerms(q);
   if (!terms.length) return [];
   const W = mode === 'rev' ? REV_W : FWD_W;
-  const raw = q.trim();
+  const raw = q.trim().normalize('NFKC').replace(/[—–−]/g, '-');
 
   // 纯数字/时间/编号：只做精确子串匹配，避免 “23:00” 被电话号里的 23/00 干扰
-  if (/^[\d:：\-—+.\s/]{2,}$/.test(raw)) {
-    const rows = exactRows(raw.replace(/：/g, ':'), W);
-    if (rows.length) return rows;
-  }
+  if (/^[+-]?(?:\d{2,}|\d+(?:[.:/-]\d+)+)$/.test(raw)) return exactRows(raw, W, true);
   // 纯英文/缩写（AED、Lenel、Cost Center）：精确匹配优先，命中不足再退回模糊
   if (/^[A-Za-z0-9\-. _/&]{2,}$/.test(raw)) {
     const rows = exactRows(raw, W);
@@ -212,6 +215,7 @@ function searchAliases(q) {
   const found = /捡到|拾到|拾获|捡了|拾得|捡着/.test(text);
   const dormNoCard = /宿舍|寝室/.test(text) && /未带.{0,4}卡|(?:忘带|没带|没拿).{0,4}卡/.test(text);
   if (dormNoCard) aliases.push('宿舍 未带卡');
+  else if (card && /自助(?:智能)?(?:服务)?机/.test(text)) aliases.push('校园卡自助智能服务机');
   else if (card && found) aliases.push('遗失校园卡');
   else if (card && /丢了|丢失|遗失|挂失|补卡|补办|重新领/.test(text)) aliases.push('校园卡补办');
   if (card && /刷不开|刷不了|刷不出|刷卡没反应|刷不进去|失效|刷卡失败|刷卡不成功|无法刷卡|突然不能刷/.test(text)) aliases.push('校园卡失效');
@@ -223,7 +227,8 @@ function searchAliases(q) {
     aliases.push(/宿舍|住的楼|住宿楼|寝室/.test(text) ? '宿舍访客' : '访客预约');
   }
   add('机动车停车证', /停车(通行|许可证|证)|机动车.*(停放|许可)|私家车.*停车证/);
-  add('校园班车', /接驳车|校车|校园班车|班车|穿梭巴士/);
+  const shuttle = /接驳车|校车|校园班车|班车|穿梭巴士/.test(text);
+  if (shuttle) aliases.push(/联系|电话|邮箱|找.{0,8}部门|部门.{0,8}负责/.test(text) ? '班车 联系方式' : '校园班车');
   add('图书馆联系', /图书馆.*(联系|电话|邮箱)|借书的地方|图书馆.*找谁/);
   add('IT 技术支持', /校园(网|网络|无线).{0,10}(连不上|用不了|不通|断了)|(?:连不上|无法连接).{0,10}校园(网|无线)|(?:校园|学校).{0,10}(?:wi[ -]?fi|无线网).{0,12}(?:断|连不上|报修)|it.{0,6}(支持|报修|联系)/);
   add('宿舍管理联系', /(?:管理|负责).{0,3}宿舍.{0,5}(?:部门|办公室|老师)|宿管.{0,6}(?:联系|电话|找谁)|住宿.{0,6}(?:管理|联系|找谁)/);
@@ -233,7 +238,7 @@ function searchAliases(q) {
 }
 
 function searchRun(q, mode, aliases = searchAliases(q)) {
-  const query = String(q || '').trim();
+  const query = String(q || '').trim().normalize('NFKC');
   const exactId = buildIndex().docs.find(({ item }) => item.id.toLowerCase() === query.toLowerCase());
   if (exactId) return [{ item: exactId.item, fields: exactId.fields, score: 100, best: { f: 'question' } }];
   const original = searchLexical(query, mode);

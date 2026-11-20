@@ -58,13 +58,33 @@ function splitLabel(t) {
 }
 
 /* ---------------- Markdown / 纯文本 ---------------- */
+function handbookId(raw) {
+  const id = raw.normalize('NFKC').replace(/[ \t]+/g, '');
+  const faq = id.match(/^FAQ-?(\d+)$/i);
+  return faq ? 'FAQ-' + faq[1].padStart(3, '0') : id.replace(/^ops-/i, 'OPS-');
+}
+
+function handbookRelated(raw) {
+  const ids = raw.replace(/\bFAQ[ \t]*[-－]?[ \t]*(\d+)(?![A-Za-z0-9_-])/gi, (_, n) => 'FAQ-' + n.padStart(3, '0'))
+    .normalize('NFKC').match(/[A-Za-z0-9_-]+/g) || [];
+  return [...new Set(ids.filter(id => validId(id) && /[\d_-]/.test(id)).map(handbookId))];
+}
+
 function parseHandbook(raw, fallbackName) {
   const text = String(raw).replace(/\r\n?/g, '\n');
   const items = [];
-  const pat = /^[ \t]{0,3}##[ \t]*(FAQ[-－]?\s?\d+)[ \t]*(.*)$/gm;
-  const heads = [];
-  let m;
-  while ((m = pat.exec(text))) heads.push({ id: m[1].replace(/[－\s]/g, '-').replace(/^FAQ-?/, 'FAQ-').replace(/^FAQ-(\d+)$/, (x, d) => 'FAQ-' + d.padStart(3, '0')), title: cleanInline(m[2]), start: m.index, end: m.index + m[0].length });
+  const headings = [...text.matchAll(/^[ \t]{0,3}##[ \t]*([^#\s][^\n]*)$/gm)];
+  const heads = headings.flatMap((m, index) => {
+    const body = text.slice(m.index + m[0].length, headings[index + 1]?.index ?? text.length);
+    const heading = m[1].trim();
+    const numbered = /^(FAQ[ \t]*[-－]?[ \t]*\d+|OPS[-－]\d+[a-z]?)(?:[ \t]+(.*)|$)/i.exec(heading);
+    const other = /^([A-Za-z0-9_-]{1,32})[ \t]+(.+)$/.exec(heading);
+    const exported = /<!--\s*topic:[a-z0-9_-]+\s*-->/i.test(body)
+      || (/^###\s*问题\s*$/m.test(body) && /^###\s*标准答案\s*$/m.test(body) && /[\d_-]/.test(other?.[1] || ''));
+    const parsed = numbered || (exported && other);
+    if (!parsed || !validId(handbookId(parsed[1]))) return [];
+    return [{ id: handbookId(parsed[1]), title: cleanInline(parsed[2] || ''), body }];
+  });
 
   const sectionsOf = (body) => {
     const secs = {};
@@ -80,8 +100,8 @@ function parseHandbook(raw, fallbackName) {
   };
 
   if (heads.length) {
-    heads.forEach((h, idx) => {
-      const body = text.slice(h.end, idx + 1 < heads.length ? heads[idx + 1].start : text.length);
+    heads.forEach(h => {
+      const body = h.body;
       const secs = sectionsOf(body);
       const pick = (...names) => {
         for (const n of names) {
@@ -100,7 +120,7 @@ function parseHandbook(raw, fallbackName) {
         answer: parseListJS(pick('标准答案')),
         steps: parseListJS(pick('操作步骤')),
         special: parseListJS(pick('特殊情况')),
-        related: Array.from(new Set((pick('关联FAQ').match(/FAQ[-－]?\s?\d+/g) || []).map(s => s.replace(/[－\s]/g, '-').replace(/^FAQ-?/, 'FAQ-')))),
+        related: handbookRelated(pick('关联FAQ')),
         links: parseListJS(pick('相关链接')).reduce((acc, b) => acc.concat(b.links), []),
         _topic: topicTag ? topicTag[1] : ''
       };
@@ -108,7 +128,7 @@ function parseHandbook(raw, fallbackName) {
       if (item.answer.length || item.question) items.push(item);
     });
   } else {
-    // 没有 FAQ 编号：按一/二级标题切成条目（兼容旧版操作手册）
+    // 没有编号结构：按一/二级标题切成条目（兼容旧版操作手册）
     const hp = /^[ \t]{0,3}(#{1,2})[ \t]+(.+)$/gm;
     const all = [];
     let h;
@@ -200,7 +220,7 @@ async function importText(raw, fileName) {
     } catch (e) { /* 当文本处理 */ }
   }
   items = parseHandbook(raw, fileName);
-  if (!items.length) throw new Error('未识别出条目：请确认文件包含「## FAQ-001 标题」或「## 二级标题」结构');
+  if (!items.length) throw new Error('未识别出条目：请确认文件包含「## FAQ-001 标题」「## OPS-01 标题」或二级标题结构');
   return applyBank(normalizeImported(items, fileName), fileName);
 }
 
@@ -642,13 +662,15 @@ function splitDashPDF(block) {
 function pdfToHandbook(text, fileName) {
   let flat = String(text).replace(/\s+/g, ' ');
   for (let k = 0; k < 3; k++) flat = flat.replace(/(\d)\s+(\d)/g, '$1$2');
-  flat = flat.replace(/F\s*A\s*Q/gi, 'FAQ').replace(/FAQ\s*[-－]\s*/g, 'FAQ-');
-  const headRe = /FAQ[-－]?\s?(\d{3})\s+/g;
+  flat = flat.replace(/F\s*A\s*Q/gi, 'FAQ').replace(/O\s*P\s*S(?=\s*[-－])/gi, 'OPS')
+    .replace(/\b(FAQ|OPS)\s*[-－]\s*/gi, (_, type) => type.toUpperCase() + '-');
+  const headRe = /(FAQ[-－]?\s?\d{3}|OPS[-－]\s?\d{2,3}[a-z]?)\s+/gi;
   const heads = [];
   const used = new Set();
   let m;
   while ((m = headRe.exec(flat))) {
-    if (used.has(m[1])) continue;
+    const id = handbookId(m[1]);
+    if (used.has(id)) continue;
     const after = flat.slice(m.index + m[0].length, m.index + m[0].length + 80);
     const before = flat.slice(Math.max(0, m.index - 8), m.index);
     const qi = after.indexOf('问题');
@@ -657,23 +679,24 @@ function pdfToHandbook(text, fileName) {
     const seg = after.slice(0, qi);
     if (/[、。，]/.test(seg)) continue;
     if (/[见联]/.test(before)) continue;
-    used.add(m[1]);
-    heads.push({ no: m[1], at: m.index, end: m.index + m[0].length });
+    used.add(id);
+    heads.push({ id, at: m.index, end: m.index + m[0].length });
   }
   if (!heads.length) return null;
 
   // 补齐：部分条目的标题首次出现在别处的「关联FAQ」里，这里按「标题+问题」再捞一遍
-  const maxNo = heads.reduce((mx, h) => Math.max(mx, parseInt(h.no, 10)), 0);
+  const maxNo = heads.reduce((mx, h) => h.id.startsWith('FAQ-') ? Math.max(mx, Number(h.id.slice(4))) : mx, 0);
   for (let n = 1; n <= Math.min(maxNo, 300); n++) {
     const no = String(n).padStart(3, '0');
-    if (heads.some(h => h.no === no)) continue;
+    const id = 'FAQ-' + no;
+    if (used.has(id)) continue;
     const re2 = new RegExp('FAQ-?' + no, 'g');
     let mm;
     while ((mm = re2.exec(flat))) {
       const rest = flat.slice(mm.index, mm.index + 72);
       const q = rest.indexOf('问题');
       if (q > 2 && q <= 46 && !/[、。]/.test(rest.slice(0, q))) {
-        heads.push({ no, at: mm.index, end: mm.index + mm[0].length });
+        heads.push({ id, at: mm.index, end: mm.index + mm[0].length });
         break;
       }
     }
@@ -711,11 +734,11 @@ function pdfToHandbook(text, fileName) {
     const special = splitNumberedPDF(sec['特殊情况'] || '');
     const phrasings = sec['用户可能这样问'] ? splitDashPDF(sec['用户可能这样问']).map(x => x.text) : [];
     const keywords = (sec['关键词'] || '').split(/[、,，]/).map(x => x.trim()).filter(Boolean);
-    const related = Array.from(new Set((sec['关联FAQ'] || '').match(/FAQ[-－]?\s?\d{3}/g) || [])).map(x => 'FAQ-' + x.replace(/\D/g, ''));
+    const related = handbookRelated(sec['关联FAQ'] || '');
     const links = [];
     (sec['相关链接'] || '').replace(/https?:\/\/[^\s，、；]+/g, u => { links.push({ t: '', u }); return ''; });
     items.push({
-      id: 'FAQ-' + h.no, title: title || ('条目 ' + h.no),
+      id: h.id, title: title || ('条目 ' + h.id),
       question: (sec['问题'] || '').replace(/\s+([？。，、；：！])/g, '$1').trim(),
       phrasings, keywords,
       answer: (answer.length ? answer : [{ text: sec['标准答案'] || '', links: [] }]).map(b => ({ text: b.text.replace(/\s+([？。，、；：！])/g, '$1'), links: b.links })),

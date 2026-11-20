@@ -44,6 +44,37 @@ test('item identifier snaps to its item but does not license unrelated evidence'
   assert.notEqual(c.run("qaDecide('SYN-004 下周彩票中奖号',qaEvidence('SYN-004 下周彩票中奖号')).state"), 'grounded');
 });
 
+test('numeric-only search normalizes full-width times and never falls back to unrelated digits', () => {
+  const c = searchApp();
+  c.run(`
+    BANK=makeBank(
+      makeItem('SYN-071','开门时间','另有10:00、12:00两个时段。'),
+      makeItem('SYN-072','关门时间','预约当天到23:00为止。'),
+      makeItem('SYN-073','联系编号','登记编号 1777777779。')
+    );
+    const resultIds=(query, mode)=>searchRun(query,mode).map(row=>row.item.id).join(',');
+  `);
+  for (const mode of ['fwd','rev']) {
+    assert.equal(c.run(`resultIds('２３：００','${mode}')`), 'SYN-072');
+    for (const question of ['2:00','13:67','77777777']) assert.equal(c.run(`resultIds('${question}','${mode}')`), '');
+  }
+  assert.equal(c.run("resultIds('ＳＹＮ－０７１','fwd')"),'SYN-071');
+});
+
+test('a pointer-only paragraph prefers a relevant target already found by search', () => {
+  const c = searchApp();
+  c.run(`
+    const lead={itemId:'SYN-070',text:'捡到遗失校园卡的处理流程参见SYN-071。',strong:true,score:6};
+    const target={itemId:'SYN-071',text:'拾获校园卡应交到值班台登记。',strong:true,score:5.1};
+    const ranked=[lead,target];qaFollowReference(ranked);
+    const weak=[lead,{...target,strong:false}];qaFollowReference(weak);
+    const partial=[{...lead,text:'先保留登记原件。后续处理流程参见SYN-071。'},target];qaFollowReference(partial);
+  `);
+  assert.equal(c.run('ranked[0].itemId'),'SYN-071');
+  assert.equal(c.run('weak[0].itemId'),'SYN-070');
+  assert.equal(c.run('partial[0].itemId'),'SYN-070');
+});
+
 test('same-count import replaces the search index and clears an obsolete QA response', () => {
   const c = searchApp();
   c.run(`DEFAULT_BANK=BANK; BANK=makeBank(makeItem('SYN-009','版本验收','旧资料甲'));

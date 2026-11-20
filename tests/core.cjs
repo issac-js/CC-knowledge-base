@@ -7,6 +7,28 @@ test('first answers immutable, corrections separate, restore retains learning',(
 test('SRS explicit rating idempotent; assisted work cannot increase recall',()=>{const c=app();c.run(`PH=sanitizeProgress({});const a=addAttempt('FAQ-001','recall','首次',{g:2,pct:90},false);rateAttempt(a.id,3);rateAttempt(a.id,4)`);assert.equal(c.run('Object.values(PH.learning.schedule)[0].reps'),1);c.run(`const b=addAttempt('FAQ-002','recall','辅助',{g:2,pct:90},true);rateAttempt(b.id,4)`);assert.equal(c.run('PH.learning.attempts[1].rating'),1)});
 test('renaming a stable item retains progress and daily history',()=>{const c=app();c.run(`saveJSON=()=>true;PH=sanitizeProgress({cards:{'FAQ-001':{a:2,c:1,title:'旧标题',t:1}},days:{'2026-01-01':{a:2,c:1}}});applyBank(DEFAULT_BANK,'test')`);assert.equal(c.run(`PH.cards['FAQ-001'].a`),2);assert.equal(c.run(`PH.days['2026-01-01'].a`),2)});
 test('topic ids and source metadata have bounded safe shapes',()=>{const c=app();assert(c.run(`validateBank({topics:[{id:'x" onmouseover="x',name:'主题'}],items:[{id:'X',question:'题',answer:[{text:'答'}]}],source:{code:'<img>'}},'test').topics.every(t=>/^[A-Za-z0-9_-]{1,32}$/.test(t.id))`))});
+test('handbook import preserves adjacent FAQ and OPS entries and their references',()=>{
+  const c=app();
+  const body=[
+    '##FAQ－ 1 老版标题','### 问题','旧条目怎么做？','### 标准答案','1. 保留自己的答案。',
+    '### 关联FAQ','OPS-07a、FAQ 1。',
+    '## OPS-07a 流程甲','### 问题','流程甲怎么做？','### 标准答案','1. 先看流程甲。',
+    '## OPS-07b 流程乙','### 问题','流程乙怎么做？','### 标准答案','1. 再看流程乙。'
+  ].join('\n');
+  const rows=c.run(`parseHandbook(${JSON.stringify(body)},'practice.md')`);
+  assert.equal(Array.from(rows,x=>x.id).join(','),'FAQ-001,OPS-07a,OPS-07b');
+  assert.equal(rows[0].answer[0].text,'保留自己的答案。');
+  assert.equal(rows[0].related.join(','),'OPS-07a,FAQ-001');
+  assert.equal(rows[2].answer[0].text,'再看流程乙。');
+});
+test('PDF text-layer recognized entries retain numbered OPS identifiers',()=>{
+  const c=app();
+  const text='FAQ-001 普通登记流程 问题 怎样登记 标准答案 1. 先记来源。 OPS-07a 校内接应流程 问题 怎样接应 标准答案 1. 核对接应位置。';
+  const rows=c.run(`pdfToHandbook(${JSON.stringify(text)},'practice.pdf')`);
+  assert.equal(Array.from(rows,x=>x.id).join(','),'FAQ-001,OPS-07a');
+  assert.match(rows[0].answer[0].text,/先记来源/);
+  assert.match(rows[1].answer[0].text,/核对接应位置/);
+});
 module.exports={app};
 test('storage failure rolls back all written keys',()=>{const c=app();c.run(`localStorage.setItem(LS.bank,'old');localStorage.setItem(LS.progress,'progress');const original=localStorage.setItem;let fail=true;localStorage.setItem=(k,v)=>{if(k===LS.progress&&fail){fail=false;throw Error('quota');}original(k,v);}`);assert.throws(()=>c.run(`commitStorage({[LS.bank]:{new:true},[LS.progress]:{v:2}},'test')`),/quota/);assert.equal(c.run('localStorage.getItem(LS.bank)'),'old');assert.equal(c.run('localStorage.getItem(LS.progress)'),'progress')});
 test('journal recovers an interrupted import',()=>{const c=app();c.run(`localStorage.setItem(LS.bank,'partial');localStorage.setItem('e118.transaction.v2',JSON.stringify({[LS.bank]:'old'}));recoverTransaction()`);assert.equal(c.run('localStorage.getItem(LS.bank)'),'old')});
@@ -31,6 +53,62 @@ test('an old allowlist response cannot grant access after an account change',asy
   assert.equal(c.run('QA_AUTH.allowed'),false);
 });
 test('first cloud upload uses CAS RPC with null expected version',async()=>{const c=cloudFixture();assert.equal(await c.run('cloudSync()'),true);assert.equal(c.run('calls[0].name'),'e118_save_progress_v2');assert.equal(c.run('calls[0].args.p_expected_at'),null)});
+test('progress recorded during an upload is queued for a later CAS using the acknowledged timestamp',async()=>{
+  const c=cloudFixture();
+  c.run(`
+    let timers=[];
+    setTimeout=fn=>(timers.push(fn),fn);clearTimeout=fn=>{timers=timers.filter(t=>t!==fn);};
+    let beginWrite, finishWrite;
+    const didStart=new Promise(resolve=>beginWrite=resolve);
+    cloudClient.database.rpc=async(name,args)=>{
+      calls.push({name,args});
+      if(calls.length===1){beginWrite();await new Promise(resolve=>finishWrite=resolve);}
+      remoteRow={updated_at:'v'+calls.length,data:args.p_data};
+      return {data:remoteRow,error:null};
+    };
+  `);
+  const first=c.run('cloudSync()');
+  await c.run('didStart');
+  c.run("PH.cards.X={a:1,c:0,g:0,t:5};cloudTouch();finishWrite()");
+  assert.equal(await first,true);
+  assert.equal(c.run('timers.length'),1);
+  assert.equal(await c.run('timers.shift()()'),true);
+  assert.equal(c.run('calls.length'),2);
+  assert.equal(c.run('calls[1].args.p_expected_at'),'v1');
+  assert.equal(c.run('calls[1].args.p_data.cards.X.a'),1);
+  assert.equal(c.run('CLOUD.pending'),0);
+});
+test('a queued edit does not automatically retry a server conflict',async()=>{
+  const c=cloudFixture();
+  c.run(`
+    let timers=[];setTimeout=fn=>(timers.push(fn),fn);clearTimeout=()=>{};
+    let beginWrite, finishWrite;
+    const didStart=new Promise(resolve=>beginWrite=resolve);
+    cloudClient.database.rpc=async()=>{beginWrite();return new Promise(resolve=>finishWrite=resolve);};
+  `);
+  const first=c.run('cloudSync()');
+  await c.run('didStart');
+  c.run("PH.cards.X={a:1,c:0,g:0,t:5};cloudTouch();finishWrite({error:{message:'Conflict: stale remote'}})");
+  assert.equal(await first,false);
+  assert.equal(c.run('timers.length'),0);
+  assert.equal(c.run('CLOUD.pending'),1);
+});
+test('changing accounts clears automatic sync queued for the previous account',async()=>{
+  const c=cloudFixture();
+  c.run(`
+    let timers=[];setTimeout=fn=>(timers.push(fn),fn);clearTimeout=()=>{};
+    let beginWrite, finishWrite;
+    const didStart=new Promise(resolve=>beginWrite=resolve);
+    cloudClient.database.rpc=async()=>{beginWrite();return new Promise(resolve=>finishWrite=resolve);};
+  `);
+  const first=c.run('cloudSync()');
+  await c.run('didStart');
+  c.run("PH.cards.X={a:1,c:0,g:0,t:5};cloudTouch();cloudSetUser({id:'next'});finishWrite({data:{updated_at:'v1'}})");
+  assert.equal(await first,false);
+  assert.equal(c.run('timers.length'),0);
+  assert.equal(c.run('CLOUD.status'),'idle');
+  assert.equal(c.run('CLOUD.pending'),0);
+});
 test('divergent remote blocks automatic upload and preserves local',async()=>{const c=cloudFixture();c.run(`remoteRow={updated_at:'2026-01-01Z',data:{cards:{X:{a:1,c:1,g:2,t:1}}}};`);assert.equal(await c.run('cloudSync()'),false);assert.equal(c.run('calls.length'),0);assert.equal(c.run('CLOUD.status'),'conflict');assert.equal(c.run('Object.keys(PH.cards).length'),0)});
 test('server conflict leaves local intact and never marks synced',async()=>{const c=cloudFixture();c.run(`cloudClient.database.rpc=async()=>({error:{message:'Conflict: stale remote'}})`);assert.equal(await c.run('cloudSync()'),false);assert.equal(c.run('CLOUD.status'),'error');assert.equal(c.run('CLOUD.lastAt'),0)});
 test('local changes while reading remote abort the write',async()=>{const c=cloudFixture();c.run(`cloudClient.database.from=()=>({select:()=>({maybeSingle:async()=>{PH.cards.X={a:1,c:0,g:0,t:1};return {data:null,error:null};}})})`);assert.equal(await c.run('cloudSync()'),false);assert.equal(c.run('calls.length'),0)});

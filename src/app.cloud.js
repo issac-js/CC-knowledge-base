@@ -22,6 +22,7 @@ const CLOUD = {
 };
 let cloudClient = null;
 let cloudPushTimer = null;
+let cloudAutoQueued = false;
 let cloudAuthWired = false;
 
 function cloudSupported() {
@@ -57,6 +58,11 @@ function cloudSetUser(user) {
   CLOUD.user = user;
   if (!changed) return;
   clearTimeout(cloudPushTimer);
+  cloudAutoQueued = false;
+  CLOUD.status = user ? 'idle' : 'anon';
+  CLOUD.error = '';
+  CLOUD.pending = 0;
+  CLOUD.lastAt = 0;
   qaResetAuth();
   qaReset();
   if (QA.tab === 'qa' && typeof currentView === 'function' && currentView() === 'search') render();
@@ -195,11 +201,17 @@ async function cloudSync(choice){
  if(!CLOUD.ready){await cloudBoot();return false;}if(!CLOUD.user||CLOUD.busy)return false;
  CLOUD.busy=true;CLOUD.status='syncing';renderCloudBits();
  const owner=CLOUD.user.id,local=cloudPayload(),start=stableJSON(local),meta=cloudMeta();
+ let localChanged=false;
+ const checkLocal=()=>{
+  if(CLOUD.user?.id!==owner)throw new Error('同步期间账号已改变，请重试');
+  localChanged=stableJSON(cloudPayload())!==start;
+  if(localChanged)throw new Error('同步期间本机记录已改变，请重试');
+ };
  try{
   const {data:remote,error}=await cloudClient.database.from('e118_progress').select('data, updated_at').maybeSingle();if(error)throw error;
-  if(!CLOUD.user||CLOUD.user.id!==owner||stableJSON(cloudPayload())!==start)throw new Error('同步期间本机记录或账号已改变，请重试');
+  checkLocal();
   const localHash=await cloudHash(local),remoteData=normalizedCloud(remote&&remote.data),remoteHash=await cloudHash(remoteData);
-  if(!CLOUD.user||CLOUD.user.id!==owner||stableJSON(cloudPayload())!==start)throw new Error('同步期间记录已变化，请重试');
+  checkLocal();
   let next=local;
   if(remote && localHash!==remoteHash){
    if(choice==='remote'||(meta.baseHash===localHash && choice!=='local')){
@@ -215,12 +227,25 @@ async function cloudSync(choice){
   if(!saveJSON(cloudMetaKey(),{...meta,baseHash:acknowledged}))throw new Error('同步基准未保存，请重试');
   CLOUD.status='synced';CLOUD.error='';CLOUD.lastAt=Date.now();CLOUD.pending=stableJSON(cloudPayload())===(next===local?start:stableJSON(normalizedCloud(next)))?0:1;
   return true;
- }catch(e){CLOUD.status='error';CLOUD.error=e.message||'同步失败';CLOUD.pending=1;return false;}
- finally{CLOUD.busy=false;renderCloudBits();}
+ }catch(e){
+  if(CLOUD.user?.id===owner){CLOUD.status='error';CLOUD.error=e.message||'同步失败';CLOUD.pending=1;}
+  return false;
+ }finally{
+  CLOUD.busy=false;
+  const queued=cloudAutoQueued;cloudAutoQueued=false;
+  if(queued && CLOUD.pending && CLOUD.user && (CLOUD.user.id!==owner || CLOUD.status==='synced' || (!choice && localChanged)))cloudTouch();
+  renderCloudBits();
+ }
 }
 function cloudTouch(){
  if(!CLOUD.user)return;CLOUD.pending=1;clearTimeout(cloudPushTimer);
- cloudPushTimer=setTimeout(()=>cloudSync(),1600);
+ if(CLOUD.busy){cloudAutoQueued=true;return;}
+ const owner=CLOUD.user.id;
+ cloudPushTimer=setTimeout(()=>{
+  if(CLOUD.user?.id!==owner)return;
+  if(CLOUD.busy){cloudAutoQueued=true;return;}
+  return cloudSync();
+ },1600);
 }
 
 function cloudStatusText() {

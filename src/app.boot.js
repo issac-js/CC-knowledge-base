@@ -128,7 +128,7 @@ async function handleFile(file) {
       window.__lastParseFallback = false;
       const n = await importText(raw, name);
       setImportStatus(window.__lastParseFallback
-        ? `未识别 FAQ 结构，已按标题切分为 ${n} 条（${esc(name)}）。建议使用标准 FAQ 格式的 MD 以获得完整字段。`
+        ? `未识别编号结构，已按标题切分为 ${n} 条（${esc(name)}）。可用标准格式的 Markdown 导入完整字段。`
         : `已导入 ${n} 条，来自 ${esc(name)}。`, 'ok');
       toast(`导入成功：${n} 条`);
       go('#/library'); render();
