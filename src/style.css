@@ -581,3 +581,11 @@ details.hint-zone[open] summary::before{transform:rotate(90deg)}
   .qa-input textarea{min-height:76px}
   .qa-answer{font-size:13.5px}
 }
+.qa-api{margin:12px 0;border:1px solid var(--line);border-radius:var(--r-m);background:var(--surface-2);padding:10px 12px}
+.qa-api summary{cursor:pointer;font-size:13px;font-weight:600}
+.qa-api-body{margin-top:10px}
+.qa-api-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.qa-api-grid label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--muted)}
+.qa-api-wide{grid-column:1/-1}
+.qa-api-grid input{padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
+@media(max-width:700px){.qa-api-grid{grid-template-columns:1fr}}

@@ -75,7 +75,9 @@ function qaResetAuth() { QA_AUTH.checked = false; QA_AUTH.allowed = false; QA_AU
 
 function qaBlockedReason() {
   if (!qaEnabled()) return 'AI 问答需要在线上环境使用（本地文件打开时不启用）。';
-  if (QA.modelState === 'disabled') return '模型通道未开通（403 capability_disabled），当前显示本地检索参考；开通后自动切换为生成式回答。';
+  if (qaCustomReady()) return '';
+  if (QA.modelState === 'disabled') return '平台模型通道未开通（403），也未配置自定义接口；当前显示本地检索参考。可在下方「接口设置」填入自己的 API Key。';
+  if (!qaModelReady()) return '尚未配置模型来源。可在下方「接口设置」填入 OpenAI 兼容接口与 API Key。';
   return '';
 }
 
@@ -172,6 +174,107 @@ function qaEvidence(q) {
   return picked;
 }
 
+/* ---------- 自定义模型接口（DeepSeek 等 OpenAI 兼容端点） ---------- */
+const QA_API_KEY_STORE = 'e118.qa.api.v1';
+
+function qaApiConfig() {
+  let cfg = null;
+  try { cfg = loadJSON(QA_API_KEY_STORE, null); } catch (e) { cfg = null; }
+  return {
+    mode: cfg && cfg.mode === 'platform' ? 'platform' : 'custom',
+    base: (cfg && cfg.base) || 'https://api.deepseek.com',
+    model: (cfg && cfg.model) || 'deepseek-chat',
+    key: (cfg && cfg.key) || ''
+  };
+}
+
+function qaSaveApiConfig(patch) {
+  const cur = qaApiConfig();
+  const next = Object.assign({}, cur, patch || {});
+  /* Key 只存本机，不写进产物、不进备份、不上云 */
+  saveJSON(QA_API_KEY_STORE, next);
+  QA.modelState = 'unknown';
+  return next;
+}
+
+function qaClearApiKey() {
+  const cur = qaApiConfig();
+  saveJSON(QA_API_KEY_STORE, Object.assign({}, cur, { key: '' }));
+  QA.modelState = 'unknown';
+}
+
+function qaHasCustomKey() {
+  const c = qaApiConfig();
+  return c.mode === 'custom' && !!c.key;
+}
+
+async function qaAskCustom(question, evidence, signal) {
+  const cfg = qaApiConfig();
+  if (!cfg.key) throw new Error('未配置 API Key');
+  const sys = '你是校园安全业务知识库的检索助手。只能依据给定证据回答，不得补充证据之外的规则。'
+    + '输出三段纯文本：第一段「结论」一句话；第二段「适用条件」逐条列；第三段「引用」列出用到的段落 ID，格式 引用：answer:0, steps:1。'
+    + '证据不足时只输出「知识库没有明确答案」。';
+  const ctx = evidence.map(e => `[${e.itemId} ${e.pointId}] ${e.text}`).join('\n');
+  const res = await fetch(cfg.base.replace(/\/+$/, '') + '/chat/completions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
+    body: JSON.stringify({
+      model: cfg.model, stream: true, temperature: 0.2,
+      messages: [{ role: 'system', content: sys }, { role: 'user', content: `问题：${question}\n\n证据：\n${ctx}` }]
+    }),
+    signal
+  });
+  if (!res.ok) {
+    let msg = 'HTTP ' + res.status;
+    try { const j = await res.json(); msg = (j && j.error && j.error.message) || msg; } catch (e) { }
+    const err = new Error(msg); err.status = res.status; throw err;
+  }
+  const reader = res.body && res.body.getReader ? res.body.getReader() : null;
+  if (!reader) throw new Error('流式读取不可用');
+  const dec = new TextDecoder();
+  let buf = '', out = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (signal && signal.aborted) throw new Error('已取消');
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop() || '';
+    for (const line of lines) {
+      const t = line.trim();
+      if (!t || t.indexOf('data:') !== 0) continue;
+      const d = t.slice(5).trim();
+      if (!d || d === '[DONE]') continue;
+      try {
+        const j = JSON.parse(d);
+        const c = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+        if (c) out += c;
+      } catch (e) { }
+    }
+    if (out.length > 4000) break;
+  }
+  return out.trim();
+}
+
+/* 连通性自检：用最小请求验证地址与 Key */
+async function qaPingApi() {
+  const cfg = qaApiConfig();
+  if (!cfg.base || !cfg.key) return '请先填写接口地址与 API Key';
+  try {
+    const res = await fetch(cfg.base.replace(/\/+$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
+      body: JSON.stringify({ model: cfg.model, max_tokens: 4, stream: false, messages: [{ role: 'user', content: 'ping' }] })
+    });
+    if (res.ok) return '连接正常';
+    let msg = 'HTTP ' + res.status;
+    try { const j = await res.json(); msg = (j.error && j.error.message) || msg; } catch (e) { }
+    return '失败：' + msg;
+  } catch (e) {
+    return '失败：' + String(e && e.message || e).slice(0, 80);
+  }
+}
+
 /* ---------- 三态判定 ---------- */
 function qaDecide(q, evidence) {
   if (!evidence.length) return { state: 'none', evidence };
@@ -194,7 +297,13 @@ function qaModelReady() {
   return typeof cloudClient !== 'undefined' && cloudClient && cloudClient.llm && cloudClient.llm.chat;
 }
 
+function qaCustomReady() {
+  const c = qaApiConfig();
+  return c.mode === 'custom' && !!c.key && !!c.base;
+}
+
 async function qaAskModel(question, evidence, signal) {
+  if (qaCustomReady()) return qaAskCustom(question, evidence, signal);
   if (!qaModelReady()) throw new Error('模型通道未初始化');
   const sys = '你是校园安全业务知识库的检索助手。只能依据给定证据回答，不得补充证据之外的规则。'
     + '输出三段纯文本：第一段「结论」一句话；第二段「适用条件」逐条列；第三段「引用」列出用到的段落 ID，格式 引用：answer:0, steps:1。'
@@ -250,7 +359,7 @@ async function qaAsk(q) {
   const decided = qaDecide(question, evidence);
 
   /* 未开通模型时：直接给本地检索参考，不伪装成 AI 回答 */
-  if (!qaEnabled() || !qaModelReady()) {
+  if (!qaEnabled() || (!qaModelReady() && !qaCustomReady())) {
     QA.running = false;
     QA.mode = 'local';
     QA.result = { state: decided.state, evidence, answer: '', citations: evidence.map(e => e.pointId), local: true, ask: decided.ask };
@@ -300,6 +409,32 @@ function qaSyncAuth() {
   if (QA_AUTH.checked && QA_AUTH.userId !== uid) qaResetAuth();
 }
 
+function qaApiPanelHTML() {
+  const cfg = qaApiConfig();
+  const using = qaCustomReady()
+    ? ('自定义 · ' + esc(cfg.model))
+    : (QA.modelState === 'disabled' ? '平台未开通' : '未配置（可用下方自定义接口）');
+  const masked = cfg.key ? (cfg.key.slice(0, 4) + '····' + cfg.key.slice(-4)) : '未填写';
+  return `
+  <details class="qa-api">
+    <summary>接口设置 <span class="tiny muted">· 当前：${using}</span></summary>
+    <div class="qa-api-body">
+      <p class="tiny muted">Key 只保存在本机浏览器，不写入页面源码、不上传云端、不进学习备份。用 DeepSeek 等 OpenAI 兼容接口即可。</p>
+      <div class="qa-api-grid">
+        <label class="tiny">接口地址<input id="qaApiBase" type="text" value="${esc(cfg.base)}" placeholder="https://api.deepseek.com"></label>
+        <label class="tiny">模型<input id="qaApiModel" type="text" value="${esc(cfg.model)}" placeholder="deepseek-chat"></label>
+        <label class="tiny qa-api-wide">API Key<input id="qaApiKey" type="password" value="${esc(cfg.key)}" placeholder="sk-..." autocomplete="off"></label>
+      </div>
+      <div class="row wrap" style="margin-top:10px">
+        <button class="btn btn-primary btn-sm" data-act="qaSaveApi">保存</button>
+        <button class="btn btn-ghost btn-sm" data-act="qaTestApi">测试连接</button>
+        <button class="btn btn-ghost btn-sm" data-act="qaClearApi">清除 Key</button>
+        <span class="tiny muted" style="align-self:center">已保存：${esc(masked)}</span>
+      </div>
+    </div>
+  </details>`;
+}
+
 function qaPanelHTML() {
   qaSyncAuth();
   const r = QA.result;
@@ -320,6 +455,7 @@ function qaPanelHTML() {
       ? (QA_AUTH.checked ? (QA_AUTH.allowed ? '已授权（' + esc(QA_AUTH.email || QA_AUTH.userId.slice(0, 8)) + '）' : '未授权：' + esc(QA_AUTH.error || '不在名单'))
         : '尚未校验；提问时会查询授权名单')
       : '未登录：请先在数据页登录，再使用 AI 问答'}</p></div>` : ''}
+    ${qaApiPanelHTML()}
     <div class="qa-input">
       <textarea id="qaQ" rows="3" placeholder="例如：有客人到了，名单上查不到，该找谁？">${esc(QA.q)}</textarea>
       <div class="row wrap" style="margin-top:10px">

@@ -328,6 +328,30 @@ function bindGlobal() {
         startSession(wrong);
         break;
       }
+      case 'qaSaveApi': {
+        const base = (document.getElementById('qaApiBase') || {}).value || '';
+        const model = (document.getElementById('qaApiModel') || {}).value || '';
+        const key = (document.getElementById('qaApiKey') || {}).value || '';
+        qaSaveApiConfig({ mode: key.trim() ? 'custom' : 'platform', base: base.trim(), model: model.trim(), key: key.trim() });
+        toast(key.trim() ? '接口已保存（仅本机）' : '已保存，未填写 Key');
+        render();
+        break;
+      }
+      case 'qaTestApi': {
+        const base = (document.getElementById('qaApiBase') || {}).value || '';
+        const model = (document.getElementById('qaApiModel') || {}).value || '';
+        const key = (document.getElementById('qaApiKey') || {}).value || '';
+        qaSaveApiConfig({ mode: key.trim() ? 'custom' : 'platform', base: base.trim(), model: model.trim(), key: key.trim() });
+        toast('正在测试…');
+        qaPingApi().then(msg => toast(msg)).catch(e => toast('测试失败：' + String(e && e.message || e).slice(0, 60)));
+        break;
+      }
+      case 'qaClearApi': {
+        qaClearApiKey();
+        toast('已清除本机 API Key');
+        render();
+        break;
+      }
       case 'qaAsk': {
         const box = document.getElementById('qaQ');
         qaAsk(box ? box.value : '').catch(err => { QA.running = false; QA.error = String(err && err.message || err); render(); });
