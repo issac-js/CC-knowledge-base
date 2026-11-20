@@ -212,7 +212,8 @@ async function qaAskCustom(question, evidence, signal) {
   const cfg = qaApiConfig();
   if (!cfg.key) throw new Error('未配置 API Key');
   const sys = '你是校园安全业务知识库的检索助手。只能依据给定证据回答，不得补充证据之外的规则。'
-    + '输出三段纯文本：第一段「结论」一句话；第二段「适用条件」逐条列；第三段「引用」列出用到的段落 ID，格式 引用：answer:0, steps:1。'
+    + '输出三段：第一段「结论」一句话；第二段「适用条件」逐条列；第三段「引用」列出用到的段落 ID，格式 引用：answer:0, steps:1。'
+    + '把关键数字、时限、权限、禁止项和例外用 **双星号** 包裹，例如 **50单**、**23:00–08:00**、**必须**、**不得**。'
     + '证据不足时只输出「知识库没有明确答案」。';
   const ctx = evidence.map(e => `[${e.itemId} ${e.pointId}] ${e.text}`).join('\n');
   const res = await fetch(cfg.base.replace(/\/+$/, '') + '/chat/completions', {
@@ -306,7 +307,8 @@ async function qaAskModel(question, evidence, signal) {
   if (qaCustomReady()) return qaAskCustom(question, evidence, signal);
   if (!qaModelReady()) throw new Error('模型通道未初始化');
   const sys = '你是校园安全业务知识库的检索助手。只能依据给定证据回答，不得补充证据之外的规则。'
-    + '输出三段纯文本：第一段「结论」一句话；第二段「适用条件」逐条列；第三段「引用」列出用到的段落 ID，格式 引用：answer:0, steps:1。'
+    + '输出三段：第一段「结论」一句话；第二段「适用条件」逐条列；第三段「引用」列出用到的段落 ID，格式 引用：answer:0, steps:1。'
+    + '把关键数字、时限、权限、禁止项和例外用 **双星号** 包裹，例如 **50单**、**23:00–08:00**、**必须**、**不得**。'
     + '证据不足时只输出「知识库没有明确答案」。';
   const ctx = evidence.map(e => `[${e.itemId} ${e.pointId}] ${e.text}`).join('\n');
   const messages = [{ role: 'system', content: sys }, { role: 'user', content: `问题：${question}\n\n证据：\n${ctx}` }];
@@ -375,6 +377,7 @@ async function qaAsk(q) {
     const cites = qaValidCitations((text.match(/(?:answer|steps|special):\d+/g) || []), evidence);
     let state = decided.state;
     if (/知识库没有明确答案/.test(text)) state = 'none';
+    else if (cites.length || text.length > 30) state = 'grounded';
     QA.result = { state, evidence, answer: text, citations: cites, local: false, ask: decided.ask };
     QA.running = false;
     QA.mode = 'model';
@@ -400,6 +403,121 @@ function qaCancel() {
 }
 
 /* ---------- 渲染 ---------- */
+function qaChannelText() {
+  const cfg = qaApiConfig();
+  if (qaCustomReady()) return '自定义 · ' + cfg.model;
+  if (QA.modelState === 'disabled') return '平台未开通';
+  return '未配置';
+}
+
+function qaAuthText() {
+  if (!qaEnabled()) return '本地打开时不启用';
+  if (!qaLoggedIn()) return '未登录';
+  if (!QA_AUTH.checked) return '提问时校验名单';
+  return QA_AUTH.allowed ? '已授权' : ('未授权 · ' + (QA_AUTH.error || '不在名单'));
+}
+
+function qaPanelHTML() {
+  qaSyncAuth();
+  const r = QA.result;
+  const blocked = qaBlockedReason();
+  const needLogin = qaEnabled() && !qaLoggedIn();
+  return `
+  <section class="card">
+    <div class="seg" style="margin-bottom:14px">
+      <button data-qatab="search" aria-pressed="false">普通检索</button>
+      <button data-qatab="qa" aria-pressed="true">AI 问答</button>
+    </div>
+    <div class="sec-head">
+      <div><h2>AI 问答</h2>
+      <p class="muted small" style="margin-top:4px">描述现场情况，给出结论、适用条件与可核对的原文段落。</p></div>
+    </div>
+    <div class="qa-input">
+      <textarea id="qaQ" rows="3" placeholder="例如：有客人到了，名单上查不到，该找谁？">${esc(QA.q)}</textarea>
+      <div class="row wrap" style="margin-top:10px">
+        <button class="btn btn-primary" data-act="qaAsk" ${QA.running ? 'disabled' : ''}>${QA.running ? '回答中…' : '提问'}</button>
+        ${QA.running ? '<button class="btn btn-ghost" data-act="qaCancel">取消</button>' : ''}
+        <button class="btn btn-ghost" data-act="qaToSearch" ${QA.q ? '' : 'disabled'}>用同一问题普通检索</button>
+      </div>
+      ${needLogin ? '<p class="tiny muted" style="margin-top:8px">当前未登录，提问前请先在「数据」页登录。</p>' : ''}
+    </div>
+    ${QA.error ? `<p class="qa-err small">${esc(QA.error)}</p>` : ''}
+    ${r ? qaResultHTML(r) : ''}
+    <details class="qa-api qa-api-bottom">
+      <summary>连接与授权 <span class="tiny muted">· ${qaChannelText()}</span></summary>
+      <div class="qa-api-body">
+        <p class="tiny muted">授权：${qaAuthText()}</p>
+        ${blocked ? `<p class="tiny muted">${esc(blocked)}</p>` : ''}
+        <div class="qa-api-grid">
+          <label class="tiny">接口地址<input id="qaApiBase" type="text" value="${esc(qaApiConfig().base)}" placeholder="https://api.deepseek.com"></label>
+          <label class="tiny">模型<input id="qaApiModel" type="text" value="${esc(qaApiConfig().model)}" placeholder="deepseek-chat"></label>
+          <label class="tiny qa-api-wide">API Key<input id="qaApiKey" type="password" value="${esc(qaApiConfig().key)}" placeholder="sk-..." autocomplete="off"></label>
+        </div>
+        <div class="row wrap" style="margin-top:10px">
+          <button class="btn btn-primary btn-sm" data-act="qaSaveApi">保存</button>
+          <button class="btn btn-ghost btn-sm" data-act="qaTestApi">测试连接</button>
+          <button class="btn btn-ghost btn-sm" data-act="qaClearApi">清除 Key</button>
+          <span class="tiny muted" style="align-self:center">Key 仅存本机浏览器，不上传、不进备份</span>
+        </div>
+      </div>
+    </details>
+  </section>`;
+}
+
+function qaCleanAnswer(text) {
+  /* 去掉模型回写的内部引用行（依据已在下方列出）与多余空行 */
+  return String(text || '')
+    .split('\n')
+    .filter(l => !/^\s*引用\s*[:：]/.test(l))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function qaRich(text) {
+  const NUM = /(\d{1,4}(?:[:：]\d{2})?(?:\s*[–\-~至]\s*\d{1,4}(?:[:：]\d{2})?)?\s*(?:元|单|名|天|小时|分钟|米|个|次|处|层|周|个月|年))/g;
+  const KEY = /(必须|不得|严禁|禁止|仅限|不超过|最多|至少|除外|需先|须先)/g;
+  const mark = frag => frag
+    .replace(NUM, m => '<b class="qa-num">' + m + '</b>')
+    .replace(KEY, m => '<b class="qa-key">' + m + '</b>');
+  let h = esc(String(text || ''));
+  /* 1) **粗体** → qa-hl；2) 仅在非 qa-hl 片段里高亮数字与关键词，避免嵌套 */
+  h = h.replace(/\*\*([^*\n]{1,60})\*\*/g, '<b class="qa-hl">$1</b>');
+  h = h.split(/(<b class="qa-hl">[\s\S]*?<\/b>)/).map(seg => {
+    if (seg.indexOf('<b class="qa-hl">') === 0) return seg;
+    return mark(seg);
+  }).join('');
+  return h;
+}
+
+function qaResultHTML(r) {
+  const ev = r.evidence || [];
+  const cite = new Set(r.citations || []);
+  const showState = r.state !== 'grounded';
+  return `
+  <div class="qa-result">
+    ${showState ? `<div class="row wrap" style="gap:8px;margin-bottom:10px">
+      <span class="chip ${r.state === 'need' ? 'chip-warn' : ''}">${esc(qaStateLabel(r.state))}</span>
+      ${r.local ? '<span class="chip sm">本地检索</span>' : ''}
+    </div>` : ''}
+    ${r.answer ? `<div class="qa-answer">${qaRich(qaCleanAnswer(r.answer))}</div>` : ''}
+    ${r.state === 'need' && r.ask ? '<p class="small" style="margin-top:10px"><b>请先确认：</b>是否已确认、由谁批准、人数与时段——这些会改变结论。</p>' : ''}
+    ${r.state === 'none' ? '<p class="small" style="margin-top:10px">资料里没有直接对应的规则。换个说法，或用下方普通检索按关键词查找。</p>' : ''}
+    ${ev.length ? `
+    <div class="qa-ev">
+      <div class="block-h">依据段落 <span class="sub">共 ${ev.length} 段 · 点击打开原文并定位</span></div>
+      <ul class="qa-ev-list">
+        ${ev.map(e => `<li class="${cite.has(e.pointId) ? 'cited' : ''}">
+          <button class="qa-ev-btn" data-act="qaOpenRef" data-id="${esc(e.itemId)}" data-pt="${esc(e.pointId)}">
+            <span class="qa-ev-head"><span class="q-id">${esc(e.itemId)}</span><span class="qa-ev-m">${esc(e.pointId)}</span></span>
+            <span class="qa-ev-t">${esc(e.text)}</span>
+          </button>
+        </li>`).join('')}
+      </ul>
+    </div>` : ''}
+  </div>`;
+}
+
 function qaStateLabel(state) {
   return state === 'grounded' ? '有依据' : state === 'need' ? '需要补充条件' : '知识库没有明确答案';
 }
@@ -409,96 +527,6 @@ function qaSyncAuth() {
   if (QA_AUTH.checked && QA_AUTH.userId !== uid) qaResetAuth();
 }
 
-function qaApiPanelHTML() {
-  const cfg = qaApiConfig();
-  const using = qaCustomReady()
-    ? ('自定义 · ' + esc(cfg.model))
-    : (QA.modelState === 'disabled' ? '平台未开通' : '未配置（可用下方自定义接口）');
-  const masked = cfg.key ? (cfg.key.slice(0, 4) + '····' + cfg.key.slice(-4)) : '未填写';
-  return `
-  <details class="qa-api">
-    <summary>接口设置 <span class="tiny muted">· 当前：${using}</span></summary>
-    <div class="qa-api-body">
-      <p class="tiny muted">Key 只保存在本机浏览器，不写入页面源码、不上传云端、不进学习备份。用 DeepSeek 等 OpenAI 兼容接口即可。</p>
-      <div class="qa-api-grid">
-        <label class="tiny">接口地址<input id="qaApiBase" type="text" value="${esc(cfg.base)}" placeholder="https://api.deepseek.com"></label>
-        <label class="tiny">模型<input id="qaApiModel" type="text" value="${esc(cfg.model)}" placeholder="deepseek-chat"></label>
-        <label class="tiny qa-api-wide">API Key<input id="qaApiKey" type="password" value="${esc(cfg.key)}" placeholder="sk-..." autocomplete="off"></label>
-      </div>
-      <div class="row wrap" style="margin-top:10px">
-        <button class="btn btn-primary btn-sm" data-act="qaSaveApi">保存</button>
-        <button class="btn btn-ghost btn-sm" data-act="qaTestApi">测试连接</button>
-        <button class="btn btn-ghost btn-sm" data-act="qaClearApi">清除 Key</button>
-        <span class="tiny muted" style="align-self:center">已保存：${esc(masked)}</span>
-      </div>
-    </div>
-  </details>`;
-}
-
-function qaPanelHTML() {
-  qaSyncAuth();
-  const r = QA.result;
-  const blocked = qaBlockedReason();
-  return `
-  <section class="card">
-    <div class="seg" style="margin-bottom:12px">
-      <button data-qatab="search" aria-pressed="false">普通检索</button>
-      <button data-qatab="qa" aria-pressed="true">AI 问答</button>
-    </div>
-    <div class="sec-head">
-      <div><h2>AI 问答</h2>
-      <p class="muted small" style="margin-top:4px">用一句话描述情况，得到简短结论、适用条件与可点开的原文依据。</p></div>
-      ${qaEnabled() ? '<span class="chip chip-warn sm">内部预览</span>' : '<span class="chip sm">未开放</span>'}
-    </div>
-    ${blocked ? `<div class="qa-notice"><b>当前状态</b><p class="small">${esc(blocked)}</p><p class="tiny muted">可继续用下方「按问题找 / 按答案找」，或在下方看到本地检索参考。</p></div>` : ''}
-    ${qaEnabled() ? `<div class="qa-notice"><b>授权状态</b><p class="small">${qaLoggedIn()
-      ? (QA_AUTH.checked ? (QA_AUTH.allowed ? '已授权（' + esc(QA_AUTH.email || QA_AUTH.userId.slice(0, 8)) + '）' : '未授权：' + esc(QA_AUTH.error || '不在名单'))
-        : '尚未校验；提问时会查询授权名单')
-      : '未登录：请先在数据页登录，再使用 AI 问答'}</p></div>` : ''}
-    ${qaApiPanelHTML()}
-    <div class="qa-input">
-      <textarea id="qaQ" rows="3" placeholder="例如：有客人到了，名单上查不到，该找谁？">${esc(QA.q)}</textarea>
-      <div class="row wrap" style="margin-top:10px">
-        <button class="btn btn-primary" data-act="qaAsk" ${QA.running ? 'disabled' : ''}>提问</button>
-        ${QA.running ? '<button class="btn btn-ghost" data-act="qaCancel">取消</button>' : ''}
-        <button class="btn btn-ghost" data-act="qaToSearch" ${QA.q ? '' : 'disabled'}">用同一问题普通检索</button>
-      </div>
-      <p class="tiny muted" style="margin-top:8px">首版单轮问答，不保存问答原文；仅记录耗时与状态用于排查。</p>
-    </div>
-    ${QA.error ? `<p class="qa-err small">${esc(QA.error)}</p>` : ''}
-    ${r ? qaResultHTML(r) : ''}
-  </section>`;
-}
-
-function qaResultHTML(r) {
-  const ev = r.evidence || [];
-  const cite = new Set(r.citations || []);
-  return `
-  <div class="qa-result">
-    <div class="row wrap" style="gap:8px;margin-bottom:10px">
-      <span class="chip ${r.state === 'grounded' ? 'chip-ok' : r.state === 'need' ? 'chip-warn' : ''}">${esc(qaStateLabel(r.state))}</span>
-      ${r.local ? '<span class="chip sm">本地检索参考</span>' : '<span class="chip chip-brand sm">模型回答</span>'}
-    </div>
-    ${r.answer ? `<div class="qa-answer">${esc(r.answer)}</div>` : ''}
-    ${r.state === 'need' && r.ask ? `<p class="small" style="margin-top:8px"><b>需要先确认：</b>请补充会影响结论的条件（例如是否已确认、由谁批准、人数与时段）。</p>` : ''}
-    ${r.state === 'none' ? '<p class="small" style="margin-top:8px">资料里没有直接对应的规则。可以换个说法，或用下方普通检索按关键词查找。</p>' : ''}
-    ${ev.length ? `
-    <div class="qa-ev">
-      <div class="block-h">依据段落 <span class="sub">共 ${ev.length} 段 · 点击打开原文并定位</span></div>
-      <ul class="qa-ev-list">
-        ${ev.map(e => `<li class="${cite.has(e.pointId) ? 'cited' : ''}">
-          <button class="qa-ev-btn" data-act="qaOpenRef" data-id="${esc(e.itemId)}" data-pt="${esc(e.pointId)}">
-            <span class="q-id">${esc(e.itemId)}</span>
-            <span class="qa-ev-t">${esc(e.text)}</span>
-            <span class="qa-ev-m">${esc(e.pointId)} · 相关度 ${e.score}</span>
-          </button>
-        </li>`).join('')}
-      </ul>
-    </div>` : ''}
-  </div>`;
-}
-
-/* 打开条目并定位段落 */
 function qaOpenRef(itemId, pointId) {
   QA.openPoint = pointId || null;
   openSheet(itemId);

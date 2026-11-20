@@ -589,3 +589,11 @@ details.hint-zone[open] summary::before{transform:rotate(90deg)}
 .qa-api-wide{grid-column:1/-1}
 .qa-api-grid input{padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
 @media(max-width:700px){.qa-api-grid{grid-template-columns:1fr}}
+.qa-api-bottom{margin-top:20px;background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 0}
+.qa-api-bottom summary{color:var(--muted);font-weight:500;font-size:12.5px}
+.qa-answer b.qa-hl{color:var(--brand);font-weight:700}
+.qa-answer b.qa-num{color:var(--ink);font-weight:700;background:var(--brand-soft);padding:0 3px;border-radius:4px}
+.qa-answer b.qa-key{color:var(--bad);font-weight:700}
+.qa-ev-head{display:flex;gap:8px;align-items:center}
+.qa-ev-head .qa-ev-m{font-size:11px;color:var(--muted-2)}
+.qa-result{margin-top:18px}

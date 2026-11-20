@@ -107,14 +107,18 @@ const path = require('node:path');
     await p2.waitForTimeout(300);
     await p2.locator('[data-qatab="qa"]').click();
     await p2.waitForTimeout(250);
-    const closed = await p2.evaluate(() => ({
-      notice: !!document.querySelector('.qa-notice'),
-      text: (document.querySelector('.qa-notice') || {}).textContent || '',
-      hasModelChip: [...document.querySelectorAll('.chip')].some(x => x.textContent.trim() === '模型回答')
-    }));
-    assert.ok(closed.notice, 'should show auth/model notice');
+    const closed = await p2.evaluate(() => {
+      const det = document.querySelector('.qa-api-bottom');
+      return {
+        hasPanel: !!det,
+        text: (det ? det.textContent : '').replace(/\s+/g, ' '),
+        hasModelChip: [...document.querySelectorAll('.chip')].some(x => x.textContent.trim() === '模型回答')
+      };
+    });
+    assert.ok(closed.hasPanel, 'connection panel should exist');
+    assert.ok(/未登录/.test(closed.text), 'panel should state not-signed-in');
     assert.equal(closed.hasModelChip, false);
-    ok('panel explains auth or model state and never claims model answer');
+    ok('connection panel states auth/model source, never claims model answer');
     await p2.close();
 
     // 8. 限流与取消按钮存在性
