@@ -147,7 +147,9 @@ function qaParagraphs() {
       (item[sec] || []).forEach((b, i) => {
         const text = String(b && (b.body || b.text) || '').trim();
         if (!text) return;
-        out.push({ itemId: item.id, title: item.title, topic: item.topic, pointId: sec + ':' + i, sec, text });
+        out.push({ itemId: item.id, title: item.title, topic: item.topic, pointId: sec + ':' + i, sec, text,
+          keywords: (item.keywords || []).map(x => String(x).toLowerCase()),
+          phrasings: (item.phrasings || []).map(x => String(x).toLowerCase()) });
       });
     });
   });
@@ -167,6 +169,9 @@ function qaScore(p, terms, q) {
     if (QA_SYNONYMS.some(g => g.indexOf(w) >= 0)) wgt += 0.7;
     if (t.indexOf(w) >= 0) s += wgt;
     if (p.title.toLowerCase().indexOf(w) >= 0) s += w.length >= 3 ? 0.8 : 0.2;
+    /* 精确短语匹配：只认关键词/用户问法字段里的完整词条，泛词不参与，避免抢词误判 */
+    if (w.length >= 3 && p.keywords && p.keywords.some(k => k === w)) s += 1.0;
+    if (w.length >= 3 && p.phrasings && p.phrasings.some(k => k === w)) s += 1.2;
   });
   /* 关键数字命中加权 */
   const nums = String(q).match(/\d{2,4}/g) || [];
