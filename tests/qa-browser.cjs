@@ -274,16 +274,23 @@ const path = require('node:path');
         qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://example.invalid' });
         QA.lastAt = 0;
         await qaAsk('补办校园卡能用月光代币付款吗？');
-        return { requests, state: QA.result?.state, detail: QA.result?.clarify, answer: QA.result?.answer };
+        const payment = { state: QA.result?.state, detail: QA.result?.clarify, answer: QA.result?.answer };
+        QA.lastAt = 0;
+        await qaAsk('下个月访客会有多少人');
+        const forecast = { state: QA.result?.state, detail: QA.result?.clarify, answer: QA.result?.answer };
+        return { requests, payment, forecast };
       } finally {
         window.fetch = originalFetch;
         QA_CFG.allowlistRequired = originalAllowlist;
         qaClearApiKey();
       }
     });
-    assert.equal(unsupportedCondition.state, 'need');
-    assert.match(unsupportedCondition.detail, /支付方式/);
-    assert.equal(unsupportedCondition.answer, '');
+    assert.equal(unsupportedCondition.payment.state, 'need');
+    assert.match(unsupportedCondition.payment.detail, /支付方式/);
+    assert.equal(unsupportedCondition.payment.answer, '');
+    assert.equal(unsupportedCondition.forecast.state, 'need');
+    assert.match(unsupportedCondition.forecast.detail, /实际人数或业务量预测/);
+    assert.equal(unsupportedCondition.forecast.answer, '');
     assert.equal(unsupportedCondition.requests, 0);
     ok('unsupported requested fact stays local without rewrite or answer requests');
 

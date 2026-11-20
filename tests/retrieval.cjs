@@ -180,3 +180,31 @@ test('coverage checks accept a needed paragraph from the same source and reject 
   assert.equal(c.run('qaDecide(q,[main,condition]).state'), 'need');
   assert.equal(c.run("qaDecide(q,[main,{...condition,itemId:'SYN-050'}]).state"), 'grounded');
 });
+
+test('future counts written as ordinary questions cannot be answered by capacity', () => {
+  const c = searchApp();
+  c.run(`
+    const capacity = [{itemId:'SYN-060',score:9,strong:true,text:'访客预约每日最多50单。'}];
+    const forecast = text => [{...capacity[0],text}];
+  `);
+  for (const question of [
+    '下个月访客会有多少人',
+    '下月大概会来几个访客？',
+    '下个月，来校的人实际会有多少？',
+    '明天来参观的人会有几位？',
+    '下个月访客预约每天限多少单，实际又会有多少人来？',
+    '能估算下月访客预约的实际单量吗？'
+  ]) {
+    const decision = c.run(`qaDecide(${JSON.stringify(question)},capacity)`);
+    assert.equal(decision.state, 'need', question);
+    assert.match(decision.clarify, /实际人数或业务量预测/);
+  }
+  assert.equal(c.run("qaDecide('下个月访客预约每天最多多少单？',capacity).state"), 'grounded');
+  const question = JSON.stringify('下个月访客会有多少人？');
+  assert.equal(c.run(`qaDecide(${question},forecast('下月，预计到访1,500人。')).state`), 'grounded');
+  assert.equal(c.run(`qaDecide(${question},forecast('下月预计最多接待80人。')).state`), 'need');
+  assert.equal(c.run(`qaDecide(${question},forecast('明天预计有80名访客。')).state`), 'need');
+  assert.equal(c.run(`qaDecide(${question},forecast('下月预计收到80单预约。')).state`), 'need');
+  assert.equal(c.run("qaDecide('下个月预约实际有多少单？',forecast('下月预计收到80单预约。')).state"), 'grounded');
+  assert.equal(c.run("qaDecide('下个月预计来多少人，明天又会来多少人？',forecast('下月预计来80人。')).state"), 'need');
+});

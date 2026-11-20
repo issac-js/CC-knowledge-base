@@ -221,6 +221,52 @@ function qaRelatedScore(paragraph, terms) {
   return score;
 }
 
+const QA_FORECAST_PERIOD = /下(?:周[一二三四五六日天末]?|星期[一二三四五六日天]?|月|季度)|明(?:年|天|晚)|后天|本周末|未来(?:[\d零一二三四五六七八九十两]+(?:周|星期|月|天|季度|年))?/u;
+const QA_COUNT_QUESTION = /多少\s*(?:[个名位]?\s*(?:人|访客|乘客)|人次|单|趟)|几\s*(?:个人|人次|[人位名单趟]|个(?:访客|乘客))|(?:人数|人次|客流|乘客量|来访量|到访量|访客量|预约量|单量).{0,12}(?:多少|几)|(?:多少|几).{0,8}(?:访客|乘客)|(?:来访|来校|来参观|访客|乘客|到访).{0,10}多少/u;
+const QA_CAPACITY_TERMS = /最多|至多|上限|限量|限额|限流|配额|名额|容量|可接待|能接待|可容纳|能容纳|可预约|能预约|限\s*(?:多少|几|\d)/u;
+const QA_FORECAST_MARKER = /预计|预测|预估|估计/u;
+const QA_FORECAST_METRICS = {
+  people: /\d[\d.]*\s*[万千百]?\s*(?:人次|人|名|位)|(?:人数|人次|客流量)\s*[:：为]?\s*\d/u,
+  orders: /\d[\d.]*\s*[万千百]?\s*单|(?:预约量|单量)\s*[:：为]?\s*\d/u,
+  trips: /\d[\d.]*\s*[万千百]?\s*趟/u
+};
+
+function qaNormalizeForecastTime(text) {
+  return String(text).normalize('NFKC').replace(/下个/g, '下').replace(/接下来/g, '未来')
+    .replace(/([\d零一二三四五六七八九十两])个(?=星期|月|季度)/gu, '$1');
+}
+
+function qaFutureCountRequests(question) {
+  const text = qaNormalizeForecastTime(question);
+  const period = text.match(QA_FORECAST_PERIOD)?.[0];
+  if (!period) return [];
+  const clauses = text.split(/[，,。？！?!；;\n]/u);
+  const requests = [];
+  let currentPeriod = period;
+  for (const clause of clauses) {
+    const localPeriod = clause.match(QA_FORECAST_PERIOD)?.[0];
+    if (localPeriod) currentPeriod = localPeriod;
+    const estimate = /预测|估算|算出|预计|预估/u.test(clause) && /人数|人次|客流|乘客量|来访量|到访量|访客量|预约量|单量/u.test(clause);
+    if ((!QA_COUNT_QUESTION.test(clause) && !estimate) || QA_CAPACITY_TERMS.test(clause)) continue;
+    if (localPeriod || /会|预计|实际|要来|将来|届时/u.test(clause) || clauses.some(part => part.trim() === currentPeriod)) {
+      const metric = /(?:多少|几)\s*单|预约量|单量/u.test(clause) ? 'orders'
+        : /(?:多少|几)\s*趟/u.test(clause) ? 'trips' : 'people';
+      requests.push({ period: currentPeriod, metric });
+    }
+  }
+  return requests;
+}
+
+function qaHasCountForecast(text, {period, metric}) {
+  const sentences = qaNormalizeForecastTime(text).split(/[。？！；\n]/u);
+  return sentences.some(sentence => (period === '未来' || sentence.match(QA_FORECAST_PERIOD)?.[0] === period)
+    && sentence.replace(/(\d),(?=\d)/gu, '$1').split(',').some(clause => {
+      const marker = clause.match(QA_FORECAST_MARKER);
+      return marker && !QA_CAPACITY_TERMS.test(clause)
+        && QA_FORECAST_METRICS[metric].test(clause.slice(marker.index + marker[0].length));
+    }));
+}
+
 const QA_FACT_CHECKS = [
   { asks: /(?:预测|估算|算出).{0,16}(?:未来|明年|下周|下个月)|(?:未来|明年|下周|下个月).{0,16}(?:预测|估算)/,
     supports: /(?:预测|预计|预估).{0,24}\d|\d.{0,24}(?:预测|预计|预估)/ },
@@ -237,11 +283,16 @@ const QA_FACT_CHECKS = [
 ];
 
 function qaRequestedFacts(question) {
-  return QA_FACT_CHECKS.filter(rule => rule.asks.test(question));
+  const checks = QA_FACT_CHECKS.filter(rule => rule.asks.test(question)).map(rule => text => rule.supports.test(text));
+  checks.unshift(...qaFutureCountRequests(question).map(forecast => text => qaHasCountForecast(text, forecast)));
+  return checks;
 }
 
 function qaMissingFact(question, evidence) {
   const texts = evidence.filter(e => e.itemId === evidence[0]?.itemId).map(e => e.text);
+  if (qaFutureCountRequests(question).some(forecast => !texts.some(text => qaHasCountForecast(text, forecast)))) {
+    return '资料里没有找到这段时间的实际人数或业务量预测。现行上限只能说明最多能接待或预约多少。';
+  }
   const payment = question.match(/(?:用|通过|刷)\s*([^，。？！；?]{2,24}?)(?:来)?(?:付款|支付|结算)/u);
   if (payment) {
     const method = norm(payment[1].replace(/^(?:虚构的|所谓的)|(?:这种方式|这个方式)$/gu, ''));
@@ -251,7 +302,7 @@ function qaMissingFact(question, evidence) {
   if (switchTo && !texts.some(text => norm(text).includes(norm(switchTo[1])))) {
     return '资料里没有说明这次人员或规则变更。';
   }
-  if (qaRequestedFacts(question).some(rule => !texts.some(text => rule.supports.test(text)))) {
+  if (qaRequestedFacts(question).some(check => !texts.some(check))) {
     return texts.length
       ? '找到了相关资料，但段落里还缺少你问到的具体条件。可以把这个条件单独问一次，或打开原文核对。'
       : '资料里没有找到能核对这个条件的段落。可以把这个条件单独问一次。';
@@ -374,10 +425,10 @@ function qaSupplementEvidence(evidence, terms, question, purpose) {
     && (!oppositePurpose || !oppositePurpose.test(p.text) || samePurpose.test(p.text)));
   for (let i = 0; i < 2; i++) {
     const represented = new Set(topic.flatMap(supported));
-    const missingFacts = facts.filter(rule => !topic.some(p => rule.supports.test(p.text)));
+    const missingFacts = facts.filter(check => !topic.some(p => check(p.text)));
     const ranked = candidates.filter(p => !used.has(qaEvidenceKey(p))).flatMap(p => {
       const matches = supported(p);
-      const fillsFact = missingFacts.some(rule => rule.supports.test(p.text));
+      const fillsFact = missingFacts.some(check => check(p.text));
       if (!matches.length && !fillsFact) return [];
       const hits = [...new Set(anchors.filter(term => p.matchText.includes(term)))];
       const novel = hits.filter(term => !topic.some(e => e.matchText.includes(term)));

@@ -1,6 +1,6 @@
-# WorkBuddy 交接 · v2.9.4 问答判定与备份恢复
+# WorkBuddy 交接 · v2.9.5 区分人数预测与预约上限
 
-当前候选为 v2.9.4，分支 `fix/qa-grounding-and-backup`，生产基线为 v2.9.3（166 条）。使用 [当前发布提示词](WORKBUDDY_PROMPT.md) 和 [验收记录](../docs/RETRIEVAL_ACCEPTANCE.md)。以下保留 AI 问答初版的接口与平台能力记录。
+当前候选为 v2.9.5，分支 `fix/qa-forecast-wording`，生产基线为 v2.9.4（166 条）。使用 [当前发布提示词](WORKBUDDY_PROMPT.md) 和 [验收记录](../docs/RETRIEVAL_ACCEPTANCE.md)。以下保留 AI 问答初版的接口与平台能力记录。
 
 # WorkBuddy 交接（AI 问答候选 · 2026-11-20）
 
