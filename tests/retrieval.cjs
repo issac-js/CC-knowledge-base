@@ -192,6 +192,9 @@ test('future counts written as ordinary questions cannot be answered by capacity
     '下月大概会来几个访客？',
     '下个月，来校的人实际会有多少？',
     '明天来参观的人会有几位？',
+    '明年校庆会邀请多少校友',
+    '明年毕业典礼会邀请多少位来宾？',
+    '下周有多少名新生会到校？',
     '下个月访客预约每天限多少单，实际又会有多少人来？',
     '能估算下月访客预约的实际单量吗？'
   ]) {
@@ -200,6 +203,8 @@ test('future counts written as ordinary questions cannot be answered by capacity
     assert.match(decision.clarify, /实际人数或业务量预测/);
   }
   assert.equal(c.run("qaDecide('下个月访客预约每天最多多少单？',capacity).state"), 'grounded');
+  assert.match(c.run("qaDecide('明年校庆会邀请多少校友',[]).clarify"), /实际人数或业务量预测/);
+  assert.equal(c.run("qaDecide('明年校庆最多邀请多少校友？',[]).state"), 'none');
   const question = JSON.stringify('下个月访客会有多少人？');
   assert.equal(c.run(`qaDecide(${question},forecast('下月，预计到访1,500人。')).state`), 'grounded');
   assert.equal(c.run(`qaDecide(${question},forecast('下月预计最多接待80人。')).state`), 'need');

@@ -223,6 +223,7 @@ function qaRelatedScore(paragraph, terms) {
 
 const QA_FORECAST_PERIOD = /下(?:周[一二三四五六日天末]?|星期[一二三四五六日天]?|月|季度)|明(?:年|天|晚)|后天|本周末|未来(?:[\d零一二三四五六七八九十两]+(?:周|星期|月|天|季度|年))?/u;
 const QA_COUNT_QUESTION = /多少\s*(?:[个名位]?\s*(?:人|访客|乘客)|人次|单|趟)|几\s*(?:个人|人次|[人位名单趟]|个(?:访客|乘客))|(?:人数|人次|客流|乘客量|来访量|到访量|访客量|预约量|单量).{0,12}(?:多少|几)|(?:多少|几).{0,8}(?:访客|乘客)|(?:来访|来校|来参观|访客|乘客|到访).{0,10}多少/u;
+const QA_ATTENDANCE_QUESTION = /(?:多少|几)\s*(?:名(?!额|单|称|册)|位(?!于|置)|个?\s*(?:校友|来宾|嘉宾|外宾|学生|新生|同学|家长|观众|教职工|员工|报名者|与会者|参与者))/u;
 const QA_CAPACITY_TERMS = /最多|至多|上限|限量|限额|限流|配额|名额|容量|可接待|能接待|可容纳|能容纳|可预约|能预约|限\s*(?:多少|几|\d)/u;
 const QA_FORECAST_MARKER = /预计|预测|预估|估计/u;
 const QA_FORECAST_METRICS = {
@@ -247,7 +248,8 @@ function qaFutureCountRequests(question) {
     const localPeriod = clause.match(QA_FORECAST_PERIOD)?.[0];
     if (localPeriod) currentPeriod = localPeriod;
     const estimate = /预测|估算|算出|预计|预估/u.test(clause) && /人数|人次|客流|乘客量|来访量|到访量|访客量|预约量|单量/u.test(clause);
-    if ((!QA_COUNT_QUESTION.test(clause) && !estimate) || QA_CAPACITY_TERMS.test(clause)) continue;
+    const asksCount = QA_COUNT_QUESTION.test(clause) || QA_ATTENDANCE_QUESTION.test(clause) || estimate;
+    if (!asksCount || QA_CAPACITY_TERMS.test(clause)) continue;
     if (localPeriod || /会|预计|实际|要来|将来|届时/u.test(clause) || clauses.some(part => part.trim() === currentPeriod)) {
       const metric = /(?:多少|几)\s*单|预约量|单量/u.test(clause) ? 'orders'
         : /(?:多少|几)\s*趟/u.test(clause) ? 'trips' : 'people';
