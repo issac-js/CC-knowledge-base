@@ -312,10 +312,37 @@ function qaMissingFact(question, evidence) {
   return '';
 }
 
+/* 人群别名：问新生时「学生」也算覆盖（子集），问来宾接受嘉宾/外宾 */
+const QA_AUDIENCE_ALIASES = {
+  '校友': ['校友'],
+  '来宾': ['来宾', '嘉宾', '外宾'],
+  '新生': ['新生', '学生', '同学'],
+  '学生': ['学生', '同学'],
+  '家长': ['家长'],
+  '观众': ['观众'],
+  '教职工': ['教职工', '员工', '教师'],
+  '访客': ['访客', '来宾']
+};
+function qaAudienceMismatch(question, evidence) {
+  const asked = Object.keys(QA_AUDIENCE_ALIASES).filter(key => question.includes(key));
+  if (!asked.length) return false;
+  const corpus = evidence.map(e => e.text).join('\n');
+  const askedWords = asked.flatMap(key => QA_AUDIENCE_ALIASES[key]);
+  if (askedWords.some(word => corpus.includes(word))) return false;
+  /* 未提提问人群时，只有明确指向其他人群才算不匹配；
+     像「预计到访1500人」这类不含人群名词的通用表述不算冲突。 */
+  const otherWords = Object.keys(QA_AUDIENCE_ALIASES)
+    .filter(key => !asked.includes(key))
+    .flatMap(key => QA_AUDIENCE_ALIASES[key]);
+  return otherWords.some(word => corpus.includes(word));
+}
+
 function qaMatchesRequestedFact(question, evidence) {
   const changing = /(?:明年|明天|下周|未来|预计).{0,28}(?:会|将).{0,16}(?:涨|变|换|下雨|直播|赢|升|降)/u;
   if (changing.test(question) && !evidence.some(e => /预计|计划|将于|通知/.test(e.text))) return false;
   if (/票价|多少钱|收费多少|费用多少/.test(question) && !evidence.some(e => /票价|收费|费用|免费|\d+\s*元/.test(e.text))) return false;
+  /* 人数/业务量预测：证据必须覆盖提问的人群，避免用其他人群的数字作答 */
+  if (qaFutureCountRequests(question).length && qaAudienceMismatch(question, evidence)) return false;
   return true;
 }
 
@@ -604,13 +631,20 @@ function qaDecide(q, evidence) {
   return { state: 'grounded', evidence };
 }
 
+const QA_DECLINE_ANSWER = /^(?:知识库|资料)(?:里|中)?(?:并|也)?(?:没有|未)(?:找到|收录|记载)?(?:明确|相关|相应)?的?(?:答案|信息|内容)$/u;
+function qaDeclaresNoAnswer(text) {
+  return QA_DECLINE_ANSWER.test(String(text || '').trim().replace(/[。！!，,、\s]+$/u, ''));
+}
+
 function qaParseModelAnswer(text, evidence) {
   const trimmed = String(text || '').trim();
-  if (/^知识库没有明确答案[。！!]?$/u.test(trimmed)) return { state: 'none', answer: '', citations: [] };
+  if (qaDeclaresNoAnswer(trimmed)) return { state: 'none', answer: '', citations: [] };
   const lines = trimmed.split(/\r?\n/);
   const footer = lines.pop()?.match(/^\s*引用\s*[:：]\s*(.*)$/u);
   const answer = lines.join('\n').trim();
   if (!footer || !answer) return null;
+  /* 正文本身声明无答案时，引用不能把它升级为有依据结论 */
+  if (qaDeclaresNoAnswer(answer)) return { state: 'none', answer: '', citations: [] };
   const ids = footer[1].split(/[,，、;；\s]+/u).filter(Boolean);
   const allowed = new Set(evidence.map(qaEvidenceKey));
   if (!ids.length || ids.some(id => !allowed.has(id))) return null;
