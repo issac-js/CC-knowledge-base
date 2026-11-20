@@ -82,3 +82,33 @@ test('no answer hides noisy sources and does not promote a short coincidental ov
   assert.equal(result.state, 'none');
   assert.equal(result.evidence.length, 0);
 });
+
+test('event questions separate organizer filing, visitor entry, and ambiguous participation', () => {
+  const c = searchApp();
+  c.run(`
+    BANK = makeBank(
+      makeItem('SYN-010', '活动申报', '举办校园活动时，主办方应按活动申报流程办理。'),
+      makeItem('SYN-011', '访客预约', '校外来宾来校参加活动时，可以查看访客预约说明。'),
+      makeItem('SYN-012', '校外人员混进教学楼搞推销', '校外人员进校推销时，依现场处置流程登记。')
+    );
+    const decide = question => qaDecide(question, qaEvidence(question));
+  `);
+  const ambiguous = c.run("decide('临时来校参加活动怎么申请')");
+  assert.equal(ambiguous.state, 'need');
+  assert.equal(ambiguous.evidence.length, 0);
+  assert.match(ambiguous.clarify, /报名参加活动.*进校.*申报活动/);
+  for (const [question, id] of [
+    ['我是主办方，想办一场校园活动，怎么申报？', 'SYN-010'],
+    ['我是校外来宾，来参加活动，要怎么预约入校？', 'SYN-011'],
+    ['参加活动，入校需要先登记吗？', 'SYN-011'],
+    ['校外人员混进教学楼搞推销，怎么处理？', 'SYN-012']
+  ]) {
+    const result = c.run(`decide(${JSON.stringify(question)})`);
+    assert.equal(result.state, 'grounded', question);
+    assert.equal(result.evidence[0].itemId, id, question);
+  }
+  c.run("BANK = makeBank(BANK.items[2]);");
+  const missing = c.run("decide('来参加活动，怎么预约入校？')");
+  assert.equal(missing.state, 'none');
+  assert.equal(missing.evidence.length, 0);
+});

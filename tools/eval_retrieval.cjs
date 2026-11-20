@@ -8,8 +8,9 @@ async function main() {
   const cases = JSON.parse(fs.readFileSync(casePath, 'utf8'));
   if (!Array.isArray(cases) || !cases.length || cases.some(c =>
     typeof c.question !== 'string' || !c.question.trim() || !Array.isArray(c.expectedItems) ||
-    c.expectedItems.some(id => typeof id !== 'string') || (c.requiredRefs && !Array.isArray(c.requiredRefs)))) {
-    throw new Error('Each case needs a question and expectedItems. requiredRefs is optional.');
+    c.expectedItems.some(id => typeof id !== 'string') || (c.requiredRefs && !Array.isArray(c.requiredRefs))
+    || (c.expectedState !== undefined && !['grounded', 'need', 'none'].includes(c.expectedState)))) {
+    throw new Error('Each case needs a question and expectedItems. requiredRefs and expectedState are optional.');
   }
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined, headless: true, args: ['--no-sandbox']
@@ -29,10 +30,15 @@ async function main() {
           const newCount = () => ({ first: 0, top3: 0 });
           const out = { version: APP_VERSION, items: BANK.items.length, answerable: 0, unanswerable: 0,
             forward: newCount(), reverse: newCount(), qaEvidence: newCount(),
-            falseGrounded: 0, noAnswer: 0, insufficient: 0, casesWithRequiredRefs: 0, allRequiredRefsFound: 0 };
+            falseGrounded: 0, wrongTopGrounded: 0, noAnswer: 0, insufficient: 0,
+            casesWithExpectedState: 0, expectedStateMatched: 0, casesWithRequiredRefs: 0, allRequiredRefsFound: 0 };
           for (const c of input) {
             const rawEvidence = qaEvidence(c.question);
             const decision = qaDecide(c.question, rawEvidence);
+            if (c.expectedState) {
+              out.casesWithExpectedState++;
+              if (decision.state === c.expectedState) out.expectedStateMatched++;
+            }
             if (!c.expectedItems.length) {
               out.unanswerable++;
               if (decision.state === 'grounded') out.falseGrounded++;
@@ -41,6 +47,7 @@ async function main() {
               continue;
             }
             out.answerable++;
+            if (decision.state === 'grounded' && !c.expectedItems.includes(decision.evidence[0]?.itemId)) out.wrongTopGrounded++;
             const top = (key, ids) => {
               const rank = [...new Set(ids)].findIndex(id => c.expectedItems.includes(id));
               if (rank === 0) out[key].first++;

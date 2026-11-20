@@ -1,6 +1,6 @@
-# WorkBuddy 交接 · v2.9.1 检索改进
+# WorkBuddy 交接 · v2.9.2 活动问答修复
 
-当前检索候选为 v2.9.1，分支 `fix/knowledge-retrieval`，已核实生产基线为 v2.9.0（166 条）。请使用 [当前发布提示词](WORKBUDDY_PROMPT.md) 及 [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md)。以下为 AI 问答初版历史记录，适合追溯平台能力与接口设计。
+当前候选为 v2.9.2，分支 `fix/event-qa-intent`，已核实生产基线为 v2.9.1（166 条）。请使用 [当前发布提示词](WORKBUDDY_PROMPT.md) 及 [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md)。以下保留 AI 问答初版的接口与平台能力记录。
 
 # WorkBuddy 交接（AI 问答候选 · 2026-11-20）
 

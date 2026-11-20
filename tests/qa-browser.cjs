@@ -239,6 +239,31 @@ const path = require('node:path');
     assert.equal(model.visibleCites, 1);
     ok('invalid model references fall back to local evidence and complete references cite exactly one paragraph');
 
+    const event = await p.evaluate(async () => {
+      const originalFetch = window.fetch;
+      const originalAllowlist = QA_CFG.allowlistRequired;
+      let requests = 0;
+      try {
+        window.fetch = async () => { requests++; throw new Error('unexpected model request'); };
+        QA_CFG.allowlistRequired = false;
+        qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://example.invalid' });
+        QA.lastAt = 0;
+        await qaAsk('临时来校参加活动怎么申请');
+        return { requests, state: QA.result?.state, result: document.querySelector('.qa-result')?.textContent,
+          evidence: document.querySelectorAll('.qa-ev-btn').length, answer: !!document.querySelector('.qa-answer') };
+      } finally {
+        window.fetch = originalFetch;
+        QA_CFG.allowlistRequired = originalAllowlist;
+        qaClearApiKey();
+      }
+    });
+    assert.equal(event.state, 'need');
+    assert.match(event.result, /报名参加活动.*进校.*申报活动/);
+    assert.equal(event.evidence, 0);
+    assert.equal(event.answer, false);
+    assert.equal(event.requests, 0);
+    ok('ambiguous event questions clarify locally without sending a model request');
+
     assert.deepEqual(errors, []);
     ok('no uncaught page errors');
     fs.mkdirSync('/tmp/cc-acceptance', { recursive: true });

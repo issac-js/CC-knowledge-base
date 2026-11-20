@@ -145,6 +145,21 @@ const QA_QUERY_FILLER = /的话|这个|那个|这种|请问|一下|一下子|应
 const QA_ACTION = /找谁|给谁|联系|反映|投诉|怎么办|怎么处理|如何处理|上报|举报/;
 const QA_CONDITION = /算不算|是否|能不能|可不可以|需不需要|要不要|什么情况|哪些情况|如果|假如|例外|权限|仅限/;
 const QA_LIMIT = /不得|禁止|例外|仅限|不对外|须经|授权|除外/;
+const QA_EVENT_FILING = /活动.{0,10}(?:申报|报备|审批|申请)|(?:申报|报备|审批|申请).{0,10}活动/;
+const QA_VISITOR_ENTRY = /访客预约|入校预约|预约入校|(?:访客|来宾|校外人员).{0,10}(?:进校|入校).{0,10}(?:预约|登记)|(?:预约|登记).{0,10}(?:访客|来宾).{0,10}(?:进校|入校)/;
+const QA_EVENT_CLARIFY = '你是想报名参加活动、确认到校当天怎么进校，还是作为主办方申报活动？如果是报名，请告诉我活动名称。';
+
+function qaEventPurpose(question) {
+  if (!/活动|参会/.test(question) || !/申报|报备|审批|申请|手续|报名|预约|登记|进校|入校|进校园/.test(question)) return '';
+  const filing = /主办方|承办方|(?:举办|组织|办一场).{0,10}活动/.test(question);
+  const participant = /(?:来校|到校|来学校|来参加|来宾|访客|参加|参会|报名)/.test(question);
+  const entry = /(?:预约|登记|怎么|如何|怎样)(?:进校|入校|进校园)|(?:进校|入校)(?:.{0,6}(?:预约|登记))|访客预约/.test(question);
+  if (entry) return 'entry';
+  if (filing) return 'filing';
+  if (participant && /申请|手续|报名/.test(question)) return 'clarify';
+  if (QA_EVENT_FILING.test(question)) return 'filing';
+  return '';
+}
 
 function qaQueryTerms(question) {
   const parts = String(question).normalize('NFKC').toLowerCase().replace(QA_QUERY_FILLER, ' ')
@@ -202,11 +217,17 @@ function qaMatchesRequestedFact(question, evidence) {
 
 function qaEvidence(question, rewrittenTerms = []) {
   const query = String(question || '').trim();
+  const purpose = qaEventPurpose(query);
+  if (purpose === 'clarify') return [];
+  const requirement = purpose === 'filing' ? QA_EVENT_FILING : purpose === 'entry' ? QA_VISITOR_ENTRY : null;
   const explicitId = BANK.items.find(item => query.toLowerCase().split(/[^a-z0-9_-]+/).includes(item.id.toLowerCase()))?.id;
   const onlyId = explicitId && query.toLowerCase() === explicitId.toLowerCase();
   const terms = qaQueryTerms(explicitId ? query.toLowerCase().replace(explicitId.toLowerCase(), '') : query);
   if (!terms.length && !onlyId) return [];
-  const aliases = searchAliases(query);
+  const aliases = [
+    ...searchAliases(query),
+    ...(purpose === 'filing' ? ['活动申报', '活动申请'] : purpose === 'entry' ? ['访客预约'] : [])
+  ];
   const relatedTerms = !aliases.length && !onlyId ? qaRelatedTerms(query) : null;
   const primary = searchRun(query, 'fwd', aliases);
   const reverse = searchRun(query, 'rev', aliases);
@@ -225,6 +246,7 @@ function qaEvidence(question, rewrittenTerms = []) {
   for (const paragraph of qaParagraphs()) {
     const { itemId, matchText, matchTitle } = paragraph;
     if (explicitId && itemId !== explicitId) continue;
+    if (requirement && !paragraph.text.split(/[。！？；\n]/).some(sentence => requirement.test(sentence))) continue;
     let direct = 0;
     let longHit = false;
     const matching = [];
@@ -426,6 +448,7 @@ async function qaPingApi() {
 
 /* ---------- 三态判定 ---------- */
 function qaDecide(q, evidence) {
+  if (qaEventPurpose(q) === 'clarify') return { state: 'need', evidence: [], clarify: QA_EVENT_CLARIFY };
   const top = evidence[0];
   if (!top || top.score < 1.4) return { state: 'none', evidence: [] };
   if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence)) return { state: 'need', evidence, ask: QA_CONDITION.test(q) };
@@ -519,7 +542,7 @@ async function qaAsk(q) {
   QA.rewritten = false;
   const modelReady = qaEnabled() && (qaModelReady() || qaCustomReady());
 
-  if (decided.state !== 'grounded' && modelReady && ctrl && !ctrl.signal.aborted) {
+  if (decided.state !== 'grounded' && !decided.clarify && modelReady && ctrl && !ctrl.signal.aborted) {
     const rewriteCtrl = new AbortController();
     const cancelRewrite = () => rewriteCtrl.abort();
     ctrl.signal.addEventListener('abort', cancelRewrite, { once: true });
@@ -669,7 +692,7 @@ function qaResultHTML(r) {
   const cite = new Set(r.citations || []);
   const showState = r.local || r.state !== 'grounded';
   const stateLabel = r.local && r.state === 'grounded' ? '找到相关段落'
-    : r.state === 'need' && !r.ask ? '资料不足' : qaStateLabel(r.state);
+    : r.state === 'need' && !r.ask && !r.clarify ? '资料不足' : qaStateLabel(r.state);
   return `
   <div class="qa-result">
     ${showState ? `<div class="row wrap" style="gap:8px;margin-bottom:10px">
@@ -677,7 +700,8 @@ function qaResultHTML(r) {
       ${r.local ? '<span class="chip sm">本地检索</span>' : ''}
     </div>` : ''}
     ${r.answer ? `<div class="qa-answer">${qaRich(r.answer)}</div>` : ''}
-    ${r.state === 'need' && r.ask ? '<p class="small" style="margin-top:10px">请补充与这件事有关的对象、条件或时间，再试一次。</p>' : ''}
+    ${r.clarify ? `<p class="small" style="margin-top:10px">${esc(r.clarify)}</p>`
+      : r.state === 'need' && r.ask ? '<p class="small" style="margin-top:10px">请补充与这件事有关的对象、条件或时间，再试一次。</p>' : ''}
     ${r.state === 'none' ? '<p class="small" style="margin-top:10px">资料里没有直接对应的规则。换个说法，或用下方普通检索按关键词查找。</p>' : ''}
     ${ev.length ? `
     <div class="qa-ev">
