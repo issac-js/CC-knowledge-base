@@ -44,6 +44,25 @@ class BuildGuards(unittest.TestCase):
         self.assertEqual(p.returncode,0,p.stderr)
         self.assertTrue((self.stage/'dist/index.html').exists())
 
+    def test_offline_check_builds_browser_fixture_without_replacing_candidate_outputs(self):
+        (self.stage/'build/data.json').write_text('private inputs are not read by the fixture build',encoding='utf-8')
+        (self.stage/'dist').mkdir()
+        previous = {
+            'dist/index.html': b'candidate index',
+            'dist/version.json': b'candidate manifest',
+            'E118指挥中心业务知识库.html': b'candidate root copy'
+        }
+        for name, contents in previous.items():
+            (self.stage/name).write_bytes(contents)
+        p=subprocess.run(['python','-c','from tools.check import build_sample_fixture; build_sample_fixture()'],
+                         cwd=self.stage,capture_output=True,text=True)
+        self.assertEqual(p.returncode,0,p.stderr)
+        for name, contents in previous.items():
+            self.assertEqual((self.stage/name).read_bytes(), contents)
+        fixture=(self.stage/'build/.browser-fixture/index.html').read_bytes()
+        self.assertIn(b'SYNTHETIC',fixture)
+        self.assertNotIn(b'private inputs',fixture)
+
     def generate_overlay(self):
         (self.stage/'build/data.json').write_text(json.dumps(self.synthetic),encoding='utf-8')
         subprocess.run(['python','tools/quick_bank.py','--input','build/data.json','--output','build/quick.generated.json','--report','build/quick.coverage.json'],cwd=self.stage,check=True,capture_output=True)

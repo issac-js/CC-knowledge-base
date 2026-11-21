@@ -11,7 +11,7 @@ const path = require('node:path');
   const server = http.createServer((req, res) => {
     if (req.url === '/favicon.ico') { res.writeHead(204); return res.end(); }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end(fs.readFileSync('dist/index.html'));
+    res.end(fs.readFileSync('build/.browser-fixture/index.html'));
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${server.address().port}/`;

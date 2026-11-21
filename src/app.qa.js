@@ -358,6 +358,7 @@ function qaEvidence(question, rewrittenTerms = []) {
   const purpose = qaEventPurpose(query);
   if (purpose === 'clarify') return [];
   const requirement = purpose === 'filing' ? QA_EVENT_FILING : purpose === 'entry' ? QA_VISITOR_ENTRY : null;
+  const focused = searchFocusedRule(query);
   const explicitId = BANK.items.find(item => query.toLowerCase().split(/[^a-z0-9_-]+/).includes(item.id.toLowerCase()))?.id;
   const onlyId = explicitId && query.toLowerCase() === explicitId.toLowerCase();
   const terms = qaQueryTerms(explicitId ? query.toLowerCase().replace(explicitId.toLowerCase(), '') : query);
@@ -385,6 +386,8 @@ function qaEvidence(question, rewrittenTerms = []) {
     const { itemId, matchText, matchTitle } = paragraph;
     if (explicitId && itemId !== explicitId) continue;
     if (requirement && !paragraph.text.split(/[。！？；\n]/).some(sentence => requirement.test(sentence))) continue;
+    const focusRank = focused ? focused.rank(paragraph.text, paragraph.title) : 0;
+    if (focused && !focusRank) continue;
     let direct = 0;
     let longHit = false;
     const matching = [];
@@ -407,16 +410,17 @@ function qaEvidence(question, rewrittenTerms = []) {
     const aliasText = canonical.some(words => words.every(word => matchText.includes(word)));
     const rewriteHit = rewrites.some(term => matchTitle.includes(term) || matchText.includes(term));
     const relatedScore = qaRelatedScore(paragraph, relatedTerms);
-    if (!direct && !aliasTitle && !aliasText && !rewriteHit && !onlyId && !relatedScore) continue;
+    if (!direct && !aliasTitle && !aliasText && !rewriteHit && !onlyId && !relatedScore && !focusRank) continue;
     const rank = candidateRanks.get(itemId) || 0;
-    const strong = Boolean(onlyId || aliasTitle || aliasText || (longHit && direct >= 1.4 && rank >= 0.7));
+    const strong = Boolean(onlyId || focusRank || aliasTitle || aliasText || (longHit && direct >= 1.4 && rank >= 0.7));
     const actionBonus = action && /联系|登记|转办|转交|上报|反馈|处理|办公室|邮箱/.test(paragraph.text) ? 0.55 : 0;
     const lexicalScore = direct + (aliasTitle ? 3.2 : 0) + (aliasText ? 2.6 : 0) + (rewriteHit ? 1.45 : 0)
       + ((direct >= 0.45 || aliasTitle || aliasText || rewriteHit) ? rank : 0) + (onlyId ? 5 : 0) + actionBonus;
-    const score = Math.max(lexicalScore, relatedScore * 0.94 + lexicalScore * 0.25);
-    scored.push({ ...paragraph, score, strong });
+    const score = Math.max(lexicalScore, relatedScore * 0.94 + lexicalScore * 0.25, focusRank ? 3.8 : 0);
+    scored.push({ ...paragraph, score, strong, focusRank });
   }
-  scored.sort((a, b) => b.score - a.score);
+  scored.sort((a, b) => b.focusRank - a.focusRank || b.score - a.score);
+  if (focused) return qaPickEvidence(scored, query);
   if (!explicitId) qaFollowReference(scored);
   return qaSupplementEvidence(qaPickEvidence(scored, query), terms, query, purpose);
 }
@@ -641,6 +645,10 @@ async function qaPingApi() {
 /* ---------- 三态判定 ---------- */
 function qaDecide(q, evidence) {
   if (qaEventPurpose(q) === 'clarify') return { state: 'need', evidence: [], clarify: QA_EVENT_CLARIFY };
+  const focused = searchFocusedRule(q);
+  if (focused && !evidence.some(e => focused.rank(e.text, e.title || ''))) {
+    return { state: 'need', evidence: [], clarify: focused.missing };
+  }
   const clarify = qaMissingFact(q, evidence);
   if (clarify) return { state: 'need', evidence, clarify };
   const top = evidence[0];

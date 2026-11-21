@@ -1,7 +1,7 @@
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const fs=require('node:fs'),http=require('node:http'),assert=require('node:assert/strict');
 (async()=>{const results=[],ok=n=>results.push(n);
-const server=http.createServer((req,res)=>{if(req.url==='/favicon.ico'){res.writeHead(204);return res.end();}res.setHeader('Content-Type','text/html;charset=utf-8');res.end(fs.readFileSync('dist/index.html'));});await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://127.0.0.1:${server.address().port}/`;
+const server=http.createServer((req,res)=>{if(req.url==='/favicon.ico'){res.writeHead(204);return res.end();}res.setHeader('Content-Type','text/html;charset=utf-8');res.end(fs.readFileSync('build/.browser-fixture/index.html'));});await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://127.0.0.1:${server.address().port}/`;
 const b=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox'],headless:true});
 try{const ctx=await b.newContext({viewport:{width:1280,height:900}});await ctx.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort());const p=await ctx.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto(origin);
 await p.click('[data-act="gotoPractice"]');await p.click('[data-act="start"]');const before=await p.evaluate(()=>({ph:JSON.stringify(PH),session:JSON.stringify(SES)}));

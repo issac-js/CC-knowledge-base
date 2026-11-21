@@ -75,6 +75,38 @@ test('a pointer-only paragraph prefers a relevant target already found by search
   assert.equal(c.run('partial[0].itemId'),'SYN-070');
 });
 
+test('explicit guardianship and repair questions require the corresponding paragraph', () => {
+  const c = searchApp();
+  c.run(`
+    BANK=makeBank(
+      makeItem('SYN-080','访客预约','学生访客人数有限，入校后须陪同。'),
+      makeItem('SYN-081','访客监护规定','未满18周岁访客须由成年监护人陪同。'),
+      makeItem('SYN-082','监控调阅申请','申请调阅监控录像时应按流程授权。'),
+      makeItem('SYN-083','技防报修紧急联系人','监控：联系模拟值班组。', ['门禁：联系另一个模拟值班组。'])
+    );
+  `);
+  for (const [question,id] of [
+    ['未满18岁的访客需要监护人吗','SYN-081'],
+    ['监控坏了找谁','SYN-083']
+  ]) {
+    const q=JSON.stringify(question);
+    assert.equal(c.run(`searchRun(${q},'fwd')[0]?.item.id`),id);
+    assert.equal(c.run(`searchRun(${q},'rev')[0]?.item.id`),id);
+    const decision=c.run(`qaDecide(${q},qaEvidence(${q}))`);
+    assert.equal(decision.state,'grounded');
+    assert.equal(decision.evidence[0].itemId,id);
+    assert.equal(decision.evidence.length,1);
+  }
+  assert.equal(c.run("searchFocusedRule('怎么申请调取监控录像？')"),null);
+  assert.equal(c.run("searchFocusedRule('未成年人预约体检需要监护人吗？')"),null);
+  assert.equal(c.run("searchFocusedRule('访客每人最多预约几位？')"),null);
+  c.run('BANK=makeBank(BANK.items[0],BANK.items[2]);');
+  const missing=c.run("qaDecide('监控坏了找谁',qaEvidence('监控坏了找谁'))");
+  assert.equal(missing.state,'need');
+  assert.match(missing.clarify,/报修联系方式/);
+  assert.equal(missing.evidence.length,0);
+});
+
 test('same-count import replaces the search index and clears an obsolete QA response', () => {
   const c = searchApp();
   c.run(`DEFAULT_BANK=BANK; BANK=makeBank(makeItem('SYN-009','版本验收','旧资料甲'));

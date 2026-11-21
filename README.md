@@ -1,10 +1,10 @@
 # E118 指挥中心业务知识库
 
-当前候选为 **v2.9.9**，基于线上 v2.9.8。改进时间与号码检索、问答首条依据、文档导入和同步期间追加记录。正式题库基线为 166 条知识。见 [验收记录](docs/RETRIEVAL_ACCEPTANCE.md) 与 [WorkBuddy 发布提示词](release/WORKBUDDY_PROMPT.md)。
+当前候选为 **v2.9.11**，基于线上 v2.9.10。未成年访客监护和监控报修会优先显示直接依据，离线验收使用独立样例产物。正式题库基线为 168 条知识。见 [验收记录](docs/RETRIEVAL_ACCEPTANCE.md) 与 [WorkBuddy 发布提示词](release/WORKBUDDY_PROMPT.md)。
 
 更新检测改为读取同源版本文件并比较构建号，解决同大小版本漏检。点击更新时先保存主刷题、快练、情境及练习场草稿；保存失败就留在当前页，可导出当前草稿。更新前另保留当前标签页的草稿副本，旧题变化后仍可导出参考。
 
-构建号覆盖完整程序与题库，包含CSS和模板；同次生成的index.html与version.json必须配套部署。使用本机既有166条完整库和已审侧车，内容、判分、排程和SQL均不改。样例ZIP不能覆盖生产库。
+构建号覆盖完整程序与题库，包含CSS和模板；同次生成的index.html与version.json必须配套部署。使用本机既有168条完整库和已审侧车，内容、判分、排程和SQL均不改。样例ZIP不能覆盖生产库。
 
 - [更新机制与边界](docs/SAFE_UPDATE.md)
 - [WorkBuddy发布提示词](release/WORKBUDDY_PROMPT.md) · [交接说明](release/WORKBUDDY_HANDOFF.md)
@@ -17,20 +17,23 @@ node tests/quick-browser.cjs
 node tests/generated-browser.cjs # 107条合成规模，非生产条数
 node tests/plain-browser.cjs
 node tests/arena-browser.cjs
+node tests/qa-browser.cjs
 node tests/update-browser.cjs
 python tools/package_release.py # 仅8条样例，不能直接发布
 ```
 
-完整生产命令须使用本地已审侧车，并保留`--require-full --expected-count 166 --require-quick-coverage --require-practical-coverage --require-arena-ready --compress`，详见交接。首次从旧版升级前先保存/复制当前未提交文字并导出完整备份，旧标签加载新版后才具备新保护。
+`tools/check.py` 将 8 条样例构建到 `build/.browser-fixture/index.html`，浏览器测试读取该样例或各自的隔离目录。正式发布文件由生产命令生成。
+
+完整生产命令须使用本地已审侧车，并保留`--require-full --expected-count 168 --require-quick-coverage --require-practical-coverage --require-arena-ready --compress`，详见交接。首次从旧版升级前先保存/复制当前未提交文字并导出完整备份，旧标签加载新版后才具备新保护。
 
 面向 NYU Shanghai 公共安全部 E118 指挥中心的业务复习与自测应用。单页、零框架、可离线运行，线上以 WorkBuddy 云应用形式发布，支持登录后跨设备合并学习进度。
 
-- 题库：当前生产基线166条；完整内容仅在授权本机维护，仓库提供8条样例。
+- 题库：当前生产基线168条；完整内容仅在授权本机维护，仓库提供8条样例。
 - 形态：单个 HTML 文件（样式、脚本、题库、云 SDK 全部内联），`file://` 双击即用
 - 线上：`https://wbapp-c671adra9izmrmbo7R72eu.app.workbuddy.host/`
 
 > ⚠️ 内容含校内安全处置流程、岗位联系方式与内部口径，仓库必须保持 **Private**。
-> 完整题库（`build/data.json`，当前166条）不随仓库分发，仓库内只有 8 条样例题库用于开发调试。
+> 完整题库（`build/data.json`，当前168条）不随仓库分发，仓库内只有 8 条样例题库用于开发调试。
 
 ## 技术栈
 

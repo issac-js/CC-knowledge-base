@@ -237,12 +237,65 @@ function searchAliases(q) {
   return [...new Set(aliases)].slice(0, 3);
 }
 
+const SEARCH_MINOR = /未成年|未(?:满|到|足)\s*(?:18|十八)\s*(?:周)?岁|(?:18|十八)\s*(?:周)?岁(?:以下|以内)|小孩|儿童|小朋友/u;
+const SEARCH_VISIT = /访客|来访|来宾|参观|进校|入校|来校|访校/u;
+const SEARCH_VIDEO = /监控|摄像头|摄像机|视频设备/u;
+const SEARCH_REPAIR = /报修|报障|故障|坏了|掉线|离线|黑屏|没(?:有)?画面|没(?:有)?信号|失灵|维修|不工作|用不了|不出(?:图|画面)/u;
+const SEARCH_CONTACT = /找谁|找哪个|找哪位|联系|谁负责|归谁|打.{0,4}电话|报给|报修|报障/u;
+const MONITOR_REPAIR = {
+  missing: '资料里没有找到监控故障的报修联系方式。可以补充设备或故障情况再查。',
+  rank(text, title) {
+    if (/报修.{0,12}联系人|维修.{0,12}联系人/u.test(title) && SEARCH_VIDEO.test(text)) return 2;
+    return text.split(/[。！？；\n]/u).some(sentence => SEARCH_VIDEO.test(sentence)
+      && /报修|联系.{0,10}(?:部门|负责人|值班)/u.test(sentence)) ? 1 : 0;
+  }
+};
+const VISITOR_GUARDIANSHIP = {
+  missing: '资料里没有找到未成年访客的监护要求。可以补充是个人访客还是活动来宾。',
+  rank(text, title) {
+    if (!SEARCH_VISIT.test(title) && !SEARCH_VISIT.test(text)) return 0;
+    return text.split(/[。！？；\n]/u).some(sentence => SEARCH_MINOR.test(sentence)
+      && /监护|成年.{0,8}陪同/u.test(sentence)) ? 1 : 0;
+  }
+};
+
+function searchFocusedRule(q) {
+  const text = String(q || '').normalize('NFKC');
+  if (SEARCH_MINOR.test(text) && SEARCH_VISIT.test(text)
+    && /监护|陪同|大人|成年人|自己.{0,6}(?:进|来)|一个人|(?:如何|能否|能不能|可以).{0,5}(?:进校|入校|来校|参观)/u.test(text)) return VISITOR_GUARDIANSHIP;
+  if (SEARCH_VIDEO.test(text) && SEARCH_REPAIR.test(text) && SEARCH_CONTACT.test(text)
+    && !/调阅|调取|回放/u.test(text)) return MONITOR_REPAIR;
+  return null;
+}
+
+function searchFocusRows(rule, rows) {
+  if (!rule) return rows;
+  const positions = new Map(rows.map((row, index) => [row.item.id, index]));
+  const scores = new Map(rows.map(row => [row.item.id, row.score]));
+  const matched = buildIndex().docs.flatMap(({item, fields}) => {
+    let rank = 0, best;
+    for (const f of ['answer', 'steps', 'special']) {
+      let offset = 0;
+      for (const text of fields[f].split('\n')) {
+        const found = rule.rank(text, fields.title);
+        if (found > rank) { rank = found; best = { f, idx: offset }; }
+        offset += text.length + 1;
+      }
+    }
+    return rank ? [{ rank, row: { item, fields, best, score: scores.get(item.id) ?? rank } }] : [];
+  });
+  matched.sort((a,b) => b.rank - a.rank
+    || (positions.get(a.row.item.id) ?? rows.length) - (positions.get(b.row.item.id) ?? rows.length));
+  return matched.slice(0, 20).map(match => match.row);
+}
+
 function searchRun(q, mode, aliases = searchAliases(q)) {
   const query = String(q || '').trim().normalize('NFKC');
   const exactId = buildIndex().docs.find(({ item }) => item.id.toLowerCase() === query.toLowerCase());
   if (exactId) return [{ item: exactId.item, fields: exactId.fields, score: 100, best: { f: 'question' } }];
+  const focused = searchFocusedRule(query);
   const original = searchLexical(query, mode);
-  if (!aliases.length || original[0]?.item.title.includes(query)) return original;
+  if (!aliases.length || original[0]?.item.title.includes(query)) return searchFocusRows(focused, original);
   const merged = new Map();
   const add = (rows, weight) => rows.forEach((row, rank) => {
     const prior = merged.get(row.item.id);
@@ -255,7 +308,8 @@ function searchRun(q, mode, aliases = searchAliases(q)) {
     const rows = searchLexical(alias, mode);
     add(rows, 1.25);
   }
-  return [...merged.values()].sort((a, b) => b.votes - a.votes).slice(0, 20).map(x => x.row);
+  const ranked = [...merged.values()].sort((a, b) => b.votes - a.votes).slice(0, 20).map(x => x.row);
+  return searchFocusRows(focused, ranked);
 }
 
 function snippet(text, terms, idx) {
