@@ -107,6 +107,49 @@ test('explicit guardianship and repair questions require the corresponding parag
   assert.equal(missing.evidence.length,0);
 });
 
+test('clinic lookups bind the address, district and requested service to the same source', () => {
+  const c = searchApp();
+  c.run(`
+    BANK=makeBank(
+      makeItem('SYN-090','医疗机构联系方式','国际生就医医院：前滩门诊（示范西路200号）；急诊（示范东路350号）。'),
+      makeItem('SYN-091','动物伤门诊','黄浦犬伤处置门诊：示例医院动物致伤门诊，地址示范东路350号，电话021-00000123。'),
+      makeItem('SYN-092','疫苗接种点','浦东狂犬疫苗接种点：模拟医院，地址示范南路279号，电话021-00000456。'),
+      makeItem('SYN-093','咨询电话','示范东路3500号是测试办公点。')
+    );
+    const clinic=(question)=>qaDecide(question,qaEvidence(question));
+  `);
+  for (const [question, id] of [
+    ['请问黄浦区示范东路３５０号是什么门诊？','SYN-091'],
+    ['黄浦被狗咬了去哪个门诊？','SYN-091'],
+    ['浦东狂犬疫苗接种门诊电话','SYN-092'],
+    ['国际生就医门诊在哪里？','SYN-090'],
+    ['ＳＹＮ－０９１','SYN-091']
+  ]) {
+    const q=JSON.stringify(question);
+    const d=c.run(`clinic(${q})`);
+    assert.equal(d.state,'grounded',question);
+    assert.equal(d.evidence[0].itemId,id,question);
+    assert.equal(c.run(`searchRun(${q},'fwd')[0]?.item.id`),id,question);
+  }
+  for (const [question,id] of [
+    ['被狗咬了去哪个门诊','SYN-091'],
+    ['狂犬疫苗在哪打','SYN-092']
+  ]) {
+    const d=c.run(`clinic(${JSON.stringify(question)})`);
+    assert.equal(d.state,'need');
+    assert.match(d.clarify,/哪个区/);
+    assert.equal(d.evidence[0].itemId,id);
+  }
+  for (const question of ['黄浦狂犬疫苗在哪里接种？','静安被狗咬了去哪个门诊？','示范东路3500号是什么门诊']) {
+    const d=c.run(`clinic(${JSON.stringify(question)})`);
+    assert.equal(d.state,'need',question);
+    assert.equal(d.evidence.length,0,question);
+  }
+  assert.equal(c.run("searchFocusedRule('被狗咬了多久需要接种狂犬疫苗？')"),null);
+  assert.equal(c.run("searchFocusedRule('国际生医院就诊怎么申请保险理赔？')"),null);
+  assert.equal(c.run("searchFocusedRule('浦东哪里接种狂犬疫苗').rank('浦东示例医院不接种狂犬疫苗。')"),0);
+});
+
 test('same-count import replaces the search index and clears an obsolete QA response', () => {
   const c = searchApp();
   c.run(`DEFAULT_BANK=BANK; BANK=makeBank(makeItem('SYN-009','版本验收','旧资料甲'));

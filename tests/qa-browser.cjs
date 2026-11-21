@@ -244,6 +244,47 @@ const path = require('node:path');
     assert.equal(model.visibleCites, 1);
     ok('invalid model references fall back to local evidence and complete references cite exactly one paragraph');
 
+    const savedAllowlist = await p.evaluate(() => {
+      const original = QA_CFG.allowlistRequired;
+      QA_CFG.allowlistRequired = false;
+      qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://example.invalid' });
+      const key = qaEvidenceKey(qaEvidence('FAQ-001')[0]);
+      window.restoreDraftTestFetch = window.fetch;
+      window.fetch = () => new Promise(resolve => {
+        window.finishDraftTest = () => {
+          const content = `合成答复\n引用：${key}`;
+          resolve(new Response(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`));
+        };
+      });
+      return original;
+    });
+    try {
+      for (const tab of ['qa','search']) {
+        await p.evaluate(() => { QA.lastAt = 0; delete window.finishDraftTest; });
+        await p.locator('#qaQ').fill('FAQ-001');
+        await p.locator('[data-act="qaAsk"]').click();
+        await p.waitForFunction(() => typeof window.finishDraftTest === 'function');
+        if (tab === 'search') await p.locator('[data-qatab="search"]').click();
+        const input = p.locator(tab === 'qa' ? '#qaQ' : '#srQ');
+        await input.fill('下一条输入仍保留');
+        await input.evaluate(el => el.setSelectionRange(2,4));
+        await p.evaluate(() => window.finishDraftTest());
+        await p.waitForFunction(() => !QA.running && QA.result?.state === 'grounded');
+        assert.equal(await input.inputValue(), '下一条输入仍保留');
+        assert.equal(await input.evaluate(el => document.activeElement===el && el.selectionStart===2 && el.selectionEnd===4), true);
+      }
+      await p.locator('[data-qatab="qa"]').click();
+    } finally {
+      await p.evaluate(allowlist => {
+        window.fetch = window.restoreDraftTestFetch;
+        delete window.restoreDraftTestFetch;
+        delete window.finishDraftTest;
+        QA_CFG.allowlistRequired = allowlist;
+        qaClearApiKey();
+      }, savedAllowlist);
+    }
+    ok('an in-flight answer preserves unfinished input and caret in both search tabs');
+
     const event = await p.evaluate(async () => {
       const originalFetch = window.fetch;
       const originalAllowlist = QA_CFG.allowlistRequired;

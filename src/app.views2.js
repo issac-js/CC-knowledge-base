@@ -259,8 +259,50 @@ const VISITOR_GUARDIANSHIP = {
   }
 };
 
+const CLINIC_DISTRICT = /浦东|黄浦|徐汇|静安|长宁|普陀|虹口|杨浦|闵行|宝山|嘉定|松江|青浦|奉贤|金山|崇明/u;
+const CLINIC_LOCATION = /门诊|医院|接种点/u;
+const CLINIC_INJURY = /犬伤|狂犬(?:病)?疫苗|动物(?:致伤|咬伤)|(?:猫|狗|犬).{0,4}(?:咬|抓)/u;
+
+function clinicAddresses(text) {
+  const compact = String(text).normalize('NFKC').replace(/\s+/gu, '')
+    .replace(/上海市|(?:浦东新区|(?:黄浦|徐汇|静安|长宁|普陀|虹口|杨浦|闵行|宝山|嘉定|松江|青浦|奉贤|金山|崇明)区)|请问|请查(?:一下)?|我想查|我想问|想问|这个|那个|坐落于|位于|地址(?:在|是|为)?|设在|就在|在(?=[\p{Script=Han}]{1,12}(?:路|街|道|巷)\d)/gu, ' ');
+  return [...new Set(compact.match(/[\p{Script=Han}]{1,12}(?:路|街|道|巷)\d{1,6}(?:号|弄)/gu) || [])];
+}
+
+function clinicFocusedRule(text) {
+  const addresses = clinicAddresses(text);
+  const injury = CLINIC_INJURY.test(text) && /门诊|医院|接种点|地址|电话|在哪|哪里|哪儿|去哪|到哪|几点|开放/u.test(text);
+  const international = /国际生|国际学生|GeoBlue/iu.test(text) && CLINIC_LOCATION.test(text)
+    && /就医|急诊|首选|哪儿|哪里|哪家|地址/u.test(text) && !/报销|理赔|保险费/u.test(text);
+  if (!injury && !international && !(addresses.length && CLINIC_LOCATION.test(text))) return null;
+  const vaccine = injury && /疫苗|接种|打针/u.test(text);
+  const district = injury ? addresses.reduce((query, address) => query.replace(address, ''), text).match(CLINIC_DISTRICT)?.[0] : '';
+  const emergency = !injury && /急诊|国际(?:生|学生)|GeoBlue/iu.test(text);
+  const phone = /电话|联系方式|怎么联系/u.test(text);
+  return {
+    bestOnly: true,
+    clarify: injury && !district && !addresses.length ? '资料中找到可核对的点位。你想查哪个区？' : '',
+    missing: vaccine ? '资料里没有确认这个范围内的狂犬疫苗接种点。可补充区名或完整地址再查。'
+      : '资料里没有找到与你问的地区、地址及门诊类型相符的记录。可补充区名或完整地址再查。',
+    rank(source) {
+      if (!CLINIC_LOCATION.test(source)) return 0;
+      const points = clinicAddresses(source);
+      if (addresses.length && !addresses.every(address => points.includes(address))) return 0;
+      if (district && !source.includes(district)) return 0;
+      if (phone && !/(?:电话|联系方式)[：:\s]*(?:\+?\d[\d ()-]{6,}\d)/u.test(source)) return 0;
+      if (vaccine && (!/狂犬(?:病)?疫苗.{0,10}接种|接种.{0,10}狂犬(?:病)?疫苗/u.test(source)
+        || /(?:(?:不|未)(?:提供|开展|接种)|没有|无法).{0,8}(?:接种|疫苗)/u.test(source))) return 0;
+      if (injury && !vaccine && !/犬伤.{0,8}门诊|动物(?:致伤|咬伤).{0,8}(?:处置|门诊)/u.test(source)) return 0;
+      if (emergency && !/急诊|国际(?:生|学生)|GeoBlue/iu.test(source)) return 0;
+      return points.length === 1 && /(?:门诊|接种点)\s*[:：]/u.test(source) ? 2 : 1;
+    }
+  };
+}
+
 function searchFocusedRule(q) {
   const text = String(q || '').normalize('NFKC');
+  const clinic = clinicFocusedRule(text);
+  if (clinic) return clinic;
   if (SEARCH_MINOR.test(text) && SEARCH_VISIT.test(text)
     && /监护|陪同|大人|成年人|自己.{0,6}(?:进|来)|一个人|(?:如何|能否|能不能|可以).{0,5}(?:进校|入校|来校|参观)/u.test(text)) return VISITOR_GUARDIANSHIP;
   if (SEARCH_VIDEO.test(text) && SEARCH_REPAIR.test(text) && SEARCH_CONTACT.test(text)

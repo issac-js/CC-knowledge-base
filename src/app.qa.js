@@ -18,6 +18,7 @@ const QA_CFG = {
 const QA = {
   tab: 'search',
   q: '',
+  draft: '',
   running: false,
   seq: 0,
   result: null,
@@ -354,7 +355,7 @@ function qaMatchesRequestedFact(question, evidence) {
 }
 
 function qaEvidence(question, rewrittenTerms = []) {
-  const query = String(question || '').trim();
+  const query = String(question || '').trim().normalize('NFKC');
   const purpose = qaEventPurpose(query);
   if (purpose === 'clarify') return [];
   const requirement = purpose === 'filing' ? QA_EVENT_FILING : purpose === 'entry' ? QA_VISITOR_ENTRY : null;
@@ -420,7 +421,10 @@ function qaEvidence(question, rewrittenTerms = []) {
     scored.push({ ...paragraph, score, strong, focusRank });
   }
   scored.sort((a, b) => b.focusRank - a.focusRank || b.score - a.score);
-  if (focused) return qaPickEvidence(scored, query);
+  if (focused) {
+    const eligible = focused.bestOnly ? scored.filter(p => p.focusRank === scored[0]?.focusRank) : scored;
+    return qaPickEvidence(eligible, query);
+  }
   if (!explicitId) qaFollowReference(scored);
   return qaSupplementEvidence(qaPickEvidence(scored, query), terms, query, purpose);
 }
@@ -649,6 +653,7 @@ function qaDecide(q, evidence) {
   if (focused && !evidence.some(e => focused.rank(e.text, e.title || ''))) {
     return { state: 'need', evidence: [], clarify: focused.missing };
   }
+  if (focused?.clarify) return { state: 'need', evidence, clarify: focused.clarify };
   const clarify = qaMissingFact(q, evidence);
   if (clarify) return { state: 'need', evidence, clarify };
   const top = evidence[0];
@@ -715,7 +720,11 @@ function qaReset() {
   QA.rewritten = false;
   QA.abort?.abort();
   QA.abort = null;
-  QA.q = ''; QA.result = null; QA.error = ''; QA.running = false; QA.mode = ''; QA.openPoint = null;
+  QA.q = ''; QA.draft = ''; QA.result = null; QA.error = ''; QA.running = false; QA.mode = ''; QA.openPoint = null;
+}
+
+function qaRenderResult() {
+  if (QA.tab === 'qa' && currentView() === 'search') render();
 }
 
 async function qaAsk(q) {
@@ -737,7 +746,7 @@ async function qaAsk(q) {
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   QA.abort = ctrl;
 
-  QA.q = question; QA.running = true; QA.error = ''; QA.result = null; QA.mode = '';
+  QA.q = question; QA.draft = question; QA.running = true; QA.error = ''; QA.result = null; QA.mode = '';
   render();
 
   qaSyncAuth();
@@ -748,7 +757,7 @@ async function qaAsk(q) {
       QA.running = false;
       QA.mode = 'denied';
       QA.error = 'AI 问答仅向授权账号开放：' + (auth.error || '未授权') + '。';
-      render(); return;
+      qaRenderResult(); return;
     }
   }
 
@@ -786,7 +795,7 @@ async function qaAsk(q) {
   if (!modelReady || decided.state !== 'grounded') {
     showLocal();
     QA.running = false;
-    render();
+    qaRenderResult();
     return;
   }
 
@@ -813,7 +822,7 @@ async function qaAsk(q) {
     clearTimeout(timer);
   }
   QA.running = false;
-  render();
+  qaRenderResult();
 }
 
 function qaCancel() {
@@ -854,7 +863,7 @@ function qaPanelHTML() {
       <p class="muted small" style="margin-top:4px">描述现场情况，给出结论、适用条件与可核对的原文段落。</p></div>
     </div>
     <div class="qa-input">
-      <textarea id="qaQ" rows="3" maxlength="300" placeholder="例如：有客人到了，名单上查不到，该找谁？">${esc(QA.q)}</textarea>
+      <textarea id="qaQ" rows="3" maxlength="300" placeholder="例如：有客人到了，名单上查不到，该找谁？">${esc(QA.draft)}</textarea>
       <div class="row wrap" style="margin-top:10px">
         <button class="btn btn-primary" data-act="qaAsk" ${QA.running ? 'disabled' : ''}>${QA.running ? '回答中…' : '提问'}</button>
         ${QA.running ? '<button class="btn btn-ghost" data-act="qaCancel">取消</button>' : ''}

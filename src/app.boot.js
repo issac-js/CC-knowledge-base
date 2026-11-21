@@ -16,6 +16,8 @@ function cycleTheme() {
 let lastView = null;
 function render() {
   const v = currentView();
+  const questionBox = v === 'search' && QA.tab === 'qa' && document.activeElement?.id === 'qaQ' ? document.activeElement : null;
+  const selection = questionBox ? [questionBox.selectionStart, questionBox.selectionEnd] : null;
   renderNav();
   const host = $('#view');
   let html = '';
@@ -28,6 +30,11 @@ function render() {
   else html = viewData();
 
   host.innerHTML = html;
+  if (selection) {
+    const nextQuestion = $('#qaQ');
+    nextQuestion?.focus({ preventScroll: true });
+    nextQuestion?.setSelectionRange(...selection);
+  }
 
   if (v === 'search') {
     const q = $('#srQ');
@@ -354,7 +361,7 @@ function bindGlobal() {
       }
       case 'qaAsk': {
         const box = document.getElementById('qaQ');
-        qaAsk(box ? box.value : '').catch(err => { QA.running = false; QA.error = String(err && err.message || err); render(); });
+        qaAsk(box ? box.value : '').catch(err => { QA.running = false; QA.error = String(err && err.message || err); qaRenderResult(); });
         break;
       }
       case 'qaCancel': { qaCancel(); break; }
@@ -474,6 +481,7 @@ function bindGlobal() {
 
   document.addEventListener('input', (e) => {
     if(arenaInput(e))return;
+    if(e.target.id==='qaQ')QA.draft=e.target.value;
     if (e.target.id === 'libQ') {
       LIB.q = e.target.value;
       clearTimeout(window.__libT);
