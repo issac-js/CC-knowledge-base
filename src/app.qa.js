@@ -197,6 +197,16 @@ function qaEventPurpose(question) {
   return '';
 }
 
+// 双字片段 Jaccard：衡量两句口语问法的用词重合度
+function bigramJaccard(a, b) {
+  const grams = s => { const out = new Set(); for (let i = 0; i < s.length - 1; i++) out.add(s.slice(i, i + 2)); return out; };
+  const A = grams(a), B = grams(b);
+  if (!A.size || !B.size) return 0;
+  let shared = 0;
+  for (const g of A) if (B.has(g)) shared++;
+  return shared / (A.size + B.size - shared);
+}
+
 function qaQueryTerms(question) {
   const parts = String(question).normalize('NFKC').toLowerCase().replace(QA_QUERY_FILLER, ' ')
     .match(/[a-z][a-z0-9.-]{1,}|\d+(?:[:.]\d+)*(?:分钟|小时|天|元|人|名|点)?|[\p{Script=Han}]{2,}/gu) || [];
@@ -416,6 +426,25 @@ function qaEvidence(question, rewrittenTerms = []) {
     if (pos.length) termPos.set(token, pos);
   }
   const HAN_CHAR = /[\p{Script=Han}]/u;
+  // 人工问法命中：题库为每条写了口语问法，这就是人工确认过的“用户会这么问 → 该条”。
+  // 用它作为段落级强证据的来源，避免条目已召回、却因正文用词不同被判资料不足。
+  const itemById = new Map(BANK.items.map(item => [item.id, item]));
+  const rawQuery = norm(String(query).normalize('NFKC'));
+  const phraseCache = new Map();
+  const phraseHit = itemId => {
+    if (phraseCache.has(itemId)) return phraseCache.get(itemId);
+    const item = itemById.get(itemId);
+    let best = 0;
+    for (const ph of (item && item.phrasings) || []) {
+      const pn = norm(ph);
+      if (!pn) continue;
+      if (pn === rawQuery) { best = 1; break; }
+      if (pn.length >= 4 && rawQuery.length >= 4 && (rawQuery.includes(pn) || pn.includes(rawQuery))) best = Math.max(best, 0.95);
+      if (pn.length >= 2 && rawQuery.length >= 2) best = Math.max(best, bigramJaccard(rawQuery, pn));
+    }
+    phraseCache.set(itemId, best);
+    return best;
+  };
   const canonical = aliases.map(alias => alias.split(/\s+/).map(norm));
   const rewrites = rewrittenTerms.map(norm).filter(term => term.length >= 2);
   const { df, N } = buildIndex();
@@ -456,13 +485,18 @@ function qaEvidence(question, rewrittenTerms = []) {
     let hanHit = 0;
     for (const i of hitChars) if (HAN_CHAR.test(baseQuery[i] || '')) hanHit++;
     const coverage = baseQuery.length ? hanHit / baseQuery.length : 0;
-    const strong = Boolean(onlyId || focusRank || aliasTitle || aliasText || (longHit && direct >= 1.4 && rank >= 0.7)
+    const phrasing = phraseHit(itemId);
+    const lexicalStrong = Boolean(onlyId || focusRank || aliasTitle || aliasText || (longHit && direct >= 1.4 && rank >= 0.7)
       || (hanHit >= 4 && coverage >= 0.75 && rank >= 0.7));
+    const phraseStrong = phrasing >= 0.7 && rank >= 0.7;
+    const strong = lexicalStrong || phraseStrong;
     const actionBonus = action && /联系|登记|转办|转交|上报|反馈|处理|办公室|邮箱/.test(paragraph.text) ? 0.55 : 0;
+    // 命中人工问法即视为强证据，同时抬分：这段正文用的词可能和问法不同，字面分本身会偏低
     const lexicalScore = direct + (aliasTitle ? 3.2 : 0) + (aliasText ? 2.6 : 0) + (rewriteHit ? 1.45 : 0)
-      + ((direct >= 0.45 || aliasTitle || aliasText || rewriteHit) ? rank : 0) + (onlyId ? 5 : 0) + actionBonus;
-    const score = Math.max(lexicalScore, relatedScore * 0.94 + lexicalScore * 0.25, focusRank ? 3.8 : 0);
-    scored.push({ ...paragraph, score, strong, focusRank });
+      + ((direct >= 0.45 || aliasTitle || aliasText || rewriteHit) ? rank : 0) + (onlyId ? 5 : 0) + actionBonus
+      + (phrasing >= 0.7 ? 2.4 : 0);
+    const score = Math.max(lexicalScore, relatedScore * 0.94 + lexicalScore * 0.25, focusRank ? 3.8 : 0, phrasing >= 0.7 ? 3.6 : 0);
+    scored.push({ ...paragraph, score, strong, focusRank, phraseOnly: phraseStrong && !lexicalStrong });
   }
   scored.sort((a, b) => b.focusRank - a.focusRank || b.score - a.score);
   if (focused) {
@@ -753,6 +787,8 @@ function qaDecide(q, evidence) {
     return { state: 'grounded', evidence: boosted, localOnly: boost.localOnly, answer: boost.answer || '' };
   }
   if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence.filter(e => !e.supporting))) return { state: 'need', evidence, ask: QA_CONDITION.test(q) };
+  // 仅靠人工问法成立时，原文本身就是答案：交给模型反而会被判“资料不足”，直接展示原文
+  if (top.phraseOnly) return { state: 'grounded', evidence, localOnly: true };
   return { state: 'grounded', evidence };
 }
 
