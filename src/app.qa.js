@@ -41,11 +41,32 @@ function qaEnabled() {
 /* ---------- 身份与名单（A 方案：服务端校验） ---------- */
 const QA_AUTH = { checked: false, userId: '', email: '', allowed: false, error: '', epoch: 0 };
 
+async function qaRunRequest(run, parent, timeoutMs = QA_CFG.timeoutMs) {
+  const cancelError = () => new DOMException('已取消', 'AbortError');
+  if (parent?.aborted) throw cancelError();
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let rejectDeadline;
+  const deadline = new Promise((_, reject) => { rejectDeadline = reject; });
+  const stop = error => {
+    rejectDeadline(error);
+    controller?.abort();
+  };
+  const cancel = () => stop(cancelError());
+  const timer = setTimeout(() => stop(new DOMException('连接超时', 'TimeoutError')), timeoutMs);
+  parent?.addEventListener('abort', cancel, { once: true });
+  try {
+    return await Promise.race([deadline, run(controller?.signal)]);
+  } finally {
+    clearTimeout(timer);
+    parent?.removeEventListener('abort', cancel);
+  }
+}
+
 function qaLoggedIn() {
   return typeof CLOUD !== 'undefined' && CLOUD && CLOUD.user && CLOUD.user.id;
 }
 
-async function qaCheckAllowlist() {
+async function qaCheckAllowlist(signal) {
   const userId = qaLoggedIn() || '';
   if (QA_AUTH.checked && QA_AUTH.userId === userId) return { ...QA_AUTH };
   if (!userId) return { allowed: false, error: '未登录' };
@@ -54,11 +75,10 @@ async function qaCheckAllowlist() {
   if (!QA_CFG.allowlistRequired) return { ...result, allowed: true };
   try {
     if (typeof cloudClient === 'undefined' || !cloudClient || !cloudClient.database) throw new Error('云服务未初始化');
-    const { data, error } = await cloudClient.database
-      .from(QA_CFG.allowlistTable)
-      .select('enabled')
-      .eq('user_id', userId)
-      .maybeSingle();
+    const { data, error } = await qaRunRequest(requestSignal => {
+      const query = cloudClient.database.from(QA_CFG.allowlistTable).select('enabled').eq('user_id', userId).maybeSingle();
+      return requestSignal && typeof query.abortSignal === 'function' ? query.abortSignal(requestSignal) : query;
+    }, signal);
     if (error) throw error;
     result.allowed = !!(data && data.enabled);
     if (!result.allowed) result.error = '账号不在授权名单';
@@ -66,6 +86,7 @@ async function qaCheckAllowlist() {
     result.checked = false;
     result.error = '名单校验不可用：' + String(e && e.message || e).slice(0, 60);
   }
+  if (signal?.aborted) return { allowed: false, error: '已取消' };
   if (QA_AUTH.epoch !== epoch || qaLoggedIn() !== userId) return { allowed: false, error: '账号已变化，请重新提问' };
   Object.assign(QA_AUTH, result);
   return result;
@@ -77,6 +98,7 @@ function qaResetAuth() {
 
 function qaBlockedReason() {
   if (!qaEnabled()) return 'AI 问答需要在线上环境使用（本地文件打开时不启用）。';
+  if (qaHasCustomKey() && !qaApiEndpoint(qaApiConfig().base)) return '自定义模型需要有效的 HTTPS 接口地址。当前使用本地检索。';
   if (qaCustomReady()) return '';
   if (QA.modelState === 'disabled') return '平台模型通道未开通（403），也未配置自定义接口；当前显示本地检索参考。可在下方「接口设置」填入自己的 API Key。';
   if (!qaModelReady()) return '尚未配置模型来源。可在下方「接口设置」填入 OpenAI 兼容接口与 API Key。';
@@ -304,7 +326,11 @@ function qaHasCountForecast(text, {period, metric, audience}) {
   });
 }
 
+const QA_WALLET_RECHARGE = /(?:电子|储值|虚拟)钱包[^。？！；\n]{0,18}(?:充值|充钱)|(?:充值|充钱)[^。？！；\n]{0,18}(?:电子|储值|虚拟)钱包/u;
+
 const QA_FACT_CHECKS = [
+  { asks: QA_WALLET_RECHARGE,
+    supports: QA_WALLET_RECHARGE },
   { asks: /(?:预测|估算|算出).{0,16}(?:未来|明年|下周|下个月)|(?:未来|明年|下周|下个月).{0,16}(?:预测|估算)/,
     supports: /(?:预测|预计|预估).{0,24}\d|\d.{0,24}(?:预测|预计|预估)/ },
   { asks: /谁(?:还)?需要|哪些人(?:要|需要|必须|不用|可以|不能)|谁要办理/,
@@ -348,9 +374,10 @@ function qaMissingFact(question, evidence) {
 }
 
 function qaMatchesRequestedFact(question, evidence) {
+  const primary = evidence.filter(e => e.itemId === evidence[0]?.itemId);
   const changing = /(?:明年|明天|下周|未来|预计).{0,28}(?:会|将).{0,16}(?:涨|变|换|下雨|直播|赢|升|降)/u;
-  if (changing.test(question) && !evidence.some(e => /预计|计划|将于|通知/.test(e.text))) return false;
-  if (/票价|多少钱|收费多少|费用多少/.test(question) && !evidence.some(e => /票价|收费|费用|免费|\d+\s*元/.test(e.text))) return false;
+  if (changing.test(question) && !primary.some(e => /预计|计划|将于|通知/.test(e.text))) return false;
+  if (/票价|多少钱|收费多少|费用多少/.test(question) && !primary.some(e => /票价|收费|费用|免费|\d+\s*元/.test(e.text))) return false;
   return true;
 }
 
@@ -514,13 +541,8 @@ async function qaRewriteQuery(question, signal) {
   let text = '';
   if (qaCustomReady()) {
     const cfg = qaApiConfig();
-    const res = await fetch(cfg.base.replace(/\/+$/, '') + '/chat/completions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
-      body: JSON.stringify({ model: cfg.model, max_tokens: 80, stream: false, temperature: 0,
-        messages: [{ role: 'system', content: sys }, { role: 'user', content: question }] }),
-      signal
-    });
+    const res = await qaFetchCustom(cfg, { model: cfg.model, max_tokens: 80, stream: false, temperature: 0,
+      messages: [{ role: 'system', content: sys }, { role: 'user', content: question }] }, signal);
     if (!res.ok) throw new Error('改写请求 HTTP ' + res.status);
     const j = await res.json();
     text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
@@ -548,25 +570,56 @@ function qaApiConfig() {
   try { cfg = loadJSON(QA_API_KEY_STORE, null); } catch (e) { cfg = null; }
   return {
     mode: cfg && cfg.mode === 'platform' ? 'platform' : 'custom',
-    base: (cfg && cfg.base) || 'https://api.deepseek.com',
-    model: (cfg && cfg.model) || 'deepseek-chat',
-    key: (cfg && cfg.key) || ''
+    base: typeof cfg?.base === 'string' ? cfg.base : 'https://api.deepseek.com',
+    model: typeof cfg?.model === 'string' && cfg.model ? cfg.model : 'deepseek-chat',
+    key: typeof cfg?.key === 'string' ? cfg.key : ''
   };
+}
+
+function qaApiEndpoint(base) {
+  let url;
+  try { url = new URL(base); } catch (e) { return ''; }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return '';
+  url.pathname = url.pathname.replace(/\/+$/, '') + '/chat/completions';
+  return url.href;
+}
+
+function qaFetchCustom(cfg, body, signal) {
+  const url = qaApiEndpoint(cfg.base);
+  if (!url) throw new Error('请填写有效的 HTTPS 接口地址。');
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
+    body: JSON.stringify(body),
+    credentials: 'omit',
+    redirect: 'error',
+    signal
+  });
 }
 
 function qaSaveApiConfig(patch) {
   const cur = qaApiConfig();
   const next = Object.assign({}, cur, patch || {});
-  /* Key 只存本机，不写进产物、不进备份、不上云 */
-  saveJSON(QA_API_KEY_STORE, next);
+  if (next.mode === 'custom' && next.key && !qaApiEndpoint(next.base)) {
+    toast('请填写有效的 HTTPS 接口地址。');
+    return false;
+  }
+  // Keep API settings independent of learning record recovery.
+  try { localStorage.setItem(QA_API_KEY_STORE, JSON.stringify(next)); } catch (e) {
+    toast('无法保存接口设置，请检查浏览器本地存储。');
+    return false;
+  }
+  if (QA.running && ['mode', 'base', 'model', 'key'].some(field => cur[field] !== next[field])) {
+    qaStopRequest();
+    QA.error = '接口设置已变更，请重新提问。';
+    qaRenderResult();
+  }
   QA.modelState = 'unknown';
-  return next;
+  return true;
 }
 
 function qaClearApiKey() {
-  const cur = qaApiConfig();
-  saveJSON(QA_API_KEY_STORE, Object.assign({}, cur, { key: '' }));
-  QA.modelState = 'unknown';
+  return qaSaveApiConfig({ key: '' });
 }
 
 function qaHasCustomKey() {
@@ -586,63 +639,56 @@ function qaMessages(question, evidence) {
 async function qaAskCustom(question, evidence, signal) {
   const cfg = qaApiConfig();
   if (!cfg.key) throw new Error('未配置 API Key');
-  const res = await fetch(cfg.base.replace(/\/+$/, '') + '/chat/completions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
-    body: JSON.stringify({
-      model: cfg.model, stream: true, temperature: 0.2,
-      messages: qaMessages(question, evidence)
-    }),
-    signal
-  });
-  if (!res.ok) {
-    let msg = 'HTTP ' + res.status;
-    try { const j = await res.json(); msg = (j && j.error && j.error.message) || msg; } catch (e) { }
-    const err = new Error(msg); err.status = res.status; throw err;
-  }
+  const res = await qaFetchCustom(cfg, {
+    model: cfg.model, stream: true, temperature: 0.2,
+    messages: qaMessages(question, evidence)
+  }, signal);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
   const reader = res.body && res.body.getReader ? res.body.getReader() : null;
   if (!reader) throw new Error('流式读取不可用');
   const dec = new TextDecoder();
   let buf = '', out = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (signal && signal.aborted) throw new Error('已取消');
-    buf += dec.decode(value, { stream: true });
-    const lines = buf.split('\n');
-    buf = lines.pop() || '';
-    for (const line of lines) {
-      const t = line.trim();
-      if (!t || t.indexOf('data:') !== 0) continue;
-      const d = t.slice(5).trim();
-      if (!d || d === '[DONE]') continue;
-      try {
-        const j = JSON.parse(d);
-        const c = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
-        if (c) out += c;
-      } catch (e) { }
+  let ended = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      ended = done;
+      if (signal?.aborted) throw new Error('已取消');
+      buf += done ? dec.decode() : dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = done ? '' : lines.pop();
+      for (const line of lines) {
+        if (line.length > 65536) throw new Error('模型消息过长');
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') return out.trim();
+        let message;
+        try { message = JSON.parse(data); } catch (e) { continue; }
+        const content = message?.choices?.[0]?.delta?.content;
+        if (typeof content === 'string') out += content;
+        if (out.length > 4000) throw new Error('模型回答过长');
+      }
+      if (done) return out.trim();
+      if (buf.length > 65536) throw new Error('模型消息过长');
     }
-    if (out.length > 4000) break;
+  } finally {
+    if (!ended) reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
-  return out.trim();
 }
 
 /* 连通性自检：用最小请求验证地址与 Key */
 async function qaPingApi() {
   const cfg = qaApiConfig();
   if (!cfg.base || !cfg.key) return '请先填写接口地址与 API Key';
+  if (!qaApiEndpoint(cfg.base)) return '请填写有效的 HTTPS 接口地址。';
   try {
-    const res = await fetch(cfg.base.replace(/\/+$/, '') + '/chat/completions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
-      body: JSON.stringify({ model: cfg.model, max_tokens: 4, stream: false, messages: [{ role: 'user', content: 'ping' }] })
-    });
-    if (res.ok) return '连接正常';
-    let msg = 'HTTP ' + res.status;
-    try { const j = await res.json(); msg = (j.error && j.error.message) || msg; } catch (e) { }
-    return '失败：' + msg;
+    const res = await qaRunRequest(signal => qaFetchCustom(cfg,
+      { model: cfg.model, max_tokens: 4, stream: false, messages: [{ role: 'user', content: 'ping' }] },
+      signal));
+    return res.ok ? '连接正常' : '连接失败（HTTP ' + res.status + '）';
   } catch (e) {
-    return '失败：' + String(e && e.message || e).slice(0, 80);
+    return e.name === 'TimeoutError' ? '测试连接超时，请稍后重试。' : '连接失败，请检查网络与 HTTPS 接口地址。';
   }
 }
 
@@ -694,7 +740,7 @@ function qaModelReady() {
 
 function qaCustomReady() {
   const c = qaApiConfig();
-  return c.mode === 'custom' && !!c.key && !!c.base;
+  return c.mode === 'custom' && !!c.key && !!qaApiEndpoint(c.base);
 }
 
 async function qaAskModel(question, evidence, signal) {
@@ -715,12 +761,10 @@ async function qaAskModel(question, evidence, signal) {
 /* ---------- 主流程 ---------- */
 function qaReset() {
   qaIndex = null;
-  QA.seq++;
   QA.lastAt = 0;
   QA.rewritten = false;
-  QA.abort?.abort();
-  QA.abort = null;
-  QA.q = ''; QA.draft = ''; QA.result = null; QA.error = ''; QA.running = false; QA.mode = ''; QA.openPoint = null;
+  qaStopRequest();
+  QA.q = ''; QA.draft = ''; QA.result = null; QA.error = ''; QA.mode = ''; QA.openPoint = null;
 }
 
 function qaRenderResult() {
@@ -741,37 +785,46 @@ async function qaAsk(q) {
   }
   QA.lastAt = now;
 
-  if (QA.abort) { try { QA.abort.abort(); } catch (e) { } }
-  const seq = ++QA.seq;
+  qaStopRequest();
+  const seq = QA.seq;
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   QA.abort = ctrl;
-
   QA.q = question; QA.draft = question; QA.running = true; QA.error = ''; QA.result = null; QA.mode = '';
-  render();
 
+  try {
+    render();
+    await qaAnswerQuestion(question, seq, ctrl?.signal);
+  } catch (e) {
+    if (seq === QA.seq) QA.error = '问答暂时无法完成，请重试或使用普通检索。';
+  } finally {
+    if (seq === QA.seq) {
+      QA.abort = null;
+      QA.running = false;
+      qaRenderResult();
+    }
+  }
+}
+
+async function qaAnswerQuestion(question, seq, signal) {
   qaSyncAuth();
   if (qaEnabled() && QA_CFG.allowlistRequired) {
-    const auth = await qaCheckAllowlist();
+    const auth = await qaCheckAllowlist(signal);
     if (seq !== QA.seq) return;
     if (!auth.allowed) {
-      QA.running = false;
       QA.mode = 'denied';
       QA.error = 'AI 问答仅向授权账号开放：' + (auth.error || '未授权') + '。';
-      qaRenderResult(); return;
+      return;
     }
   }
 
   let decided = qaDecide(question, qaEvidence(question));
   QA.rewritten = false;
-  const modelReady = qaEnabled() && (qaModelReady() || qaCustomReady());
+  const custom = qaHasCustomKey();
+  const modelReady = qaEnabled() && (custom ? qaCustomReady() : qaModelReady());
 
-  if (decided.state !== 'grounded' && !decided.clarify && modelReady && ctrl && !ctrl.signal.aborted) {
-    const rewriteCtrl = new AbortController();
-    const cancelRewrite = () => rewriteCtrl.abort();
-    ctrl.signal.addEventListener('abort', cancelRewrite, { once: true });
-    const timer = setTimeout(cancelRewrite, 9000);
+  if (decided.state !== 'grounded' && !decided.clarify && modelReady) {
     try {
-      const terms = await qaRewriteQuery(question, rewriteCtrl.signal);
+      const terms = await qaRunRequest(requestSignal => qaRewriteQuery(question, requestSignal), signal, 9000);
       if (seq !== QA.seq) return;
       if (terms.length) {
         const reranked = qaDecide(question, qaEvidenceByTerms(terms, question));
@@ -782,9 +835,6 @@ async function qaAsk(q) {
       }
     } catch (e) {
       if (seq !== QA.seq) return;
-    } finally {
-      clearTimeout(timer);
-      ctrl.signal.removeEventListener('abort', cancelRewrite);
     }
   }
 
@@ -794,42 +844,43 @@ async function qaAsk(q) {
   };
   if (!modelReady || decided.state !== 'grounded') {
     showLocal();
-    QA.running = false;
-    qaRenderResult();
     return;
   }
 
-  const timer = setTimeout(() => ctrl?.abort(), QA_CFG.timeoutMs);
   try {
-    const raw = await qaAskModel(question, decided.evidence, ctrl?.signal);
+    const raw = await qaRunRequest(requestSignal => qaAskModel(question, decided.evidence, requestSignal), signal);
     if (seq !== QA.seq) return;
-    const parsed = ctrl?.signal.aborted ? null : qaParseModelAnswer(raw, decided.evidence);
+    const parsed = qaParseModelAnswer(raw, decided.evidence);
     if (!parsed) {
       showLocal();
       QA.error = '模型未提供可核对的引用，以下为本地检索参考。';
     } else {
-      QA.result = { ...parsed, evidence: parsed.state === 'none' ? [] : decided.evidence, local: false };
+      const cited = new Set(parsed.citations);
+      QA.result = { ...parsed, evidence: decided.evidence.filter(e => cited.has(qaEvidenceKey(e))), local: false };
       QA.mode = 'model';
     }
   } catch (e) {
     if (seq !== QA.seq) return;
     showLocal();
-    QA.modelState = /403|capability_disabled|未开通/.test(String(e && e.message)) ? 'disabled' : QA.modelState;
-    QA.error = QA.modelState === 'disabled'
-      ? '模型通道未开通（403），以下为本地检索参考。'
-      : '模型调用失败，以下为本地检索参考。';
-  } finally {
-    clearTimeout(timer);
+    if (!custom && /403|capability_disabled|未开通/.test(String(e && e.message))) {
+      QA.modelState = 'disabled';
+      QA.error = '模型通道未开通（403），以下为本地检索参考。';
+    } else {
+      QA.error = e?.name === 'TimeoutError' ? '模型回答超时，以下为本地检索参考。' : '模型调用失败，以下为本地检索参考。';
+    }
   }
+}
+
+function qaStopRequest() {
+  QA.seq++;
+  QA.abort?.abort();
+  QA.abort = null;
   QA.running = false;
-  qaRenderResult();
 }
 
 function qaCancel() {
-  QA.seq++;
-  if (QA.abort) { try { QA.abort.abort(); } catch (e) { } QA.abort = null; }
-  QA.running = false;
-  render();
+  qaStopRequest();
+  qaRenderResult();
 }
 
 /* ---------- 渲染 ---------- */
@@ -874,9 +925,9 @@ function qaPanelHTML() {
     ${QA.error ? `<p class="qa-err small">${esc(QA.error)}</p>` : ''}
     ${r ? qaResultHTML(r) : ''}
     <details class="qa-api qa-api-bottom">
-      <summary>连接与授权 <span class="tiny muted">· ${qaChannelText()}</span></summary>
+      <summary>连接与授权 <span class="tiny muted">· ${esc(qaChannelText())}</span></summary>
       <div class="qa-api-body">
-        <p class="tiny muted">授权：${qaAuthText()}</p>
+        <p class="tiny muted">授权：${esc(qaAuthText())}</p>
         ${blocked ? `<p class="tiny muted">${esc(blocked)}</p>` : ''}
         <div class="qa-api-grid">
           <label class="tiny">接口地址<input id="qaApiBase" type="text" value="${esc(qaApiConfig().base)}" placeholder="https://api.deepseek.com"></label>
@@ -887,7 +938,7 @@ function qaPanelHTML() {
           <button class="btn btn-primary btn-sm" data-act="qaSaveApi">保存</button>
           <button class="btn btn-ghost btn-sm" data-act="qaTestApi">测试连接</button>
           <button class="btn btn-ghost btn-sm" data-act="qaClearApi">清除 Key</button>
-          <span class="tiny muted" style="align-self:center">Key 仅存本机浏览器，不上传、不进备份</span>
+          <span class="tiny muted" style="align-self:center">提问时会把问题和相关原文发送给所选模型。Key 保存在本机，仅随请求发往你填写的接口。</span>
         </div>
       </div>
     </details>
@@ -918,10 +969,11 @@ function qaResultHTML(r) {
     : r.state === 'need' && !r.ask && !r.clarify ? '资料不足' : qaStateLabel(r.state);
   return `
   <div class="qa-result">
-    ${showState ? `<div class="row wrap" style="gap:8px;margin-bottom:10px">
-      <span class="chip ${r.state === 'need' ? 'chip-warn' : ''}">${esc(stateLabel)}</span>
+    <div class="row wrap" style="gap:8px;margin-bottom:10px">
+      ${showState ? `<span class="chip ${r.state === 'need' ? 'chip-warn' : ''}">${esc(stateLabel)}</span>` : ''}
       ${r.local ? '<span class="chip sm">本地检索</span>' : ''}
-    </div>` : ''}
+      ${r.answer && !r.local ? '<span class="chip sm">模型回答</span>' : ''}
+    </div>
     ${r.answer ? `<div class="qa-answer">${qaRich(r.answer)}</div>` : ''}
     ${r.clarify ? `<p class="small" style="margin-top:10px">${esc(r.clarify)}</p>`
       : r.state === 'need' && r.ask ? '<p class="small" style="margin-top:10px">请补充与这件事有关的对象、条件或时间，再试一次。</p>' : ''}
@@ -950,9 +1002,9 @@ function qaSyncAuth() {
   if (QA_AUTH.checked && QA_AUTH.userId !== uid) qaResetAuth();
 }
 
-function qaOpenRef(itemId, pointId) {
+function qaOpenRef(itemId, pointId, opener) {
   QA.openPoint = pointId || null;
-  openSheet(itemId);
+  openSheet(itemId, opener);
   if (!pointId) return;
   const node = document.querySelector(`#sheetBody [data-pt="${pointId}"]`);
   if (node) {

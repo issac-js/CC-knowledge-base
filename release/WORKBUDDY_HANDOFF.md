@@ -1,6 +1,6 @@
-# WorkBuddy 交接 · v2.9.13 门诊检索与问题草稿
+# WorkBuddy 交接 · v2.9.14
 
-当前候选为 v2.9.13，分支 `fix/clinic-routing-and-question-drafts`，生产基线为 v2.9.12（168 条）。使用 [当前发布提示词](WORKBUDDY_PROMPT.md) 和 [验收记录](../docs/RETRIEVAL_ACCEPTANCE.md)。以下保留 AI 问答初版的接口与平台能力记录。
+当前候选来自 `fix/full-audit-and-retrieval`，生产基线为 v2.9.13（168 条）。以 [发布提示词](WORKBUDDY_PROMPT.md) 和 [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md) 为准。以下章节保留各历史版本的接口与发布记录。
 
 # WorkBuddy 交接（AI 问答候选 · 2026-11-20）
 

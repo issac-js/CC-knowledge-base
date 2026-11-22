@@ -45,6 +45,19 @@ try{
   ok(`${kind} storage failure blocks update and preserves its active state`);assert.deepEqual(errors,[]);await c.close();
  }
  ({c,p,errors}=await fresh());await discover(p);await main(p);await p.fill('#answerBox','Text before update click.');let release;gate={promise:new Promise(r=>release=r)};const pending=p.waitForRequest(r=>r.url().includes('/version.json'));await p.click('#updateNow');await pending;await p.fill('#answerBox','Text entered while version confirmation was pending.');const nav=p.waitForURL(u=>u.searchParams.get('v')===next.meta.buildId);release();gate=null;await nav;await p.locator('#answerBox').waitFor();assert.equal(await p.inputValue('#answerBox'),'Text entered while version confirmation was pending.');ok('typing during the asynchronous version confirmation is captured immediately before navigation');assert.deepEqual(errors,[]);await c.close();
+ ({c,p,errors}=await fresh());
+ await p.evaluate(()=>go('#/search'));
+ await p.fill('#srQ','尚未提交的普通检索');
+ await p.click('[data-qatab="qa"]');
+ await p.fill('#qaQ','尚未发出的问答');
+ await discover(p);
+ await navigate(p);
+ const searchDrafts=await p.evaluate(()=>JSON.parse(readStoredUpdateDrafts()).entries.map(({kind,text})=>[kind,text]));
+ assert.deepEqual(searchDrafts,[['普通检索','尚未提交的普通检索'],['AI 问答','尚未发出的问答']]);
+ await p.evaluate(()=>go('#/data'));
+ await p.getByRole('button',{name:'导出草稿副本'}).waitFor();
+ ok('managed reload keeps both unsent search drafts in the exportable tab-only copy');
+ assert.deepEqual(errors,[]);await c.close();
  ({c,p,errors}=await fresh());await discover(p);await p.evaluate(()=>{quickStart(['F01']);quickState.selected=['B'];quickPersist();});artifact=changedQuestion;manifest=changedQuestion.meta;await navigate(p);assert.equal(await p.evaluate(()=>quickState),null);await p.evaluate(()=>go('#/data'));await p.getByRole('heading',{name:'更新前草稿副本'}).waitFor();const preserved=p.waitForEvent('download');await p.click('[data-act="updateExportDrafts"]');const oldRound=path.join(stage,'old-round.json');await (await preserved).saveAs(oldRound);const copy=JSON.parse(fs.readFileSync(oldRound,'utf8'));assert(copy.entries.some(e=>e.kind==='快练'&&e.question.includes('我认识里面的人')&&e.picks.includes('B')));ok('changed question safely invalidates the old round while the pre-update question and selection remain exportable');assert.deepEqual(errors,[]);await c.close();
  for(const failed of ['html','error','bad','oversize']){({c,p,errors}=await fresh());mode=failed;await p.evaluate(()=>checkAppUpdate());assert.equal(await p.locator('#updateBar').count(),0);assert.deepEqual(errors,[]);await c.close();}ok('HTML fallback, HTTP error, malformed JSON and oversized metadata do not create false update prompts');
  ({c,p,errors}=await fresh());await discover(p);mode='html';await p.click('#updateNow');await p.waitForFunction(()=>document.getElementById('updateMessage').textContent.includes('无法确认'));assert.equal(new URL(p.url()).searchParams.has('v'),false);ok('metadata failure at click time keeps the current page');mode='json';await c.setOffline(true);await p.click('#updateNow');await p.waitForFunction(()=>document.getElementById('updateMessage').textContent.includes('离线'));assert.equal(new URL(p.url()).searchParams.has('v'),false);await c.setOffline(false);ok('offline update is blocked without forcing a refresh');

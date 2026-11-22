@@ -32,3 +32,27 @@ test('report snapshot and first answers are escaped, not rendered as markup',()=
 test('recent optional original-text drills also postpone a delayed weekly item',()=>{const c=seeded(1);c.run(`const q=structuredClone(BANK.items[0].quickQuiz.questions[0]);q.id='G-ref';q.mode='source_memory';q.reviewed=false;q.question='原文核对';BANK.items[0].quickQuiz.questions.push(q);const ref=quickPool().find(q=>q.id.endsWith(':G-ref'));quickRecord(ref,ref.correct);`);assert.equal(c.run('arenaWeeklyPlan().length'),0)});
 
 test('a repeated weekly submit cannot accidentally answer the following question',()=>{const c=seeded(3);c.run(`arenaStart();const q=arenaRead().session.tasks[0].q;arenaSubmit({picks:q.correct});arenaSubmit({picks:q.correct});`);assert.equal(c.run('arenaRead().session.answers.length'),1);assert.equal(c.run('arenaRead().session.idx'),0);c.run('arenaNext()');assert.equal(c.run('arenaRead().session.idx'),1)});
+
+test('retakes follow the format of the latest wrong result',()=>{
+  const c=seeded(1);
+  c.run(`
+    arenaStart('recall',{topic:'t0'});
+    arenaSubmit({text:'漏掉条件'});arenaRate('partial');arenaNext();
+    const next=structuredClone(arenaRead()),report=next.reports[0],q=report.tasks[0].q;
+    next.weak[q.id].at-=3*ARENA_DAY;next.seen[q.originItemId].at-=3*ARENA_DAY;arenaWrite(next);
+    quickRecord(q,['C'],Date.now()-2*ARENA_DAY);
+    arenaStart('retry');
+  `);
+  assert.equal(c.run('arenaRead().session.tasks[0].type'),'choice');
+});
+
+test('retake availability on the practice home respects the selected topic',()=>{
+  const c=seeded(2);
+  c.run(`
+    const q=arenaPool('t0')[0];
+    quickRecord(q,['C'],Date.now()-2*ARENA_DAY);
+    const next=structuredClone(arenaRead());next.topic='t1';arenaWrite(next);
+  `);
+  assert.equal(c.run('arenaRetryPool().length'),1);
+  assert(c.run(`viewArena().includes('已隔一天的待复测题 0 道')`));
+});

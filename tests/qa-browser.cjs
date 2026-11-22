@@ -146,13 +146,32 @@ const path = require('node:path');
     assert.ok(num.ev >= 1);
     ok('numeric question returns paragraphs containing the figure');
 
-    // 10. 移动端无溢出
-    for (const w of [390, 320]) {
-      await p.setViewportSize({ width: w, height: 800 });
-      await p.waitForTimeout(300);
-      assert.ok((await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
+    // 10. 长地址不会撑出移动端视口，设置项可点按
+    await p.evaluate(() => {
+      const text = 'https://example.invalid/' + 'a'.repeat(120);
+      QA.result = {
+        state: 'grounded', answer: text, refs: [],
+        evidence: [{ itemId: 'TEST-001', paraId: 'answer:0', title: '样例', text, score: 10 }]
+      };
+      qaRenderResult();
+    });
+    await p.locator('.qa-api summary').click();
+    for (const [width, height] of [[390, 664], [320, 568], [844, 390]]) {
+      await p.setViewportSize({ width, height });
+      const dimensions = await p.evaluate(() => ({
+        overflows: [document.documentElement, ...document.querySelectorAll('.qa-answer,.qa-ev-t')].map(el => el.scrollWidth - el.clientWidth),
+        controls: [...document.querySelectorAll('.qa-api summary,.qa-api input')].map(el => ({
+          height: el.getBoundingClientRect().height, fontSize: getComputedStyle(el).fontSize
+        }))
+      }));
+      assert.equal(dimensions.overflows.length, 3);
+      assert.ok(dimensions.overflows.every(n => n <= 1), `${width}px: answer or evidence overflows`);
+      assert.equal(dimensions.controls.length, 4);
+      assert.ok(dimensions.controls.every(c => c.height >= 44), `${width}px: settings target is too small`);
+      assert.ok(dimensions.controls.slice(1).every(c => c.fontSize === '16px'), `${width}px: inputs below 16px`);
     }
-    ok('AI panel has no horizontal overflow at 390/320');
+    await p.setViewportSize({ width: 390, height: 844 });
+    ok('AI panel wraps long answers and citations and fits model settings on narrow and landscape screens');
 
     // 11) 名单限制开启 + 未登录 → 服务端/前端均拒绝
     await p.evaluate(() => {
@@ -226,7 +245,9 @@ const path = require('node:path');
         const showsDeclinedAnswer = !!document.querySelector('.qa-answer');
         const valid = await reply(`一段合成回复\n引用：${key}`);
         return { unsupported, ambiguous, declined, showsDeclinedAnswer, valid, key,
-          visibleCites: document.querySelectorAll('.qa-ev-list .cited').length };
+          candidateCount: qaEvidence(q).length,
+          visibleCites: document.querySelectorAll('.qa-ev-list .cited').length,
+          visibleEvidence: document.querySelectorAll('.qa-ev-list li').length };
       } finally {
         window.fetch = originalFetch;
         QA_CFG.allowlistRequired = originalAllowlist;
@@ -241,8 +262,141 @@ const path = require('node:path');
     assert.equal(model.valid.mode, 'model');
     assert.equal(model.valid.answer, '一段合成回复');
     assert.deepEqual(model.valid.cited, [model.key]);
+    assert.ok(model.candidateCount > 1);
     assert.equal(model.visibleCites, 1);
+    assert.equal(model.visibleEvidence, 1);
     ok('invalid model references fall back to local evidence and complete references cite exactly one paragraph');
+
+    const attribution = await p.evaluate(() => {
+      const main = { itemId: 'DEMO-001', text: '红色展厅需要现场登记。', score: 6, strong: true };
+      const fee = { itemId: 'DEMO-002', text: '蓝色展厅收费10元。', score: 5, strong: true };
+      const q = '红色展厅多少钱？';
+      return [qaDecide(q, [main, fee]).state, qaDecide(q, [main, { ...fee, itemId: main.itemId }]).state];
+    });
+    assert.deepEqual(attribution, ['need', 'grounded']);
+    ok('a fee from another entry cannot ground the primary topic');
+
+    const originalConfig = await p.evaluate(() => {
+      const saved = qaApiConfig();
+      qaSaveApiConfig({ mode: 'custom', model: '<stage-name>', key: 'sk-test-only', base: 'https://example.invalid' });
+      Object.assign(QA_AUTH, { checked: true, userId:'synthetic', allowed:false, error:'<stage-auth>' });
+      CLOUD.user = { id: 'synthetic' };
+      render();
+      return saved;
+    });
+    try {
+      const settings = p.locator('.qa-api-bottom');
+      assert.match(await settings.textContent(), /<stage-name>/);
+      assert.match(await settings.textContent(), /<stage-auth>/);
+      assert.equal(await settings.locator('stage-name, stage-auth').count(), 0);
+      await settings.locator('summary').click();
+      await p.locator('#qaApiModel').fill('new-model');
+      await p.evaluate(() => {
+        const setItem = Storage.prototype.setItem;
+        window.restoreOriginalSetItem = () => { Storage.prototype.setItem = setItem; };
+        Storage.prototype.setItem = function(key, value) {
+          if (key === QA_API_KEY_STORE) throw new Error('synthetic storage error');
+          return setItem.call(this, key, value);
+        };
+      });
+      await p.locator('[data-act="qaSaveApi"]').click();
+      await p.locator('[data-act="qaClearApi"]').click();
+      assert.equal(await p.evaluate(() => qaApiConfig().model), '<stage-name>');
+      assert.equal(await p.evaluate(() => !!qaApiConfig().key), true);
+      assert.ok(await p.getByText('无法保存接口设置，请检查浏览器本地存储。').count() >= 1);
+      assert.equal(await p.getByText(/接口已保存|已清除本机 API Key/).count(), 0);
+    } finally {
+      await p.evaluate(saved => {
+        window.restoreOriginalSetItem?.();
+        delete window.restoreOriginalSetItem;
+        qaSaveApiConfig(saved);
+        CLOUD.user = null;
+        qaResetAuth();
+        render();
+      }, originalConfig);
+    }
+    ok('settings render as text and failed writes do not report a saved or cleared key');
+
+    const deadlines = await p.evaluate(async () => {
+      const originalFetch = window.fetch;
+      const originalCloud = cloudClient;
+      const originalAllowlist = QA_CFG.allowlistRequired;
+      const originalTimeout = QA_CFG.timeoutMs;
+      const question = 'FAQ-001';
+      const content = `合成回答\n引用：${qaEvidenceKey(qaEvidence(question)[0])}`;
+      const chunks = `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`;
+      let canceled = 0, requests = 0, opts, previousSignal, finishPrevious;
+      try {
+        QA_CFG.timeoutMs = 60;
+        QA_CFG.allowlistRequired = false;
+        qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://example.invalid/v1/' });
+        window.fetch = async (url, options) => {
+          requests++;
+          opts = [url, options.redirect, options.credentials];
+          return new Response(new ReadableStream({
+            start(controller) { controller.enqueue(new TextEncoder().encode(chunks)); },
+            cancel() { canceled++; }
+          }));
+        };
+        QA.lastAt = 0;
+        await qaAsk(question);
+        const streamed = { mode: QA.mode, canceled, opts };
+
+        window.fetch = (url, options) => new Promise(resolve => {
+          previousSignal = options.signal;
+          finishPrevious = () => resolve(new Response(chunks));
+        });
+        QA.lastAt = 0;
+        await qaAsk(question);
+        const timedOut = { mode: QA.mode, busy: QA.running, error: QA.error, aborted: previousSignal.aborted };
+        finishPrevious();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const afterTimeout = QA.mode;
+
+        QA.lastAt = 0;
+        const pending = qaAsk(question);
+        qaSaveApiConfig({ base: 'https://different.invalid' });
+        await pending;
+        const switched = { busy: QA.running, error: QA.error, aborted: previousSignal.aborted, answer: QA.result?.answer || '' };
+        finishPrevious();
+
+        const unsafe = { ...qaApiConfig(), base: 'http://example.invalid' };
+        localStorage.setItem(QA_API_KEY_STORE, JSON.stringify(unsafe));
+        window.fetch = () => { requests++; throw new Error('unexpected request'); };
+        QA.lastAt = 0;
+        await qaAsk(question);
+        const unsafeConfig = { mode: QA.mode, ping: await qaPingApi(), requests };
+
+        QA_CFG.allowlistRequired = true;
+        CLOUD.user = { id: 'synthetic-auth-timeout' };
+        qaResetAuth();
+        cloudClient = { database: { from: () => ({ select: () => ({ eq: () => ({
+          maybeSingle: () => new Promise(() => {})
+        }) }) }) } };
+        QA.lastAt = 0;
+        await qaAsk(question);
+        const auth = { mode: QA.mode, busy: QA.running, error: QA.error, cache: QA_AUTH.checked, requests };
+        return { streamed, timedOut, afterTimeout, switched, unsafeConfig, auth };
+      } finally {
+        window.fetch = originalFetch;
+        cloudClient = originalCloud;
+        QA_CFG.allowlistRequired = originalAllowlist;
+        QA_CFG.timeoutMs = originalTimeout;
+        CLOUD.user = null;
+        qaResetAuth();
+        qaClearApiKey();
+      }
+    });
+    assert.deepEqual(deadlines.streamed, { mode: 'model', canceled: 1,
+      opts: ['https://example.invalid/v1/chat/completions', 'error', 'omit'] });
+    assert.deepEqual(deadlines.timedOut, { mode: 'local', busy: false,
+      error: '模型回答超时，以下为本地检索参考。', aborted: true });
+    assert.equal(deadlines.afterTimeout, 'local');
+    assert.deepEqual(deadlines.switched, { busy: false, error: '接口设置已变更，请重新提问。', aborted: true, answer: '' });
+    assert.deepEqual(deadlines.unsafeConfig, { mode: 'local', ping: '请填写有效的 HTTPS 接口地址。', requests: 1 });
+    assert.deepEqual(deadlines.auth, { mode: 'denied', busy: false, error: 'AI 问答仅向授权账号开放：名单校验不可用：连接超时。',
+      cache: false, requests: 1 });
+    ok('model and allowlist deadlines release the UI, SSE closes on done, and only explicit HTTPS endpoints receive requests');
 
     const savedAllowlist = await p.evaluate(() => {
       const original = QA_CFG.allowlistRequired;

@@ -58,6 +58,8 @@ async function checkAppUpdate() {
 function captureUpdateState() {
   const plan={main:SES?structuredClone(SES):null,quick:quickState?structuredClone(quickState):null,scenario:scenarioState?structuredClone(scenarioState):null,arena:null};
   const field=id=>document.getElementById(id),value=id=>field(id)?.value;
+  plan.search=value('srQ')??SRCH.draft??SRCH.q;
+  plan.question=value('qaQ')??QA.draft;
   if(plan.main){
     const id=plan.main.ids[plan.main.idx];plan.main.drafts||={};
     if(value('answerBox')!==undefined&&id&&!plan.main.results[id])plan.main.drafts[id]=value('answerBox');
@@ -92,6 +94,8 @@ function snapshotUpdateDrafts(plan) {
     const s=plan.arena.session;
     s.tasks.forEach((t,i)=>{const a=s.answers[i],text=a?.text||(i===s.idx?s.draft:''),picks=a?.picks||(i===s.idx?s.selected:[]);if(!text&&!picks.length&&!a?.note)return;add('练习场',t.q.originItemId,t.q.question,{text,picks,note:a?.note||'',firstSubmitted:!!a,options:t.q.options.map(o=>({id:o.id,text:o.text}))});});
   }
+  if(plan.search?.trim())add('普通检索',null,'',{text:plan.search});
+  if(plan.question?.trim())add('AI 问答',null,'',{text:plan.question});
   return {v:1,appVersion:APP_VERSION,capturedAt:new Date().toISOString(),entries};
 }
 function flushDraftsBeforeUpdate() {
@@ -130,7 +134,7 @@ function readStoredUpdateDrafts() {
 function updateRecoveryHTML() {
   let exists=false;try{exists=!!readStoredUpdateDrafts();}catch(e){/* main backup remains available */}
   if(!exists&&!updateDraftCopy?.entries.length)return '';
-  return '<section class="card"><h2>更新前草稿副本</h2><p class="small muted">如果题目更新后无法恢复旧轮，可以导出当时的题目、首次选择和草稿。此副本只在当前标签页暂存，关闭标签页会清除；不是完整学习备份。</p><div class="row wrap"><button class="btn btn-soft btn-sm" data-act="updateExportDrafts">导出草稿副本</button><button class="btn btn-ghost btn-sm" data-act="updateClearDrafts">清除副本</button></div></section>';
+  return '<section class="card"><h2>更新前草稿副本</h2><p class="small muted">可导出更新前的练习和检索草稿。副本暂存在当前标签页，关闭标签页会清除。完整学习记录请用上方的备份入口导出。</p><div class="row wrap"><button class="btn btn-soft btn-sm" data-act="updateExportDrafts">导出草稿副本</button><button class="btn btn-ghost btn-sm" data-act="updateClearDrafts">清除副本</button></div></section>';
 }
 function clearUpdateDraftCopy() {
   try{sessionStorage.removeItem(UPDATE_DRAFT_STORAGE);updateDraftCopy=null;return true;}catch(e){return false;}

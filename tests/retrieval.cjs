@@ -97,7 +97,7 @@ test('explicit guardianship and repair questions require the corresponding parag
     assert.equal(decision.evidence[0].itemId,id);
     assert.equal(decision.evidence.length,1);
   }
-  assert.equal(c.run("searchFocusedRule('怎么申请调取监控录像？')"),null);
+  assert.notEqual(c.run("searchFocusedRule('怎么申请调取监控录像？')"),c.run('MONITOR_REPAIR'));
   assert.equal(c.run("searchFocusedRule('未成年人预约体检需要监护人吗？')"),null);
   assert.equal(c.run("searchFocusedRule('访客每人最多预约几位？')"),null);
   c.run('BANK=makeBank(BANK.items[0],BANK.items[2]);');
@@ -105,6 +105,71 @@ test('explicit guardianship and repair questions require the corresponding parag
   assert.equal(missing.state,'need');
   assert.match(missing.clarify,/报修联系方式/);
   assert.equal(missing.evidence.length,0);
+});
+
+test('campus camera application questions prefer actual application text', () => {
+  const c = searchApp();
+  c.run(`
+    const application=makeItem('SYN-084','学校影像服务','查看前应填写监控调阅申请表，再交教学服务台。');
+    const equipment=makeItem('SYN-085','监控设备管理','监控录像查看需按监控调阅申请流程操作。');
+    const repairs=makeItem('SYN-086','技防报修联系人','发生监控设备故障，向值班室报修。');
+    BANK=makeBank(equipment,application,repairs);
+  `);
+  for (const question of ['监控录像怎么调阅？', '想查校园里的录像，要不要填申请表？']) {
+    const q = JSON.stringify(question);
+    for (const mode of ['fwd', 'rev']) assert.equal(c.run(`searchRun(${q},'${mode}')[0]?.item.id`), 'SYN-084');
+    const decision = c.run(`qaDecide(${q},qaEvidence(${q}))`);
+    assert.equal(decision.state, 'grounded');
+    assert.equal(decision.evidence[0].itemId, 'SYN-084');
+  }
+  for (const question of ['高空抛物怎么调取监控录像？', '如何申请删除监控记录？', '学生怎么调阅宿舍监控？']) {
+    assert.equal(c.run(`searchFocusedRule(${JSON.stringify(question)})`), null);
+  }
+  c.run('BANK=makeBank(equipment,repairs);');
+  const missing = c.run("qaDecide('监控录像怎么调阅',qaEvidence('监控录像怎么调阅'))");
+  assert.equal(missing.state, 'need');
+  assert.match(missing.clarify, /调阅申请流程/);
+  assert.equal(missing.evidence.length, 0);
+});
+
+test('lost-card fee-count questions require the matching card report status', () => {
+  const c = searchApp();
+  c.run(`
+    const fees=makeItem('SYN-087','未带卡收费','未带卡达到收费标准后须登记。',['遗失校园卡已挂失不计入未带卡扣费次数。']);
+    const replacement=makeItem('SYN-088','校园卡补办','丢卡后先挂失再补办。');
+    BANK=makeBank(replacement,fees);
+    const checkCard=(q)=>qaDecide(q,qaEvidence(q));
+  `);
+  const decision = c.run("checkCard('学生卡挂失后，忘带还记一次收费吗？')");
+  assert.equal(decision.state, 'grounded');
+  assert.equal(decision.evidence[0].pointId, 'special:0');
+  assert.equal(decision.evidence[0].itemId, 'SYN-087');
+  for (const q of ['还没挂失，未带卡算进扣费次数吗？','已挂失，未带卡收费累计几次？']) {
+    if (q.startsWith('已')) c.run('BANK=makeBank(replacement);');
+    const missing = c.run(`checkCard(${JSON.stringify(q)})`);
+    assert.equal(missing.state, 'need');
+    assert.equal(missing.evidence.length, 0);
+  }
+  assert.equal(c.run("searchFocusedRule('校园卡挂失后如何补办？')"), null);
+  assert.equal(c.run("searchFocusedRule('宿舍未带卡怎么收费？已挂失还算在次数里吗？')"), null);
+});
+
+test('an ambiguous transport contact asks for the campus service', () => {
+  const c = searchApp();
+  c.run(`
+    BANK=makeBank(
+      makeItem('SYN-087','对口派出所及交警联系方式','户籍业务咨询电话可向户籍窗口查询。'),
+      makeItem('SYN-088','班车联系方式','校园班车咨询请联系模拟交通服务台。')
+    );
+  `);
+  const q = '交通服务咨询电话怎么查';
+  const query = JSON.stringify(q);
+  const result = c.run(`qaDecide(${query},qaEvidence(${query}))`);
+  assert.equal(result.state, 'need');
+  assert.ok(result.evidence.every(e => e.itemId === 'SYN-088'));
+  assert.match(result.clarify, /班车.*停车/);
+  assert.equal(c.run("searchFocusedRule('校园班车路线及联系方法')"), null);
+  assert.equal(c.run("searchFocusedRule('交通事故联系交警')"), null);
 });
 
 test('clinic lookups bind the address, district and requested service to the same source', () => {
@@ -140,10 +205,14 @@ test('clinic lookups bind the address, district and requested service to the sam
     assert.match(d.clarify,/哪个区/);
     assert.equal(d.evidence[0].itemId,id);
   }
-  for (const question of ['黄浦狂犬疫苗在哪里接种？','静安被狗咬了去哪个门诊？','示范东路3500号是什么门诊']) {
+  for (const question of [
+    '黄浦狂犬疫苗在哪里接种？','静安被狗咬了去哪个门诊？',
+    '静安区示范东路 ３５０ 号是什么门诊？','示范东路3500号是什么门诊'
+  ]) {
     const d=c.run(`clinic(${JSON.stringify(question)})`);
     assert.equal(d.state,'need',question);
     assert.equal(d.evidence.length,0,question);
+    assert.equal(c.run(`searchRun(${JSON.stringify(question)},'fwd').length`),0,question);
   }
   assert.equal(c.run("searchFocusedRule('被狗咬了多久需要接种狂犬疫苗？')"),null);
   assert.equal(c.run("searchFocusedRule('国际生医院就诊怎么申请保险理赔？')"),null);
@@ -285,6 +354,20 @@ test('coverage checks accept a needed paragraph from the same source and reject 
   `);
   assert.equal(c.run('qaDecide(q,[main,condition]).state'), 'need');
   assert.equal(c.run("qaDecide(q,[main,{...condition,itemId:'SYN-050'}]).state"), 'grounded');
+});
+
+test('wallet recharge requires source text about recharging that type of wallet', () => {
+  const c = searchApp();
+  c.run(`
+    const bus={itemId:'SYN-073',score:8,strong:true,text:'校车首班发车时间请查看通知。'};
+    const wallet={...bus,text:'电子钱包可在服务台充值。'};
+    const askWith= (...evidence) => qaDecide('班车的电子钱包怎么充值？',evidence);
+  `);
+  assert.equal(c.run('askWith(bus).state'), 'need');
+  assert.equal(c.run("askWith(bus,{...wallet,itemId:'SYN-074'}).state"), 'need');
+  assert.equal(c.run("askWith({...wallet,text:'电子钱包不可充值。'}).state"), 'grounded');
+  assert.equal(c.run('askWith(bus,{...wallet,supporting:true}).state'), 'grounded');
+  assert.equal(c.run("qaDecide('校车首班什么时候发车？',[bus]).state"), 'grounded');
 });
 
 test('future counts written as ordinary questions cannot be answered by capacity', () => {

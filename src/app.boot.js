@@ -16,8 +16,10 @@ function cycleTheme() {
 let lastView = null;
 function render() {
   const v = currentView();
-  const questionBox = v === 'search' && QA.tab === 'qa' && document.activeElement?.id === 'qaQ' ? document.activeElement : null;
-  const selection = questionBox ? [questionBox.selectionStart, questionBox.selectionEnd] : null;
+  const focused = document.activeElement;
+  const inputId = v === 'search' ? (QA.tab === 'qa' ? 'qaQ' : 'srQ') : v === 'library' ? 'libQ' : null;
+  const selection = inputId && focused?.id === inputId
+    ? [focused.selectionStart, focused.selectionEnd, focused.selectionDirection] : null;
   renderNav();
   const host = $('#view');
   let html = '';
@@ -31,14 +33,16 @@ function render() {
 
   host.innerHTML = html;
   if (selection) {
-    const nextQuestion = $('#qaQ');
-    nextQuestion?.focus({ preventScroll: true });
-    nextQuestion?.setSelectionRange(...selection);
+    const input = document.getElementById(inputId);
+    input?.focus({ preventScroll: true });
+    input?.setSelectionRange(...selection);
   }
 
   if (v === 'search') {
     const q = $('#srQ');
-    if (q && !q.value) setTimeout(() => q.focus({ preventScroll: true }), 60);
+    if (q && !q.value) setTimeout(() => {
+      if (q.isConnected && document.activeElement === document.body) q.focus({ preventScroll: true });
+    }, 60);
   }
   if (v === 'data') { renderImgList(); if (typeof renderCloudBits === 'function') renderCloudBits(); }
   if (lastView !== v) window.scrollTo({ top: 0, behavior: 'auto' });
@@ -128,7 +132,8 @@ async function handleFile(file) {
   const name = file.name || 'file';
   const ext = (name.split('.').pop() || '').toLowerCase();
   try {
-    if (file.size > 8*1024*1024) throw new Error('文件超过8MB，请拆分后导入');
+    if (ext === 'json' && file.size > BACKUP_MAX_BYTES) throw new Error('JSON 文件超过 16 MB，已拒绝');
+    if (ext !== 'json' && file.size > 8*1024*1024) throw new Error('文件超过 8 MB，请拆分后导入');
     if (ext === 'md' || ext === 'markdown' || ext === 'txt') {
       const raw = await file.text();
       setImportStatus('正在解析 ' + esc(name) + ' …');
@@ -142,9 +147,11 @@ async function handleFile(file) {
       return;
     }
     if (ext === 'json') {
-      const raw = await file.text();
-      const j = JSON.parse(raw);
-      if (j.items && j.topics) {
+      const j = JSON.parse(await file.text());
+      if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('无法识别的 JSON 结构');
+      if (j.bank && j.progress) {
+        if (confirm('恢复这份完整备份？将先保存当前记录供回滚。')) applyBackupFromFile(j);
+      } else if (j.items && j.topics) {
         const n = applyBank(j, name);
         setImportStatus(`已恢复题库 ${n} 条。`, 'ok');
         toast('题库已恢复');
@@ -153,7 +160,7 @@ async function handleFile(file) {
         const next = sanitizeProgress(j);
         const cnt = Object.keys(next.cards).length;
         if (!cnt) throw new Error('文件里没有有效的学习记录');
-        commitStorage({[LS.progress]:next,[LS.session]:null},'导入进度');PH=next;SES=null;
+        commitStorage({[LS.progress]:next,[LS.session]:null,[LS.cloudOwner]:false},'导入进度');PH=next;SES=null;
         setImportStatus(`已恢复 ${cnt} 条学习记录。`, 'ok');
         toast('进度已恢复');
         render();
@@ -206,6 +213,11 @@ async function handleFile(file) {
 /* ---------------- 全局事件 ---------------- */
 function bindGlobal() {
   document.addEventListener('click', async (e) => {
+    if (e.target.closest('.skip')) {
+      e.preventDefault();
+      $('#main').focus();
+      return;
+    }
     const segBtn = e.target.closest('[data-seg] button');
     if (segBtn) {
       const seg = segBtn.closest('[data-seg]').dataset.seg;
@@ -224,7 +236,7 @@ function bindGlobal() {
     if (grade) { setGrade(parseInt(grade.dataset.grade, 10)); return; }
 
     const open = e.target.closest('[data-open]');
-    if (open) { openSheet(open.dataset.open); return; }
+    if (open) { openSheet(open.dataset.open, open); return; }
     if (e.target.closest('#sheetClose') || e.target.id === 'scrim') { closeSheet(); return; }
 
     const topicRow = e.target.closest('[data-topic]');
@@ -240,7 +252,7 @@ function bindGlobal() {
     if (srmode) { SRCH.mode = srmode.dataset.srmode; SRCH.ran = !!SRCH.q; render(); return; }
 
     const hot = e.target.closest('[data-hot]');
-    if (hot) { SRCH.q = hot.dataset.hot; SRCH.ran = true; render(); return; }
+    if (hot) { SRCH.q = hot.dataset.hot; SRCH.draft = null; SRCH.ran = true; render(); return; }
 
     const exp = e.target.closest('[data-exp]');
     if (exp) {
@@ -265,7 +277,9 @@ function bindGlobal() {
             <a class="btn btn-soft btn-sm" href="${url}" download="${esc(rec.name)}">下载原图</a>
             <button class="btn btn-danger btn-sm" data-act="delImg" data-id="${rec.id}">删除</button>
           </div>`;
-        $('#sheet').hidden = false; $('#scrim').hidden = false;
+        sheetState.id = null;
+        $('#sheetFoot').hidden = true;
+        showSheet(img);
       }
       return;
     }
@@ -339,7 +353,7 @@ function bindGlobal() {
         const base = (document.getElementById('qaApiBase') || {}).value || '';
         const model = (document.getElementById('qaApiModel') || {}).value || '';
         const key = (document.getElementById('qaApiKey') || {}).value || '';
-        qaSaveApiConfig({ mode: key.trim() ? 'custom' : 'platform', base: base.trim(), model: model.trim(), key: key.trim() });
+        if (!qaSaveApiConfig({ mode: key.trim() ? 'custom' : 'platform', base: base.trim(), model: model.trim(), key: key.trim() })) break;
         toast(key.trim() ? '接口已保存（仅本机）' : '已保存，未填写 Key');
         render();
         break;
@@ -348,42 +362,44 @@ function bindGlobal() {
         const base = (document.getElementById('qaApiBase') || {}).value || '';
         const model = (document.getElementById('qaApiModel') || {}).value || '';
         const key = (document.getElementById('qaApiKey') || {}).value || '';
-        qaSaveApiConfig({ mode: key.trim() ? 'custom' : 'platform', base: base.trim(), model: model.trim(), key: key.trim() });
+        if (!qaSaveApiConfig({ mode: key.trim() ? 'custom' : 'platform', base: base.trim(), model: model.trim(), key: key.trim() })) break;
         toast('正在测试…');
         qaPingApi().then(msg => toast(msg)).catch(e => toast('测试失败：' + String(e && e.message || e).slice(0, 60)));
         break;
       }
       case 'qaClearApi': {
-        qaClearApiKey();
+        if (!qaClearApiKey()) break;
         toast('已清除本机 API Key');
         render();
         break;
       }
       case 'qaAsk': {
         const box = document.getElementById('qaQ');
-        qaAsk(box ? box.value : '').catch(err => { QA.running = false; QA.error = String(err && err.message || err); qaRenderResult(); });
+        void qaAsk(box ? box.value : '');
         break;
       }
       case 'qaCancel': { qaCancel(); break; }
       case 'qaToSearch': {
         const box2 = document.getElementById('qaQ');
         SRCH.q = (box2 ? box2.value : QA.q) || QA.q;
+        SRCH.draft = null;
         SRCH.mode = 'fwd'; SRCH.ran = !!SRCH.q; QA.tab = 'search'; render();
         break;
       }
       case 'qaOpenRef': {
-        qaOpenRef(act.dataset.id, act.dataset.pt);
+        qaOpenRef(act.dataset.id, act.dataset.pt, act);
         break;
       }
       case 'doSearch': {
         const el = $('#srQ');
         SRCH.q = el ? el.value.trim() : '';
+        SRCH.draft = null;
         SRCH.ran = !!SRCH.q;
         render();
         if (SRCH.q && !searchRun(SRCH.q, SRCH.mode).length) toast('没有命中，试试更短的关键词');
         break;
       }
-      case 'clearSearch': SRCH.q = ''; SRCH.ran = false; render(); break;
+      case 'clearSearch': SRCH.q = ''; SRCH.draft = null; SRCH.ran = false; render(); break;
       case 'backup': {
         const data = storageBlocked ? {repairSnapshot:storageSnapshot(),exportedAt:new Date().toISOString()} : fullBackup();
         download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `E118备份-${fileStamp()}.json`);
@@ -414,13 +430,13 @@ function bindGlobal() {
         quickInvalidate();quickHistoryCache=null;quickRotationNotice='';arenaInvalidate();const draftCleared=clearUpdateDraftCopy();render();toast(draftCleared?'进度已清空':'进度已清空，但草稿副本未能清除，请在数据页重试');
         break;
       }
-      case 'openAccount': openCloudSheet(); break;
+      case 'openAccount': openCloudSheet(act); break;
       case 'cloudLoginWechat': {
         const r = await cloudLogin('wechat');
         if (r.error) toast('登录失败：' + r.error.message, 3400);
         break;
       }
-      case 'cloudOpenLogin': openCloudSheet(); break;
+      case 'cloudOpenLogin': openCloudSheet(act); break;
       case 'cloudSendCode': {
         const phone = (($('#cloudPhone') || {}).value || '').trim();
         const r = await cloudSendCode(phone);
@@ -445,15 +461,22 @@ function bindGlobal() {
         break;
       }
       case 'cloudUseLocal': case 'cloudUseRemote': {
-        if(!confirm(a==='cloudUseLocal'?'用本机快照替换云端？请先导出完整备份。':'用云端记录替换本机？将先保存本机回滚副本。'))break;
-        await cloudSync(a==='cloudUseLocal'?'local':'remote');render();break;
+        const useLocal = a === 'cloudUseLocal';
+        if (!confirm(useLocal
+          ? '把本机学习记录发送到当前账号，并替换该账号的云端记录？请先导出完整备份。'
+          : '采用当前账号的云端记录？此账号没有云端记录时，将从空白进度开始。会先保存本机回滚副本。')) break;
+        await cloudSync(useLocal ? 'local' : 'remote');
+        if (!$('#sheet').hidden && $('#sheet').contains(act)) openCloudSheet();
+        render();break;
       }
       case 'cloudSyncNow': {
         toast('正在同步…', 1200);
         const ok = await cloudSync();
         toast(ok ? '同步完成' : ('同步失败：' + (CLOUD.error || '网络异常')), 3000);
-        if (!$('#sheet').hidden && !CLOUD.user) closeSheet();
-        else if (!$('#sheet').hidden) openCloudSheet();
+        if (!$('#sheet').hidden && $('#sheet').contains(act)) {
+          if (CLOUD.user) openCloudSheet();
+          else closeSheet();
+        }
         break;
       }
       case 'cloudLogout': {
@@ -482,13 +505,12 @@ function bindGlobal() {
   document.addEventListener('input', (e) => {
     if(arenaInput(e))return;
     if(e.target.id==='qaQ')QA.draft=e.target.value;
+    if(e.target.id==='srQ')SRCH.draft=e.target.value;
     if (e.target.id === 'libQ') {
       LIB.q = e.target.value;
       clearTimeout(window.__libT);
       window.__libT = setTimeout(() => {
-        const v = LIB.q;
-        render();
-        const box = $('#libQ'); if (box) { box.focus(); box.setSelectionRange(v.length, v.length); }
+        if (currentView() === 'library') render();
       }, 220);
     }
     if (e.target.id === 'scenarioAnswer' && scenarioState) {scenarioState.draft=e.target.value;saveScenario();}
@@ -509,11 +531,12 @@ function bindGlobal() {
   });
 
   document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if(document.getElementById('quickDialog').open){if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();quickAction({dataset:{act:'quizSubmit'}});}return;}
+    if (sheetKeydown(e)) return;
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
     if (e.key === 'Escape') {
-      if (!$('#sheet').hidden) { closeSheet(); return; }
       if (typing) e.target.blur();
       return;
     }
@@ -529,7 +552,7 @@ function bindGlobal() {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.target.id === 'answerBox') { e.preventDefault(); submitAnswer(); }
       return;
     }
-    if (currentView() !== 'practice' || !SES) return;
+    if (currentView() !== 'practice' || !SES || e.target.closest('button, a, summary, [contenteditable]')) return;
     if (e.key === 'ArrowRight') { e.preventDefault(); moveQ(1); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); moveQ(-1); }
     if (e.key === ' ' && (SES.mode||ST.mode) === 'recall') { e.preventDefault(); revealAnswer(); }
@@ -540,7 +563,7 @@ function bindGlobal() {
   });
 
   $('#btnTheme').addEventListener('click', cycleTheme);
-  $('#btnAccount').addEventListener('click', () => openCloudSheet());
+  $('#btnAccount').addEventListener('click', e => openCloudSheet(e.currentTarget));
   $('#btnSearchJump').addEventListener('click', () => go('#/search'));
   $('#fileInput').addEventListener('change', (e) => {
     if (e.target.files[0]) handleFile(e.target.files[0]);
@@ -584,13 +607,17 @@ async function handleRestore(file) {
     if (file.size > BACKUP_MAX_BYTES) throw new Error('备份文件超过 16 MB，已拒绝');
     const txt = await file.text();
     const j = JSON.parse(txt);
-    if (!j || typeof j !== 'object') throw new Error('不是有效的备份文件');
-
-    restoreBackup(j);applyTheme();toast('备份已恢复；上次记录可在数据页回滚');
-    render();
+    applyBackupFromFile(j);
   } catch (e) {
     toast('恢复失败：' + ((e && e.message) || '文件格式不正确'), 3600);
   }
+}
+
+function applyBackupFromFile(backup) {
+  restoreBackup(backup);
+  applyTheme();
+  toast('备份已恢复，上次记录可在数据页回滚');
+  render();
 }
 
 /* ---------------- 启动 ---------------- */

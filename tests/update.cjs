@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
 const {app}=require('./app-harness.cjs');
-function updateApp(){const c=app();c.run(`globalThis.window=globalThis;globalThis.navigator={onLine:true};location.href='https://example.test/sub/index.html?sharecode=synthetic&v=old#/practice';globalThis.fields={};document.getElementById=id=>fields[id]||null;document.querySelector=sel=>sel.startsWith('#')?(fields[sel.slice(1)]||null):null;document.querySelectorAll=()=>[];document.visibilityState='visible';toast=()=>{};`);Object.assign(c,{AbortController,Response,TextDecoder,Blob});c.run(fs.readFileSync('src/app.update.js','utf8').replace('__BUILD_ID__','0123456789abcdef'));return c;}
+function updateApp(){const c=app();c.run(`globalThis.window=globalThis;globalThis.navigator={onLine:true};location.href='https://example.test/sub/index.html?sharecode=synthetic&v=old#/practice';globalThis.fields={};globalThis.SRCH={q:'',draft:null};document.getElementById=id=>fields[id]||null;document.querySelector=sel=>sel.startsWith('#')?(fields[sel.slice(1)]||null):null;document.querySelectorAll=()=>[];document.visibilityState='visible';toast=()=>{};`);Object.assign(c,{AbortController,Response,TextDecoder,Blob});c.run(fs.readFileSync('src/app.update.js','utf8').replace('__BUILD_ID__','0123456789abcdef'));return c;}
 function main(c){c.run(`SES={ids:[BANK.items[0].id],idx:0,results:{},drafts:{},correctionDrafts:{}};fields.answerBox={value:'DOM draft not yet persisted'};`);}
 test('manifest URL retains access query and deployment directory, without hash or old build cache',()=>{const c=updateApp();assert.equal(c.run('updateManifestURL(123).toString()'),'https://example.test/sub/version.json?sharecode=synthetic&_=123')});
 test('manifest validation rejects HTML-like versions, malformed ids and missing fields',()=>{const c=updateApp();for(const raw of [{},{version:'2.6.3',buildId:'bad'},{version:'<img>',buildId:'a'.repeat(16)},{version:'2.6.3',buildId:'a'.repeat(32)}])assert.equal(c.run(`validUpdateManifest(${JSON.stringify(raw)})`),null);assert(c.run(`validUpdateManifest({version:'2.6.2-rc.1',buildId:'abcdef0123456789'})`))});
@@ -13,6 +13,23 @@ test('correction drafts are preserved without turning them into a submitted corr
 test('quick selections are captured and a quick-storage failure blocks reload',()=>{const c=updateApp();c.run(`quickStart(['F01']);fields.quickDialog={open:true};document.querySelectorAll=()=>[{value:'B'}];`);c.run('flushDraftsBeforeUpdate()');assert.equal(c.run(`JSON.parse(sessionStorage.getItem(QUICK_STORAGE)).selected[0]`),'B');c.run(`const set=sessionStorage.setItem;sessionStorage.setItem=(k,v)=>{if(k===QUICK_STORAGE)throw Error('quota');set(k,v);};`);assert.throws(()=>c.run('flushDraftsBeforeUpdate()'),/快练/)});
 test('scenario first draft and retry persist; scenario storage failure returns false and blocks reload',()=>{const c=updateApp();c.run(`scenarioState={idx:0,step:0,draft:''};fields.scenarioAnswer={value:'new scenario draft'};fields.scenarioRetryBox={value:'new retry'};`);c.run('flushDraftsBeforeUpdate()');assert.equal(c.run(`JSON.parse(sessionStorage.getItem('e118.scenario.v2')).retry`),'new retry');c.run(`const set=sessionStorage.setItem;sessionStorage.setItem=(k,v)=>{if(k==='e118.scenario.v2')throw Error('quota');set(k,v);};`);assert.equal(c.run('saveScenario()'),false);assert.throws(()=>c.run('flushDraftsBeforeUpdate()'),/情境/)});
 test('arena textarea is captured even if a prior autosave failed',()=>{const c=updateApp();c.run(`arenaStart('recall');fields.arenaAnswer={value:'unsaved recall text'};`);c.run('flushDraftsBeforeUpdate()');assert.equal(c.run('arenaRead().session.draft'),'unsaved recall text');c.run(`const set=localStorage.setItem;localStorage.setItem=(k,v)=>{if(k===LS.arena)throw Error('quota');set(k,v);};fields.arenaAnswer.value='more pending text';`);assert.throws(()=>c.run('flushDraftsBeforeUpdate()'),/未能保存/);assert(c.run(`updateDraftCopy.entries.some(e=>e.text==='more pending text')`))});
+test('update backs up current AI question and ordinary search drafts in the tab only',()=>{
+  const c=updateApp();
+  c.run(`
+    SRCH.q='上次检索';SRCH.draft='检索框中尚未提交的草稿';
+    QA.q='上次问答';QA.draft='过期的草稿';QA.result={answer:'未包含的回答'};
+    fields.qaQ={value:'问答框当前文本'};
+    fields.qaApiKey={value:'未包含的密钥'};
+    flushDraftsBeforeUpdate();
+  `);
+  const raw=c.run('sessionStorage.getItem(UPDATE_DRAFT_STORAGE)');
+  assert.deepEqual(JSON.parse(raw).entries.map(({kind,text})=>[kind,text]),[
+    ['普通检索','检索框中尚未提交的草稿'],
+    ['AI 问答','问答框当前文本']
+  ]);
+  assert(!raw.includes('未包含的密钥')&&!raw.includes('未包含的回答'));
+  assert.equal(c.run('localStorage.getItem(UPDATE_DRAFT_STORAGE)'),null);
+});
 test('blocked primary storage prevents update writes',()=>{const c=updateApp();main(c);c.run('storageBlocked=true');assert.throws(()=>c.run('flushDraftsBeforeUpdate()'),/修复/);assert.equal(c.run('sessionStorage.getItem(UPDATE_DRAFT_STORAGE)'),null)});
 
 test('clearing the rescue copy leaves primary records unchanged and reports storage failure',()=>{const c=updateApp();main(c);c.run('flushDraftsBeforeUpdate()');const before=c.run('JSON.stringify(PH)');assert(c.run('clearUpdateDraftCopy()'));assert.equal(c.run('sessionStorage.getItem(UPDATE_DRAFT_STORAGE)'),null);assert.equal(c.run('JSON.stringify(PH)'),before);c.run(`sessionStorage.removeItem=()=>{throw Error('blocked')}`);assert.equal(c.run('clearUpdateDraftCopy()'),false)});

@@ -54,6 +54,7 @@ function quickCorrect(q,picks) {
   return Array.isArray(picks)&&picks.length===q.correct.length&&new Set(picks).size===picks.length&&q.correct.every(id=>picks.includes(id));
 }
 function quickPlan(pool,topic='all',kind='all',now=Date.now()) {
+  quickHistory(true);
   const eligible=quickEligible(pool,topic,kind),fresh=eligible.filter(q=>!quickSeen(q));
   const balanced=(qs,n)=>{
     const out=[];for(const k of Object.keys(QUICK_KINDS))out.push(...shuffle(qs.filter(q=>q.kind===k)).slice(0,2));
@@ -80,7 +81,9 @@ function quickSanitizeSession(raw,pool=quickPool()) {
   const purpose=raw.purpose??(raw.ids.some(id=>byId.get(id).mode==='source_memory')?'reference':'practice');
   const allowed=new Set(quickPurposePool(pool,purpose).map(q=>q.id));
   if(!['practice','reference'].includes(purpose)||raw.ids.some(id=>!allowed.has(id)))throw new Error('练习方式已更新，请重新选题；主学习记录不受影响。');
-  return {v:1,purpose,ids:[...raw.ids],signatures:[...raw.signatures],idx:raw.idx,selected:raw.answers[raw.idx]?[...raw.answers[raw.idx].picks]:[...raw.selected],answers:raw.answers.map(a=>({id:a.id,picks:[...a.picks]}))};
+  const topic=pool.some(q=>q.topic===raw.topic)?raw.topic:'all';
+  const kind=Object.hasOwn(QUICK_KINDS,raw.kind)?raw.kind:'all';
+  return {v:1,purpose,topic,kind,ids:[...raw.ids],signatures:[...raw.signatures],idx:raw.idx,selected:raw.answers[raw.idx]?[...raw.answers[raw.idx].picks]:[...raw.selected],answers:raw.answers.map(a=>({id:a.id,picks:[...a.picks]}))};
 }
 function quickPersist() {
   try{if(quickState)sessionStorage.setItem(QUICK_STORAGE,JSON.stringify(quickState));else sessionStorage.removeItem(QUICK_STORAGE);quickNotice='';return true;}
@@ -95,7 +98,8 @@ function quickStart(ids) {
   const chosen=ids||quickPlan(quickPurposePool(pool,quickFilters.purpose),quickFilters.topic,quickFilters.kind);
   if(!chosen.length){quickNotice='这个范围暂无已审核快练题，换个范围试试。';return;}
   if(chosen.some(id=>!byId.has(id))||chosen.length>6||new Set(chosen).size!==chosen.length)throw new Error('快练范围无效');
-  quickState={v:1,purpose:ids?(chosen.some(id=>byId.get(id).mode==='source_memory')?'reference':'practice'):quickFilters.purpose,ids:chosen,signatures:chosen.map(id=>JSON.stringify(byId.get(id))),idx:0,selected:[],answers:[]};quickFilters.purpose=quickState.purpose;quickPersist();
+  const {topic,kind}=quickFilters;
+  quickState={v:1,purpose:ids?(chosen.some(id=>byId.get(id).mode==='source_memory')?'reference':'practice'):quickFilters.purpose,topic,kind,ids:chosen,signatures:chosen.map(id=>JSON.stringify(byId.get(id))),idx:0,selected:[],answers:[]};quickFilters.purpose=quickState.purpose;quickPersist();
 }
 function quickSubmit() {
   if(!quickState||quickState.idx>=quickState.ids.length||quickState.answers[quickState.idx])return false;
@@ -136,8 +140,9 @@ function quickRender(focusOption) {
 }
 function quickOpen() {
   const dialog=document.getElementById('quickDialog');quickReturnFocus=document.activeElement;
+  quickHistory(true);
   if(quickState){try{quickState=quickSanitizeSession(quickState);}catch(e){quickState=null;quickNotice=e.message;}}
-  if(quickState)quickFilters.purpose=quickState.purpose;
+  if(quickState){const {topic,kind,purpose}=quickState;quickFilters={topic,kind,purpose};}
   quickRender();if(!dialog.open)dialog.showModal();document.body.classList.add('quick-open');
 }
 function quickClose() {document.getElementById('quickDialog').close();}
@@ -169,9 +174,12 @@ function quickChange(e) {
   }
   if(e.target.name!=='quickChoice')return false;
   if(!quickState||quickState.answers[quickState.idx])return true;
-  const q=quickPool().find(q=>q.id===quickState.ids[quickState.idx]);if(!q||!q.options.some(o=>o.id===e.target.value))return true;
+  const q=JSON.parse(quickState.signatures[quickState.idx]);if(!q.options.some(o=>o.id===e.target.value))return true;
   quickState.selected=q.kind==='multi'?(e.target.checked?[...new Set([...quickState.selected,e.target.value])]:quickState.selected.filter(x=>x!==e.target.value)):[e.target.value];
-  quickPersist();quickRender(e.target.value);return true;
+  const hadNotice=!!quickNotice;
+  // The native checked state already reflects the choice. Keep focus and scroll in place.
+  if(!quickPersist()||hadNotice)quickRender(e.target.value);
+  return true;
 }
 function bindQuickDialog() {
   document.getElementById('quickDialog').addEventListener('close',()=>{document.body.classList.remove('quick-open');if(quickReturnFocus?.isConnected)quickReturnFocus.focus();});

@@ -1,10 +1,10 @@
 # E118 指挥中心业务知识库
 
-当前候选为 **v2.9.13**，基于线上 v2.9.12。门诊检索核对门牌、区名和服务类型。问答回包会保留正在写的下一条问题。正式题库基线为 168 条知识。见 [验收记录](docs/RETRIEVAL_ACCEPTANCE.md) 与 [WorkBuddy 发布提示词](release/WORKBUDDY_PROMPT.md)。
+当前候选为 **v2.9.14**，基于线上 v2.9.13。检索区分录像调阅、设备报修、门诊地址和其它相邻问法。本次修复也覆盖问答超时、跨账号同步、快练轮换、备份导入和移动端键盘操作。正式库为 168 条、1635 段、5531 道来源绑定题。见 [验收记录](docs/RETRIEVAL_ACCEPTANCE.md) 和 [WorkBuddy 发布提示词](release/WORKBUDDY_PROMPT.md)。
 
-更新检测改为读取同源版本文件并比较构建号，解决同大小版本漏检。点击更新时先保存主刷题、快练、情境及练习场草稿；保存失败就留在当前页，可导出当前草稿。更新前另保留当前标签页的草稿副本，旧题变化后仍可导出参考。
+更新检测读取同源版本文件并比较构建号。点击更新时先保存练习状态，并在标签页内保留可导出的练习、普通检索及 AI 问答草稿副本。保存失败会留在当前页面。
 
-构建号覆盖完整程序与题库，包含CSS和模板；同次生成的index.html与version.json必须配套部署。使用本机既有168条完整库和已审侧车，内容、判分、排程和SQL均不改。样例ZIP不能覆盖生产库。
+构建号覆盖程序、样式、模板和题库。生产发布使用本机正式库与已审侧车，配套部署同一次构建的 `index.html` 与 `version.json`。样例 ZIP 用于隔离验收。
 
 - [更新机制与边界](docs/SAFE_UPDATE.md)
 - [WorkBuddy发布提示词](release/WORKBUDDY_PROMPT.md) · [交接说明](release/WORKBUDDY_HANDOFF.md)
@@ -26,7 +26,7 @@ python tools/package_release.py # 仅8条样例，不能直接发布
 
 完整生产命令须使用本地已审侧车，并保留`--require-full --expected-count 168 --require-quick-coverage --require-practical-coverage --require-arena-ready --compress`，详见交接。首次从旧版升级前先保存/复制当前未提交文字并导出完整备份，旧标签加载新版后才具备新保护。
 
-面向 NYU Shanghai 公共安全部 E118 指挥中心的业务复习与自测应用。单页、零框架、可离线运行，线上以 WorkBuddy 云应用形式发布，支持登录后跨设备合并学习进度。
+面向 NYU Shanghai 公共安全部 E118 指挥中心的业务复习与自测应用。单页、零框架、可离线运行，线上以 WorkBuddy 云应用形式发布，支持登录后跨设备核对并同步学习进度。
 
 - 题库：当前生产基线168条；完整内容仅在授权本机维护，仓库提供8条样例。
 - 形态：单个 HTML 文件（样式、脚本、题库、云 SDK 全部内联），`file://` 双击即用

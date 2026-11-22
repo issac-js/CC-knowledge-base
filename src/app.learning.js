@@ -1,5 +1,5 @@
 /* Learning records stay local unless the user explicitly enables cloud learning sync. */
-const APP_VERSION = '2.9.13';
+const APP_VERSION = '2.9.14';
 const BACKUP_MAX_BYTES = 16 * 1024 * 1024;
 const MAX_ATTEMPTS = 5000;
 function emptyLearning() { return { attempts: [], schedule: {} }; }
@@ -124,14 +124,18 @@ function saveLearningChange(fn) {
 function fullBackup() {
  return {
   schemaVersion:2,appVersion:APP_VERSION,bank:BANK,progress:PH,settings:ST,
-  ...arenaBackupFields(),quickHistory:{v:1,records:quickHistory()},exportedAt:new Date().toISOString()
+  ...arenaBackupFields(),...quickHistoryBackupFields(),exportedAt:new Date().toISOString()
  };
 }
-function restoreBackup(j) {
+function restoreBackup(j, owner = false) {
  if(!j||typeof j!=='object'||Array.isArray(j))throw new Error('备份格式错误');
  const values={},bank=j.bank?validateBank(j.bank,'备份恢复'):BANK;
  if(j.bank)values[LS.bank]=bankStorageValue(j.bank,bank);
- if(j.progress){values[LS.progress]=sanitizeProgress(j.progress);if(Object.keys(j.progress.cards||{}).length && !Object.keys(values[LS.progress].cards).length)throw new Error('备份记录无效');}
+ if(j.progress){
+  values[LS.progress]=sanitizeProgress(j.progress);
+  if(Object.keys(j.progress.cards||{}).length&&!Object.keys(values[LS.progress].cards).length)throw new Error('备份记录无效');
+  values[LS.cloudOwner]=owner;
+ }
  if(j.settings)values[LS.settings]=sanitizeSettings(j.settings);
  if(Object.hasOwn(j,'practiceArena'))values[LS.arena]=sanitizeArena(j.practiceArena);
  if(Object.hasOwn(j,'quickHistory'))values[LS.quickHistory]=sanitizeQuickHistory(j.quickHistory);
@@ -168,9 +172,11 @@ function learningAction(act) {
   const previous=JSON.parse(localStorage.getItem('e118.rollback.v2')||'null');if(!previous)throw new Error('没有回滚副本');
   const j={};for(const [k,label] of [[LS.bank,'bank'],[LS.progress,'progress'],[LS.settings,'settings'],[LS.arena,'practiceArena'],[LS.quickHistory,'quickHistory']])if(previous.snapshot[k])j[label]=JSON.parse(previous.snapshot[k]);
   if(Object.hasOwn(previous.snapshot,LS.bank)&&previous.snapshot[LS.bank]===null)j.bank=DEFAULT_BANK;
+  if(Object.hasOwn(previous.snapshot,LS.progress)&&previous.snapshot[LS.progress]===null)j.progress={};
   if(Object.hasOwn(previous.snapshot,LS.arena)&&previous.snapshot[LS.arena]===null)j.practiceArena=emptyArena();
   if(Object.hasOwn(previous.snapshot,LS.quickHistory)&&previous.snapshot[LS.quickHistory]===null)j.quickHistory={v:1,records:{}};
-  restoreBackup(j);applyTheme();toast('已恢复上次操作前的记录');
+  const owner=previous.snapshot[LS.cloudOwner]?JSON.parse(previous.snapshot[LS.cloudOwner]):false;
+  restoreBackup(j,owner||false);applyTheme();toast('已恢复上次操作前的记录');
  }
  saveScenario();render();
  } catch(e){toast(e.message||'操作失败，原记录保留',4000);}

@@ -29,12 +29,51 @@ test('PDF text-layer recognized entries retain numbered OPS identifiers',()=>{
   assert.match(rows[0].answer[0].text,/先记来源/);
   assert.match(rows[1].answer[0].text,/核对接应位置/);
 });
+test('PDF character mapping respects the supported source range and shared decoding budget',()=>{
+  const c=app();
+  c.run(`
+    const cmap=new Map(),budget={left:3};
+    parseToUnicode('beginbfchar <0001><4E00> <10000><9FFF> endbfchar',cmap,budget);
+    parseToUnicode('beginbfrange <0002><0003><4E01> endbfrange',cmap,budget);
+  `);
+  assert.equal(c.run("Array.from(cmap.values()).join('')"),'一丁丂');
+  assert.equal(c.run('cmap.has(0x10000)'),false);
+  assert.throws(()=>c.run("parseToUnicode('beginbfrange <0004><0005><4E03> endbfrange',cmap,budget)"),/字符映射过多/);
+  assert.equal(c.run('cmap.size'),3);
+});
+test('document inflation accepts normal content and stops at the configured decoded budget',async()=>{
+  const c=app();
+  const sample=Buffer.from('正常文档的测试文本');
+  const zlib=require('node:zlib');
+  Object.assign(c,{Blob,DecompressionStream,zipSample:zlib.deflateRawSync(sample),pdfSample:zlib.deflateSync(sample)});
+  for(const [input,format] of [['zipSample','deflate-raw'],['pdfSample','deflate']]){
+    const result=await c.run(`inflateImport(${input},'${format}',${sample.length})`);
+    assert.deepEqual(Buffer.from(result),sample);
+    await assert.rejects(c.run(`inflateImport(${input},'${format}',${sample.length-1})`),/内容太大/);
+  }
+});
 module.exports={app};
 test('storage failure rolls back all written keys',()=>{const c=app();c.run(`localStorage.setItem(LS.bank,'old');localStorage.setItem(LS.progress,'progress');const original=localStorage.setItem;let fail=true;localStorage.setItem=(k,v)=>{if(k===LS.progress&&fail){fail=false;throw Error('quota');}original(k,v);}`);assert.throws(()=>c.run(`commitStorage({[LS.bank]:{new:true},[LS.progress]:{v:2}},'test')`),/quota/);assert.equal(c.run('localStorage.getItem(LS.bank)'),'old');assert.equal(c.run('localStorage.getItem(LS.progress)'),'progress')});
 test('journal recovers an interrupted import',()=>{const c=app();c.run(`localStorage.setItem(LS.bank,'partial');localStorage.setItem('e118.transaction.v2',JSON.stringify({[LS.bank]:'old'}));recoverTransaction()`);assert.equal(c.run('localStorage.getItem(LS.bank)'),'old')});
 test('SRS state and first records roundtrip without loss',()=>{const c=app();c.run(`PH=sanitizeProgress({});const a=addAttempt('X','recall','原话',{g:2,pct:100});rateAttempt(a.id,3);`);assert.equal(c.run('stableJSON(sanitizeProgress(PH).learning)'),c.run('stableJSON(PH.learning)'))});
 test('future versions and corrupt schedules rejected',()=>{const c=app();assert.throws(()=>c.run('sanitizeProgress({v:3})'),/升级/);assert.throws(()=>c.run(`sanitizeLearning({attempts:[],schedule:{'X|recall':{due:'invalid'}}})`),/日期/) });
-function cloudFixture(){const c=app();c.run(`renderCloudBits=()=>{};CLOUD.ready=true;CLOUD.user={id:'synthetic'};PH=sanitizeProgress({});globalThis.calls=[];globalThis.remoteRow=null;cloudClient={database:{from:()=>({select:()=>({maybeSingle:async()=>({data:remoteRow,error:null})})}),rpc:async(name,args)=>{calls.push({name,args});return {data:{updated_at:'2026-11-14T00:00:00Z'},error:null};}}};`);return c;}
+function cloudFixture(){
+  const c=app();
+  c.run(`
+    renderCloudBits=()=>{};CLOUD.ready=true;CLOUD.user={id:'synthetic'};PH=sanitizeProgress({});
+    globalThis.calls=[];globalThis.remoteRow=null;
+    globalThis.readProgress=async()=>({data:remoteRow,error:null});
+    globalThis.writeProgress=async()=>({data:{updated_at:'2026-11-14T00:00:00Z'},error:null});
+    cloudClient={
+      auth:{getSession:async()=>({data:{user:CLOUD.user,accessToken:'token-'+CLOUD.user.id}})},
+      database:{
+        from:()=>({select:()=>({eq:(key,id)=>({setHeader:(name,token)=>({maybeSingle:()=>readProgress(id,name,token)})})})}),
+        rpc:(name,args)=>({setHeader:(header,token)=>{calls.push({name,args,header,token});return writeProgress(name,args);}})
+      }
+    };
+  `);
+  return c;
+}
 test('cloud payload excludes first answers until explicit opt in',()=>{const c=cloudFixture();c.run(`addAttempt('X','recall','仅本机',{g:0,pct:0})`);assert.equal(c.run(`'learning' in cloudPayload()`),false);c.run(`saveJSON(cloudMetaKey(),{includeLearning:true})`);assert.equal(c.run('cloudPayload().learning.attempts[0].text'),'仅本机')});
 test('an old allowlist response cannot grant access after an account change',async()=>{
   const c=cloudFixture();
@@ -60,8 +99,7 @@ test('progress recorded during an upload is queued for a later CAS using the ack
     setTimeout=fn=>(timers.push(fn),fn);clearTimeout=fn=>{timers=timers.filter(t=>t!==fn);};
     let beginWrite, finishWrite;
     const didStart=new Promise(resolve=>beginWrite=resolve);
-    cloudClient.database.rpc=async(name,args)=>{
-      calls.push({name,args});
+    writeProgress=async(name,args)=>{
       if(calls.length===1){beginWrite();await new Promise(resolve=>finishWrite=resolve);}
       remoteRow={updated_at:'v'+calls.length,data:args.p_data};
       return {data:remoteRow,error:null};
@@ -84,7 +122,7 @@ test('a queued edit does not automatically retry a server conflict',async()=>{
     let timers=[];setTimeout=fn=>(timers.push(fn),fn);clearTimeout=()=>{};
     let beginWrite, finishWrite;
     const didStart=new Promise(resolve=>beginWrite=resolve);
-    cloudClient.database.rpc=async()=>{beginWrite();return new Promise(resolve=>finishWrite=resolve);};
+    writeProgress=async()=>{beginWrite();return new Promise(resolve=>finishWrite=resolve);};
   `);
   const first=c.run('cloudSync()');
   await c.run('didStart');
@@ -99,7 +137,7 @@ test('changing accounts clears automatic sync queued for the previous account',a
     let timers=[];setTimeout=fn=>(timers.push(fn),fn);clearTimeout=()=>{};
     let beginWrite, finishWrite;
     const didStart=new Promise(resolve=>beginWrite=resolve);
-    cloudClient.database.rpc=async()=>{beginWrite();return new Promise(resolve=>finishWrite=resolve);};
+    writeProgress=async()=>{beginWrite();return new Promise(resolve=>finishWrite=resolve);};
   `);
   const first=c.run('cloudSync()');
   await c.run('didStart');
@@ -110,10 +148,102 @@ test('changing accounts clears automatic sync queued for the previous account',a
   assert.equal(c.run('CLOUD.pending'),0);
 });
 test('divergent remote blocks automatic upload and preserves local',async()=>{const c=cloudFixture();c.run(`remoteRow={updated_at:'2026-01-01Z',data:{cards:{X:{a:1,c:1,g:2,t:1}}}};`);assert.equal(await c.run('cloudSync()'),false);assert.equal(c.run('calls.length'),0);assert.equal(c.run('CLOUD.status'),'conflict');assert.equal(c.run('Object.keys(PH.cards).length'),0)});
-test('server conflict leaves local intact and never marks synced',async()=>{const c=cloudFixture();c.run(`cloudClient.database.rpc=async()=>({error:{message:'Conflict: stale remote'}})`);assert.equal(await c.run('cloudSync()'),false);assert.equal(c.run('CLOUD.status'),'error');assert.equal(c.run('CLOUD.lastAt'),0)});
-test('local changes while reading remote abort the write',async()=>{const c=cloudFixture();c.run(`cloudClient.database.from=()=>({select:()=>({maybeSingle:async()=>{PH.cards.X={a:1,c:0,g:0,t:1};return {data:null,error:null};}})})`);assert.equal(await c.run('cloudSync()'),false);assert.equal(c.run('calls.length'),0)});
-test('taking remote retains local-only answers and creates rollback',async()=>{const c=cloudFixture();c.run(`addAttempt('X','recall','仅本机',{g:0,pct:0});remoteRow={updated_at:'2026-01-01T00:00:00Z',data:{cards:{X:{a:1,c:1,g:2,t:1}}}};`);assert.equal(await c.run(`cloudSync('remote')`),true);assert.equal(c.run('PH.learning.attempts[0].text'),'仅本机');assert.equal(c.run('PH.cards.X.c'),1);assert(c.run(`localStorage.getItem('e118.rollback.v2')`))});
+test('server conflict leaves local intact and never marks synced',async()=>{const c=cloudFixture();c.run(`writeProgress=async()=>({error:{message:'Conflict: stale remote'}})`);assert.equal(await c.run('cloudSync()'),false);assert.equal(c.run('CLOUD.status'),'error');assert.equal(c.run('CLOUD.lastAt'),0)});
+test('local changes while reading remote abort the write',async()=>{const c=cloudFixture();c.run(`readProgress=async()=>{PH.cards.X={a:1,c:0,g:0,t:1};return {data:null,error:null};}`);assert.equal(await c.run('cloudSync()'),false);assert.equal(c.run('calls.length'),0)});
+test('taking remote in the same account retains local-only answers and creates rollback',async()=>{const c=cloudFixture();c.run(`saveJSON(CLOUD_OWNER_STORAGE,CLOUD.user.id);addAttempt('X','recall','仅本机',{g:0,pct:0});remoteRow={updated_at:'2026-01-01T00:00:00Z',data:{cards:{X:{a:1,c:1,g:2,t:1}}}};`);assert.equal(await c.run(`cloudSync('remote')`),true);assert.equal(c.run('PH.learning.attempts[0].text'),'仅本机');assert.equal(c.run('PH.cards.X.c'),1);assert(c.run(`localStorage.getItem('e118.rollback.v2')`))});
 test('disabling learning sync preserves already-synced cloud learning',async()=>{const c=cloudFixture();c.run(`remoteRow={updated_at:'2026-01-01T00:00:00Z',data:{cards:{},learning:emptyLearning()}};remoteRow.data.learning.attempts.push({id:'a',itemId:'X',kind:'recall',text:'此前明确同步',at:1,g:0,pct:0,corrections:[]});PH.cards.X={a:1,c:0,g:0,t:2};`);assert.equal(await c.run(`cloudSync('local')`),true);assert.equal(c.run('calls[0].args.p_data.learning.attempts[0].text'),'此前明确同步')});
+test('shared browser requires a choice when signing into the next account with no cloud record',async()=>{
+  const c=cloudFixture();
+  c.run(`
+    PH=sanitizeProgress({cards:{X:{a:1,c:0,g:0,t:1}}});
+    addAttempt('X','recall','上一个账号未同步的答案',{g:0,pct:0});
+    saveJSON(LS.progress,PH);
+  `);
+  assert.equal(await c.run("cloudSync('local')"),true);
+  c.run(`cloudSetUser(null);cloudSetUser({id:'next'});`);
+  assert.equal(await c.run('cloudSync()'),false);
+  assert.equal(c.run('CLOUD.handoff'),true);
+  assert.equal(c.run('calls.length'),1);
+  assert.equal(await c.run("cloudSync('remote')"),true);
+  assert.equal(c.run('calls.length'),1);
+  assert.equal(c.run('PH.learning.attempts.length'),0);
+  assert.equal(c.run('Object.keys(PH.cards).length'),0);
+  assert.equal(c.run("JSON.parse(JSON.parse(localStorage.getItem('e118.rollback.v2')).snapshot[LS.progress]).learning.attempts[0].text"),'上一个账号未同步的答案');
+  assert.equal(c.run('loadJSON(CLOUD_OWNER_STORAGE)'), 'next');
+  c.run(`
+    globalThis.confirm=()=>true;globalThis.applyTheme=()=>{};globalThis.toast=()=>{};globalThis.render=()=>{};
+    learningAction({dataset:{act:'rollback'}});
+  `);
+  assert.equal(c.run('PH.learning.attempts[0].text'),'上一个账号未同步的答案');
+  assert.equal(c.run('loadJSON(CLOUD_OWNER_STORAGE)'), 'synthetic');
+  assert.equal(await c.run('cloudSync()'),false);
+  assert.equal(c.run('CLOUD.handoff'),true);
+  assert.equal(c.run('calls.length'),1);
+});
+test('restoring an external full backup requires confirmation before sending its records',async()=>{
+  const c=cloudFixture();
+  assert.equal(await c.run('cloudSync()'),true);
+  c.run(`
+    globalThis.sanitizeSettings=s=>s;
+    restoreBackup({progress:{cards:{}}});
+  `);
+  assert.equal(c.run('loadJSON(CLOUD_OWNER_STORAGE)'),false);
+  assert.equal(await c.run('cloudSync()'),false);
+  assert.equal(c.run('CLOUD.handoff'),true);
+  assert.equal(c.run('calls.length'),1);
+});
+test('known legacy sync proceeds while unbound local progress requires explicit confirmation',async()=>{
+  const c=cloudFixture();
+  c.run(`PH=sanitizeProgress({cards:{X:{a:1,c:0,g:0,t:1}}});`);
+  assert.equal(await c.run('cloudSync()'),false);
+  assert.equal(c.run('calls.length'),0);
+  await c.run(`cloudHash(cloudPayload()).then(baseHash=>saveJSON(cloudMetaKey(),{baseHash}));`);
+  assert.equal(await c.run('cloudSync()'),true);
+  assert.equal(c.run('calls[0].token'),'Bearer token-synthetic');
+});
+test('pending sync discards responses after leaving and re-entering the same account',async()=>{
+  const c=cloudFixture();
+  c.run(`
+    let start, finishRead; const readStarted=new Promise(resolve=>start=resolve);
+    readProgress=async()=>{start();return new Promise(resolve=>finishRead=resolve);};
+  `);
+  const first=c.run('cloudSync()');
+  await c.run('readStarted');
+  c.run(`cloudSetUser({id:'next'});cloudSetUser({id:'synthetic'});finishRead({data:null});`);
+  assert.equal(await first,false);
+  assert.equal(c.run('calls.length'),0);
+  assert.equal(c.run('CLOUD.status'),'idle');
+});
+test('a shared SDK session changed in another tab cannot send progress under its new token',async()=>{
+  const c=cloudFixture();
+  c.run(`
+    readProgress=async(id,header,token)=>{
+      globalThis.calledRead={id,header,token};
+      cloudClient.auth.getSession=async()=>({data:{user:{id:'next'},accessToken:'new-token'}});
+      return {data:null,error:null};
+    };
+  `);
+  assert.equal(await c.run('cloudSync()'),false);
+  assert.equal(c.run('calledRead.id'),'synthetic');
+  assert.equal(c.run('calledRead.header'),'Authorization');
+  assert.equal(c.run('calledRead.token'),'Bearer token-synthetic');
+  assert.equal(c.run('calls.length'),0);
+});
+test('a stale tab cannot replace a newer snapshot that another tab already synced',async()=>{
+  const c=cloudFixture();
+  await c.run(`
+    saveJSON(CLOUD_OWNER_STORAGE,CLOUD.user.id);
+    PH=sanitizeProgress({cards:{X:{a:1,c:0,g:0,t:1}}});
+    remoteRow={updated_at:'v2',data:sanitizeProgress({cards:{X:{a:2,c:1,g:2,t:2}}})};
+    saveJSON(LS.progress,remoteRow.data);
+    cloudHash(normalizedCloud(remoteRow.data)).then(baseHash=>saveJSON(cloudMetaKey(),{baseHash}));
+  `);
+  assert.equal(await c.run('cloudSync()'),false);
+  assert.equal(c.run('calls.length'),0);
+  assert.match(c.run('CLOUD.error'),/另一个标签页/);
+  assert.equal(c.run('PH.cards.X.a'),1);
+  assert.equal(c.run('loadJSON(LS.progress).cards.X.a'),2);
+});
 test('all 18 foundation questions have complete per-option teaching',()=>{const c=app();assert.equal(c.run('QUICK_BASE.map(validateQuickQuestion).length'),18);assert(c.run(`Object.keys(QUICK_TOPICS).every(t=>Object.keys(QUICK_KINDS).every(k=>QUICK_BASE.filter(q=>q.topic===t&&q.kind===k).length===2))`))});
 test('mixed unseen selection balances available kinds without duplicates',()=>{const c=app();assert(c.run(`Array.from({length:20}).every(()=>{const p=quickPool(),ids=quickPlan(p);return ids.length===6&&new Set(ids).size===6&&Object.keys(QUICK_KINDS).every(k=>ids.filter(id=>p.find(q=>q.id===id).kind===k).length===2);})`))});
 test('quiz filters honor selected topic and kind',()=>{const c=app();assert(c.run(`const pool=quickPool();quickPlan(pool,'privacy','judge').every(id=>{const q=pool.find(q=>q.id===id);return q.topic==='privacy'&&q.kind==='judge';})`))});
@@ -172,3 +302,45 @@ test('local authored pack does not mask matching newly embedded source questions
 test('default white-language pool excludes all mechanical source-memory questions',()=>{const c=app();c.run(`const item=DEFAULT_BANK.items[0];item.quickQuiz={sourceText:itemSourceText(item),questions:[{...QUICK_BASE[0],id:'OLD',mode:'source_memory',reviewed:false}]};BANK=DEFAULT_BANK`);assert(c.run(`quickPurposePool(quickPool()).every(q=>q.mode!=='source_memory')`));assert.equal(c.run(`quickPurposePool(quickPool(),'reference').length`),1)});
 test('only explicitly reviewed natural business questions enter default practice',()=>{const c=app();assert(c.run(`const q={...QUICK_BASE[0],originItemId:'SYN'};quickPracticeReady(q)&&!quickPracticeReady({...q,reviewed:false})&&!quickPracticeReady({...q,question:'操作步骤第2条，空缺处原文是什么？'})`))});
 test('focus or context cannot give away a single-choice answer',()=>{const c=app();assert(c.run(`const q={...QUICK_BASE[0],originItemId:'SYN'};const answer=q.options.find(o=>q.correct.includes(o.id)).text;quickLanguageIssues({...q,context:answer}).length>0`))});
+
+test('quick rotation writes include answers newly recorded by another tab',()=>{
+  const a=app(),b=app(); b.localStorage=a.localStorage;
+  a.run('quickHistory()'); b.run('quickHistory()');
+  a.run('const first=quickPool()[0];quickRecord(first,first.correct,1000)');
+  b.run('const second=quickPool()[1];quickRecord(second,second.correct,2000)');
+  assert.equal(b.run('quickRotationStats(quickPool()).seen'),2);
+  assert.equal(a.run('Object.keys(fullBackup().quickHistory.records).length'),2);
+});
+
+test('single-character references earn credit only for an exact normalized answer',()=>{
+  const c=app();
+  assert.equal(c.run(`scoreItem({answer:[{text:'否。'}]},'否').pct`),100);
+  assert.equal(c.run(`scoreItem({answer:[{text:'否'}]},'不应否定').pct`),0);
+  assert.equal(c.run(`scoreItem({answer:[{text:'是'}]},'。').pct`),0);
+  assert.equal(c.run(`scoreItem({answer:[{text:'。'}]},'。').pct`),0);
+});
+
+test('quick rotation preserves unreadable records until an explicit reset',()=>{
+  const c=app();
+  c.run(`localStorage.setItem(QUICK_HISTORY_STORAGE,'bad-json')`);
+  assert.equal(c.run('const q=quickPool()[0];quickRecord(q,q.correct)'),false);
+  assert.equal(c.run('localStorage.getItem(QUICK_HISTORY_STORAGE)'),'bad-json');
+  assert(c.run('quickRotationNotice.includes("保留")'));
+  assert.equal(c.run('fullBackup().quickHistoryRepair'),'bad-json');
+  assert.equal(c.run('Object.hasOwn(fullBackup(),"quickHistory")'),false);
+  c.run('quickResetHistory(false)');
+  assert.equal(c.run('quickRecord(q,q.correct)'),true);
+});
+
+test('reloaded quick practice retains the topic and type of its round',()=>{
+  const c=app();
+  c.run(`
+    const first=quickPool()[0];
+    quickFilters={topic:first.topic,kind:first.kind,purpose:'practice'};
+    quickStart();
+    quickFilters={topic:'all',kind:'all',purpose:'practice'};
+    globalThis.restored=quickRestore();
+  `);
+  assert.equal(c.run('restored.topic'),c.run('first.topic'));
+  assert.equal(c.run('restored.kind'),c.run('first.kind'));
+});

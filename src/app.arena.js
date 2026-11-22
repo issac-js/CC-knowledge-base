@@ -82,7 +82,10 @@ function arenaWrite(next){
 function arenaInvalidate(){arenaCache=null;arenaRaw=null;arenaBlocked=false;arenaReportId=null;arenaNotice='';}
 function arenaSource(item){return quickVersion(itemSourceText(item));}
 function arenaCanRecall(q){return q.kind!=='judge'&&!/以下|下列|哪个选项|哪一项|选出|选项|下面|上面/.test(q.question);}
-function arenaPool(){return quickPurposePool(quickPool()).filter(q=>!q.originItemId||q.pointIds.length);}
+function arenaPool(topic='all'){
+  return quickPurposePool(quickPool()).filter(q=>(!q.originItemId||q.pointIds.length)&&
+    (topic==='all'||(q.originItemId?q.topic==='bank-'+topic:topic==='foundation')));
+}
 function arenaLastSeen(item,pool,store=arenaRead()){
   const card=PH.cards[item.id],seen=store.seen[item.id];
   let last=seen&&seen.sourceVersion===arenaSource(item)?seen.at:0;
@@ -92,6 +95,7 @@ function arenaLastSeen(item,pool,store=arenaRead()){
   return last;
 }
 function arenaWeeklyCandidates(mode='mixed',now=Date.now(),pool=arenaPool()){
+  quickHistory(true);
   const out=[],exposurePool=quickPool();
   for(const item of BANK.items){
     const qs=pool.filter(q=>q.originItemId===item.id&&(mode!=='write'||arenaCanRecall(q))),last=arenaLastSeen(item,exposurePool);
@@ -114,10 +118,16 @@ function arenaWeeklyPlan(mode='mixed',now=Date.now(),pool=arenaPool()){
 }
 function arenaMakeTask(q,type){return {q:structuredClone(q),version:quickVersion(q),sourceVersion:q.originItemId?arenaSource(itemById(q.originItemId)):'',type};}
 function arenaWeakResult(round,i){const a=round.answers[i],t=round.tasks[i];if(round.assisted)return 'unsure';return t.type==='choice'?(quickCorrect(t.q,a.picks)?'right':'wrong'):a.self==='recalled'?'right':a.self;}
+function arenaLatestResult(q,store){
+  const old=store.weak[q.id],quick=quickSeen(q);
+  if(old?.version===quickVersion(q)&&(!quick||old.at>=quick.last))return old;
+  return quick?{at:quick.last,result:quick.correct?'right':'wrong',type:'choice'}:null;
+}
 function arenaRetryPool(now=Date.now(),pool=arenaPool()){
+  quickHistory(true);
   const store=arenaRead(),exposurePool=quickPool();
   return pool.filter(q=>{
-    const old=store.weak[q.id],quick=quickSeen(q),valid=old?.version===quickVersion(q),r=valid&&(!quick||old.at>=quick.last)?old:quick?{at:quick.last,result:quick.correct?'right':'wrong'}:null;
+    const r=arenaLatestResult(q,store);
     if(!r||r.result==='right'||r.at>now-ARENA_DAY)return false;
     const item=q.originItemId&&itemById(q.originItemId);
     return !item||arenaLastSeen(item,exposurePool)<=now-ARENA_DAY;
@@ -131,14 +141,14 @@ function arenaStart(kind='weekly',opts={}){
   const state=arenaRead();if(state.session)throw Error('还有一轮未完成，请先继续或结束旧轮');
   const mode=opts.mode||state.mode,limit=opts.size||state.size,topic=opts.topic||state.topic;
   if(!['weekly','recall','retry'].includes(kind)||!['mixed','choice','write'].includes(mode)||![6,10,20].includes(limit))throw Error('练习范围无效');
-  const pool=arenaPool().filter(q=>topic==='all'||(q.originItemId?itemById(q.originItemId).topic:'foundation')===topic);
+  const pool=arenaPool(topic);
   let tasks;
   if(kind==='weekly')tasks=arenaWeeklyPlan(mode);
   else if(kind==='recall'){
     const qs=pool.filter(arenaCanRecall).sort((a,b)=>(quickSeen(a)?.last||0)-(quickSeen(b)?.last||0));
     const selected=[],items=new Set();for(const q of qs){const key=q.originItemId||q.id;if(items.has(key))continue;items.add(key);selected.push(q);if(selected.length>=limit)break;}
     tasks=selected.map(q=>arenaMakeTask(q,'recall'));
-  }else tasks=arenaRetryPool(Date.now(),pool).slice(0,limit).map(q=>arenaMakeTask(q,state.weak[q.id]?.version===quickVersion(q)&&state.weak[q.id].type==='recall'?'recall':'choice'));
+  }else tasks=arenaRetryPool(Date.now(),pool).slice(0,limit).map(q=>arenaMakeTask(q,arenaLatestResult(q,state).type));
   if(!tasks.length)throw Error(kind==='weekly'?'暂时没有可抽测的业务知识。先做白话练习，至少隔一天再来；基础虚构题不计入业务周测。':kind==='retry'?'暂时没有已隔一天的待复测题。今天刚练过的，明天再来。':'这个范围暂无适合独立回忆的已审核题，请先补充白话题或换个主题');
   const next=structuredClone(state);next.session={id:uid(),kind,mode,at:Date.now(),assisted:false,tasks,answers:[],idx:0,phase:'answer',draft:'',selected:[]};
   arenaWrite(next);arenaReportId=null;return next.session;
@@ -190,7 +200,7 @@ function viewArena(){
   if(s){try{arenaCheckSession(s);}catch(e){return `<section class="card"><h1>本轮需要重新选题</h1><p>${esc(e.message)}</p><button class="btn btn-soft" data-act="arenaExport">先导出记录</button><button class="btn btn-ghost" data-act="arenaDiscard">结束旧轮</button></section>`;}}
   if(s)return notice+arenaSessionHTML(s);
   if(report)return notice+arenaReportHTML(report);
-  const candidates=arenaWeeklyPlan(state.mode),recalls=candidates.filter(t=>t.type==='recall').length,retry=arenaRetryPool().length;
+  const candidates=arenaWeeklyPlan(state.mode),recalls=candidates.filter(t=>t.type==='recall').length,retry=arenaRetryPool(Date.now(),arenaPool(state.topic)).length;
   return `${notice}<section class="card"><h1>业务练习场</h1><p>今天想怎么练？选题、回忆、处理情境，都可以从这里开始。</p><p class="tiny muted">练习场记录保存在本机，可随完整JSON备份导出；不同设备暂不互通。选择题、回忆自评分别记录，不自动改主成绩或复习时间。</p></section>
   <section class="card arena-weekly"><div class="sec-head"><h2>每周抽测</h2><span class="chip">${esc(arenaDueLabel())}</span></div><p>从学过、至少隔了一天的业务知识里抽题，兼顾不同主题，优先最久没练的。整轮答完，再看答案。</p><label for="arenaWeeklyMode">怎么答</label><select id="arenaWeeklyMode">${[['mixed','混合：选题＋自己回答'],['choice','全客观题：单选、多选、判断'],['write','全回忆：不看选项自己回答']].map(([v,t])=>`<option value="${v}" ${state.mode===v?'selected':''}>${t}</option>`).join('')}</select><p><b>本次可抽 ${candidates.length}/10 题</b>：${candidates.length-recalls} 道客观题、${recalls} 道独立回忆。${candidates.length<10?'符合条件的内容不足10项，就按实际数量练。':''}</p>${!candidates.length?'<p class="study-watch">先做一些已审核的业务白话题，至少隔一天再来。18道基础虚构题不会凑进业务周测。</p>':''}<button class="btn btn-primary" data-act="arenaStart" data-kind="weekly" ${candidates.length?'':'disabled'}>开始本次抽测</button></section>
   <section class="card"><h2>选择练习模式</h2><div class="arena-filters"><label>练习主题<select id="arenaTopic">${arenaTopicOptions(state.topic)}</select></label><label>回忆／复测题量<select id="arenaSize">${[6,10,20].map(n=>`<option value="${n}" ${state.size===n?'selected':''}>最多${n}题</option>`).join('')}</select></label></div><div class="arena-grid">${[

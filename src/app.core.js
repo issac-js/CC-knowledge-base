@@ -33,7 +33,8 @@ const LS = {
   bank: 'e118.bank.v1',
   session: 'e118.session.v1',
   arena: 'e118.arena.v1',
-  quickHistory: 'e118.quick-history.v1'
+  quickHistory: 'e118.quick-history.v1',
+  cloudOwner: 'e118.sync-owner.v2'
 };
 
 let storageBlocked = false;
@@ -206,7 +207,11 @@ function scoreItem(item, answerText) {
   for (let i = 0; i < u.length - 1; i++) ub.add(u.slice(i, i + 2));
   const per = item.answer.map(b => {
     const t = norm(b.text);
-    if (!t.length) return { score: 1, hit: true };
+    if (!t.length) return { score: 0, hit: false };
+    if (t.length === 1) {
+      const hit = u === t;
+      return { score: Number(hit), hit };
+    }
     const cov = new Uint8Array(t.length);
     for (let i = 0; i < t.length - 1; i++) {
       if (ub.has(t.slice(i, i + 2))) { cov[i] = 1; cov[i + 1] = 1; }

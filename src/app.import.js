@@ -350,6 +350,11 @@ function applyBank(bank, fileName) {
 }
 
 /* ---------------- DOCX ---------------- */
+const IMPORT_MAX_DECODED_BYTES = 64 * 1024 * 1024;
+class ImportSizeError extends Error {
+  constructor() { super('文档解压后的内容太大，请拆分后导入'); }
+}
+
 async function unzipEntries(buf) {
   const dv = new DataView(buf);
   let eocd = -1;
@@ -359,7 +364,7 @@ async function unzipEntries(buf) {
   if (eocd < 0) throw new Error('不是有效的 ZIP/DOCX 文件');
   const count = dv.getUint16(eocd + 10, true);
   let off = dv.getUint32(eocd + 16, true);
-  const entries = {};
+  const entries = Object.create(null);
   for (let i = 0; i < count; i++) {
     if (dv.getUint32(off, true) !== 0x02014b50) break;
     const method = dv.getUint16(off + 10, true);
@@ -377,21 +382,39 @@ async function unzipEntries(buf) {
   }
   return entries;
 }
-async function inflateRaw(u8) {
+async function inflateImport(u8, format, maxBytes = IMPORT_MAX_DECODED_BYTES) {
   if (typeof DecompressionStream === 'undefined') throw new Error(typeof isIOS === 'function' && isIOS() ? 'iOS 16.4 以下不支持解压 Word/PDF，请改用 MD/TXT 导入或升级系统' : '当前浏览器不支持解压，请改用 Chrome / Edge');
-  const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-async function inflateZlib(u8) {
-  if (typeof DecompressionStream === 'undefined') throw new Error(typeof isIOS === 'function' && isIOS() ? 'iOS 16.4 以下不支持解压 Word/PDF，请改用 MD/TXT 导入或升级系统' : '当前浏览器不支持解压，请改用 Chrome / Edge');
-  const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  const reader = new Blob([u8]).stream().pipeThrough(new DecompressionStream(format)).getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new ImportSizeError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 async function docxToText(buf) {
   const entries = await unzipEntries(buf);
   const doc = entries['word/document.xml'];
   if (!doc) throw new Error('DOCX 中缺少 document.xml');
-  const bytes = doc.method === 0 ? doc.data : await inflateRaw(doc.data);
+  if (doc.method !== 0 && doc.method !== 8) throw new Error('此 Word 文件的压缩格式暂不支持');
+  const bytes = doc.method === 0 ? doc.data : await inflateImport(doc.data, 'deflate-raw');
   const xml = new TextDecoder('utf-8').decode(bytes);
   const paras = xml.match(/<w:p\b[\s\S]*?<\/w:p>/g) || [];
   const lines = [];
@@ -443,7 +466,11 @@ function pdfDecodeLiteral(s) {
   }
   return out;
 }
-function parseToUnicode(str, map) {
+function parseToUnicode(str, map, budget = {left: 0x100000}) {
+  const spend = count => {
+    budget.left -= count;
+    if (budget.left < 0) throw new Error('PDF 字符映射过多，请拆分文件或改用 Word / Markdown');
+  };
   const chRe = /beginbfchar([\s\S]*?)endbfchar/g;
   let m;
   while ((m = chRe.exec(str))) {
@@ -452,6 +479,8 @@ function parseToUnicode(str, map) {
     while ((p = re.exec(m[1]))) {
       const code = parseInt(p[1], 16);
       const dst = p[2];
+      if (code > 0xffff || dst.length > 1024) continue;
+      spend(1);
       let s = '';
       for (let i = 0; i < dst.length; i += 4) s += String.fromCharCode(parseInt(dst.substr(i, 4), 16));
       if (!map.has(code)) map.set(code, s);
@@ -463,13 +492,17 @@ function parseToUnicode(str, map) {
     let p;
     while ((p = re.exec(m[1]))) {
       const a = parseInt(p[1], 16), b = parseInt(p[2], 16);
+      // The text decoder reads two-byte source codes only.
+      if (a > b || a > 0xffff || b > 0xffff) continue;
       if (p[3]) {
         const base = parseInt(p[3], 16);
-        for (let c = a; c <= b && c - a < 65535; c++) {
+        spend(b-a+1);
+        for (let c = a; c <= b; c++) {
           if (!map.has(c)) map.set(c, String.fromCharCode(base + (c - a)));
         }
       } else if (p[4]) {
-        const hexes = p[4].match(/<([0-9A-Fa-f]+)>/g) || [];
+        const hexes = (p[4].match(/<([0-9A-Fa-f]+)>/g) || []).slice(0,b-a+1);
+        spend(hexes.length);
         hexes.forEach((hx, i) => {
           const code = parseInt(hx.slice(1, -1), 16);
           if (!map.has(a + i)) map.set(a + i, String.fromCharCode(code));
@@ -567,18 +600,28 @@ async function pdfToText(buf) {
     re.lastIndex = end + 9;
   }
   const decoded = [];
+  let remainingBytes = IMPORT_MAX_DECODED_BYTES;
   for (const s of rawStreams) {
+    let text = s;
     try {
       const u8 = new Uint8Array(s.length);
       for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i) & 0xFF;
       let out;
-      try { out = await inflateZlib(u8); }
-      catch (e) { out = await inflateRaw(u8); }
-      decoded.push(latin1(out));
-    } catch (e) { decoded.push(s); }
+      try { out = await inflateImport(u8, 'deflate', remainingBytes); }
+      catch (e) {
+        if (e instanceof ImportSizeError) throw e;
+        out = await inflateImport(u8, 'deflate-raw', remainingBytes);
+      }
+      text = latin1(out);
+    } catch (e) {
+      if (e instanceof ImportSizeError) throw e;
+    }
+    remainingBytes -= text.length;
+    if (remainingBytes < 0) throw new ImportSizeError();
+    if (/beginbfchar|beginbfrange|Tj|TJ/.test(text)) decoded.push(text);
   }
-  const cmap = new Map();
-  decoded.forEach(s => { if (s.indexOf('beginbfchar') >= 0 || s.indexOf('beginbfrange') >= 0) parseToUnicode(s, cmap); });
+  const cmap = new Map(), budget = {left: 0x100000};
+  decoded.forEach(s => { if (s.indexOf('beginbfchar') >= 0 || s.indexOf('beginbfrange') >= 0) parseToUnicode(s, cmap, budget); });
 
   const pages = [];
   decoded.forEach(s => {

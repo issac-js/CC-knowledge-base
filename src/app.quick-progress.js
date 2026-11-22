@@ -1,6 +1,6 @@
 /* Separate local rotation metadata. No answers/source text, PH, FSRS or cloud writes. */
 const QUICK_HISTORY_STORAGE=LS.quickHistory;
-let quickHistoryCache=null,quickRotationNotice='';
+let quickHistoryCache=null,quickHistoryRaw,quickRotationNotice='';
 function quickVersion(q) {
   const canonical=value=>Array.isArray(value)?'['+value.map(canonical).join(',')+']':value&&typeof value==='object'?'{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}':JSON.stringify(value);
   const text=canonical(q);let x=2166136261,y=2246822507;
@@ -19,28 +19,45 @@ function sanitizeQuickHistory(raw) {
   if(entries.length&&!Object.keys(records).length)throw Error('备份中没有有效的快练轮换记录');
   return {v:1,records};
 }
-function quickHistory() {
-  if(quickHistoryCache)return quickHistoryCache;
-  quickHistoryCache=Object.create(null);
+function quickHistory(refresh=false) {
+  if(quickHistoryCache&&!refresh)return quickHistoryCache;
   try{
     const text=localStorage.getItem(QUICK_HISTORY_STORAGE);
-    if(text)quickHistoryCache=sanitizeQuickHistory(JSON.parse(text)).records;
-  }catch(e){quickRotationNotice='轮换记录暂时无法读取，本次会重新计算未练题；主学习记录不受影响。';}
+    if(!quickHistoryCache||text!==quickHistoryRaw){
+      quickHistoryCache=text?sanitizeQuickHistory(JSON.parse(text)).records:Object.create(null);
+      quickHistoryRaw=text;
+      quickRotationNotice='';
+    }
+  }catch(e){
+    quickHistoryRaw=undefined;
+    quickRotationNotice='暂时无法读取轮换记录，已保留原记录。当前仍可练习。';
+    if(refresh)return null;
+    quickHistoryCache||=Object.create(null);
+  }
   return quickHistoryCache;
 }
 function quickSeen(q,history=quickHistory()) {const r=history[q.id];return r&&r.version===quickVersion(q)?r:null;}
 function quickRecord(q,picks,now=Date.now()) {
-  const history=quickHistory(),old=quickSeen(q,history);
+  // Refresh before writing so a tab with an old cache preserves later answers from other tabs.
+  const stored=quickHistory(true),history=stored||(quickHistoryCache||=Object.create(null)),old=quickSeen(q,history);
   history[q.id]={version:quickVersion(q),last:now,count:(old?old.count:0)+1,correct:quickCorrect(q,picks)};
+  if(!stored)return false;
   try{
     if(Object.keys(history).length>50000){const active=new Set(quickPool().map(x=>x.id));for(const id of Object.keys(history))if(!active.has(id))delete history[id];}
-    localStorage.setItem(QUICK_HISTORY_STORAGE,JSON.stringify({v:1,records:history}));quickRotationNotice='';return true;
+    const raw=JSON.stringify({v:1,records:history});
+    localStorage.setItem(QUICK_HISTORY_STORAGE,raw);quickHistoryRaw=raw;quickRotationNotice='';return true;
   }catch(e){quickRotationNotice='轮换记忆未能保存。当前仍可练习，关闭后可能重复；不影响已保存的学习记录。';return false;}
 }
 function quickResetHistory(confirmFirst=true) {
   if(confirmFirst&&!confirm('重新开始快练轮换？只清除已练题号和最近结果，不影响主学习记录。'))return false;
-  try{localStorage.removeItem(QUICK_HISTORY_STORAGE);quickHistoryCache=Object.create(null);quickRotationNotice='';return true;}
+  try{localStorage.removeItem(QUICK_HISTORY_STORAGE);quickHistoryCache=Object.create(null);quickHistoryRaw=null;quickRotationNotice='';return true;}
   catch(e){quickRotationNotice='轮换记录未能清除，请检查浏览器存储。';return false;}
+}
+function quickHistoryBackupFields() {
+  const records=quickHistory(true);
+  if(records)return {quickHistory:{v:1,records}};
+  try {return {quickHistoryRepair:localStorage.getItem(QUICK_HISTORY_STORAGE)};}
+  catch(e) {return {};}
 }
 function quickEligible(pool,topic='all',kind='all'){return pool.filter(q=>(topic==='all'||q.topic===topic)&&(kind==='all'||q.kind===kind));}
 function quickRotationStats(pool,topic='all',kind='all') {
@@ -51,8 +68,14 @@ function quickSourcePoints(item) {
   return ['answer','steps','special'].flatMap(section=>(item[section]||[]).map((b,index)=>({id:section+':'+index,section,index,text:String(typeof b==='string'?b:b.text||b.body||'').trim()})).filter(p=>p.text));
 }
 function quickCoverage(pool=quickPool()) {
+  const byItem=new Map();
+  for(const q of pool){
+    if(!q.originItemId)continue;
+    if(!byItem.has(q.originItemId))byItem.set(q.originItemId,[]);
+    byItem.get(q.originItemId).push(q);
+  }
   const rows=BANK.items.map(item=>{
-    const points=quickSourcePoints(item),questions=pool.filter(q=>q.originItemId===item.id),mapped=new Set(questions.flatMap(q=>q.pointIds||[]));
+    const points=quickSourcePoints(item),questions=byItem.get(item.id)||[],mapped=new Set(questions.flatMap(q=>q.pointIds||[]));
     const ready=questions.filter(quickPracticeReady),readyMapped=new Set(ready.flatMap(q=>q.pointIds||[])),reference=questions.filter(q=>q.mode==='source_memory'),referenceMapped=new Set(reference.flatMap(q=>q.pointIds||[]));
     return {pendingQuestions:questions.length-ready.length-reference.length,practicalUnmapped:points.filter(p=>!readyMapped.has(p.id)).map(p=>p.id),referenceMapped:points.filter(p=>referenceMapped.has(p.id)).length,referenceQuestions:reference.length,practicalQuestions:ready.length,practicalMapped:points.filter(p=>readyMapped.has(p.id)).length,id:item.id,title:item.title,topic:item.topic,questions:questions.length,points:points.length,mapped:points.filter(p=>mapped.has(p.id)).length,unmapped:points.filter(p=>!mapped.has(p.id)).map(p=>p.id)};
   });

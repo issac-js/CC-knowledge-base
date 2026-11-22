@@ -18,12 +18,15 @@ const CLOUD = {
   lastAt: 0,
   error: '',
   busy: false,
-  pending: 0
+  pending: 0,
+  handoff: false
 };
 let cloudClient = null;
 let cloudPushTimer = null;
 let cloudAutoQueued = false;
 let cloudAuthWired = false;
+let cloudAuthEpoch = 0;
+const CLOUD_OWNER_STORAGE = LS.cloudOwner;
 
 function cloudSupported() {
   return (location.protocol === 'https:' || location.protocol === 'http:') && !!window.WorkBuddyCloud;
@@ -57,12 +60,14 @@ function cloudSetUser(user) {
   const changed = CLOUD.user?.id !== user?.id;
   CLOUD.user = user;
   if (!changed) return;
+  cloudAuthEpoch++;
   clearTimeout(cloudPushTimer);
   cloudAutoQueued = false;
   CLOUD.status = user ? 'idle' : 'anon';
   CLOUD.error = '';
   CLOUD.pending = 0;
   CLOUD.lastAt = 0;
+  CLOUD.handoff = false;
   qaResetAuth();
   qaReset();
   if (QA.tab === 'qa' && typeof currentView === 'function' && currentView() === 'search') render();
@@ -189,60 +194,102 @@ function cloudPayload(){
 }
 function normalizedCloud(raw){const out=sanitizeProgress(raw||{});if(!cloudMeta().includeLearning)delete out.learning;return out;}
 async function cloudHash(value){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(stableJSON(value)));return Array.from(new Uint8Array(buf),v=>v.toString(16).padStart(2,'0')).join('');}
-function cloudConflict(){CLOUD.status='conflict';CLOUD.error='本机与云端记录不同，未覆盖任何一份。请先导出备份，再选择保留哪份。';return false;}
-async function cloudPush(snapshot,expectedAt,owner){
- const {data,error}=await cloudClient.database.rpc('e118_save_progress_v2',{p_data:snapshot,p_expected_at:expectedAt});
+function cloudConflict(handoff=false){
+ CLOUD.handoff=handoff;
+ CLOUD.status='conflict';
+ CLOUD.error=handoff?'请确认要在当前账号使用哪份记录。若本机记录属于其他人，请先导出备份，再采用当前账号的云端记录。':'本机与云端记录不同，未覆盖任何一份。请先导出备份，再选择保留哪份。';
+ return false;
+}
+async function cloudSyncSession(owner,epoch){
+ const {data:session,error}=await cloudClient.auth.getSession();
+ if(error)throw error;
+ if(CLOUD.user?.id!==owner||cloudAuthEpoch!==epoch||session?.user?.id!==owner||!session.accessToken){
+  throw new Error('同步期间账号已改变，请重新登录后重试');
+ }
+ return session;
+}
+function cloudWithSession(request,session){
+ // Pin the token to this operation. The SDK otherwise reads the current session
+ // when a request starts, which can change in another tab.
+ return request.setHeader('Authorization','Bearer '+session.accessToken);
+}
+async function cloudPush(snapshot,expectedAt,session){
+ const request=cloudClient.database.rpc('e118_save_progress_v2',{p_data:snapshot,p_expected_at:expectedAt});
+ const {data,error}=await cloudWithSession(request,session);
  if(error)throw error;
  if(!data||!data.updated_at)throw new Error('同步服务未返回确认时间；请核对v2同步迁移');
- if(!CLOUD.user||CLOUD.user.id!==owner)throw new Error('同步期间账号已改变，本机未替换');
- return data;
 }
 async function cloudSync(choice){
  if(!CLOUD.ready){await cloudBoot();return false;}if(!CLOUD.user||CLOUD.busy)return false;
  CLOUD.busy=true;CLOUD.status='syncing';renderCloudBits();
- const owner=CLOUD.user.id,local=cloudPayload(),start=stableJSON(local),meta=cloudMeta();
+ const owner=CLOUD.user.id,epoch=cloudAuthEpoch;
+ const sameAccount=()=>CLOUD.user?.id===owner&&cloudAuthEpoch===epoch;
  let localChanged=false;
- const checkLocal=()=>{
-  if(CLOUD.user?.id!==owner)throw new Error('同步期间账号已改变，请重试');
-  localChanged=stableJSON(cloudPayload())!==start;
-  if(localChanged)throw new Error('同步期间本机记录已改变，请重试');
- };
  try{
-  const {data:remote,error}=await cloudClient.database.from('e118_progress').select('data, updated_at').maybeSingle();if(error)throw error;
+  if(storageBlocked)throw new Error('本机记录需要修复，请先导出备份');
+  const local=cloudPayload(),start=stableJSON(local),meta=cloudMeta();
+  const previousOwner=loadJSON(CLOUD_OWNER_STORAGE,null);
+  let lastCheckedProgress;
+  const checkLocal=()=>{
+   if(!sameAccount())throw new Error('同步期间账号已改变，请重试');
+   const storedOwner=loadJSON(CLOUD_OWNER_STORAGE,null);
+   if(storageBlocked)throw new Error('本机记录需要修复，请先导出备份');
+   if(storedOwner!==previousOwner)throw new Error('另一个标签页已更改本机记录的同步归属，请刷新本页');
+   localChanged=stableJSON(cloudPayload())!==start;
+   if(localChanged)throw new Error('同步期间本机记录已改变，请重试');
+   const stored=localStorage.getItem(LS.progress);
+   if(stored!==lastCheckedProgress){
+    if((stored!==null||lastCheckedProgress!==undefined)&&stableJSON(sanitizeProgress(JSON.parse(stored)))!==stableJSON(sanitizeProgress(PH))){
+     throw new Error('另一个标签页已更新本机记录，请刷新本页后再同步');
+    }
+    lastCheckedProgress=stored;
+   }
+  };
+  const readSession=await cloudSyncSession(owner,epoch);
+  checkLocal();
+  const query=cloudClient.database.from('e118_progress').select('data, updated_at').eq('owner_id',owner);
+  const {data:remote,error}=await cloudWithSession(query,readSession).maybeSingle();if(error)throw error;
   checkLocal();
   const localHash=await cloudHash(local),remoteData=normalizedCloud(remote&&remote.data),remoteHash=await cloudHash(remoteData);
+  // On upgrade there may be no owner marker. A matching prior sync is enough
+  // to recognize an existing device, otherwise confirm before sending local records.
+  const hasLocal=Object.keys(PH.cards).length||Object.keys(PH.days).length||stableJSON(PH.learning)!==stableJSON(emptyLearning());
+  const handoff=previousOwner!==null?previousOwner!==owner:!!hasLocal&&meta.baseHash!==localHash;
+  if(handoff&&!choice)return cloudConflict(true);
+  const session=await cloudSyncSession(owner,epoch);
   checkLocal();
   let next=local;
-  if(remote && localHash!==remoteHash){
+  if((remote&&localHash!==remoteHash)||(handoff&&choice==='remote')){
    if(choice==='remote'||(meta.baseHash===localHash && choice!=='local')){
     if((typeof currentView==='function'&&currentView()==='practice'&&SES)||scenarioState)throw new Error('请先退出练习，再采用云端记录');
-    next=sanitizeProgress({...remoteData,learning:meta.includeLearning?remoteData.learning:PH.learning});
-    commitStorage({[LS.progress]:next,[LS.session]:null},'采用云端记录');PH=next;SES=null;
+    next=sanitizeProgress({...remoteData,learning:meta.includeLearning||handoff?remoteData.learning:PH.learning});
+    commitStorage({[LS.progress]:next,[LS.session]:null,[LS.cloudOwner]:owner},'采用云端记录');PH=next;SES=null;
    }else if(choice!=='local' && meta.baseHash!==remoteHash){return cloudConflict();}
   }
   // No read-then-blind-write: the server compares the exact timestamp under a lock.
-  if(!remote|| (localHash!==remoteHash && next===local))await cloudPush(!meta.includeLearning&&remote&&remote.data.learning?{...local,learning:remote.data.learning}:local,remote?remote.updated_at:null,owner);
+  if(next===local&&(!remote||localHash!==remoteHash))await cloudPush(!meta.includeLearning&&remote?.data?.learning?{...local,learning:remote.data.learning}:local,remote?remote.updated_at:null,session);
   const acknowledged=next===local?localHash:remoteHash;
-  if(!CLOUD.user||CLOUD.user.id!==owner)throw new Error('账号已改变，请重试');
+  if(!sameAccount())throw new Error('账号已改变，请重试');
   if(!saveJSON(cloudMetaKey(),{...meta,baseHash:acknowledged}))throw new Error('同步基准未保存，请重试');
-  CLOUD.status='synced';CLOUD.error='';CLOUD.lastAt=Date.now();CLOUD.pending=stableJSON(cloudPayload())===(next===local?start:stableJSON(normalizedCloud(next)))?0:1;
+  if(next===local&&previousOwner!==owner&&!saveJSON(CLOUD_OWNER_STORAGE,owner))throw new Error('同步账号未在本机保存，请重试');
+  CLOUD.status='synced';CLOUD.error='';CLOUD.handoff=false;CLOUD.lastAt=Date.now();CLOUD.pending=stableJSON(cloudPayload())===(next===local?start:stableJSON(normalizedCloud(next)))?0:1;
   return true;
  }catch(e){
-  if(CLOUD.user?.id===owner){CLOUD.status='error';CLOUD.error=e.message||'同步失败';CLOUD.pending=1;}
+  if(sameAccount()){CLOUD.status='error';CLOUD.error=e.message||'同步失败';CLOUD.pending=1;}
   return false;
  }finally{
   CLOUD.busy=false;
   const queued=cloudAutoQueued;cloudAutoQueued=false;
-  if(queued && CLOUD.pending && CLOUD.user && (CLOUD.user.id!==owner || CLOUD.status==='synced' || (!choice && localChanged)))cloudTouch();
+  if(queued && CLOUD.pending && CLOUD.user && (!sameAccount() || CLOUD.status==='synced' || (!choice && localChanged)))cloudTouch();
   renderCloudBits();
  }
 }
 function cloudTouch(){
  if(!CLOUD.user)return;CLOUD.pending=1;clearTimeout(cloudPushTimer);
  if(CLOUD.busy){cloudAutoQueued=true;return;}
- const owner=CLOUD.user.id;
+  const owner=CLOUD.user.id,epoch=cloudAuthEpoch;
  cloudPushTimer=setTimeout(()=>{
-  if(CLOUD.user?.id!==owner)return;
+  if(CLOUD.user?.id!==owner||cloudAuthEpoch!==epoch)return;
   if(CLOUD.busy){cloudAutoQueued=true;return;}
   return cloudSync();
  },1600);
@@ -288,7 +335,7 @@ function cloudCardHTML() {
       ${CLOUD.pending ? '<span class="chip sm chip-warn">有改动待上传</span>' : ''}
     </div>
     ${CLOUD.error ? `<p class="tiny" style="color:var(--bad);margin-bottom:8px">${esc(CLOUD.error)}</p>` : ''}
-    ${CLOUD.user ? `<div class="row wrap"><button class="btn btn-soft" data-act="cloudLearning">${cloudMeta().includeLearning?'关闭':'开启'}答案与订正同步</button>${CLOUD.status==='conflict'?'<button class="btn btn-ghost" data-act="cloudUseLocal">保留本机，替换云端</button><button class="btn btn-ghost" data-act="cloudUseRemote">采用云端，备份本机</button>':''}</div>` : ''}
+    ${CLOUD.user ? `<div class="row wrap"><button class="btn btn-soft" data-act="cloudLearning">${cloudMeta().includeLearning?'关闭':'开启'}答案与订正同步</button>${CLOUD.status==='conflict'?'<button class="btn btn-ghost" data-act="cloudUseLocal">同步本机记录到当前账号</button><button class="btn btn-ghost" data-act="cloudUseRemote">使用当前账号的云端记录</button>':''}</div>` : ''}
     <div class="row wrap">
       ${CLOUD.user
       ? `<button class="btn btn-soft btn-sm" data-act="cloudSyncNow">立即同步</button>
@@ -300,7 +347,7 @@ function cloudCardHTML() {
 }
 
 /* ---------- 登录面板 ---------- */
-function openCloudSheet() {
+function openCloudSheet(opener) {
   $('#sheetTitle').textContent = '云同步';
   $('#sheetFoot').hidden = true;
   if (!CLOUD.enabled) {
@@ -338,7 +385,6 @@ function openCloudSheet() {
       <p class="tiny muted" style="margin-top:12px">未注册手机号验证后自动创建账号，无需设置密码。</p>
       <p class="tiny muted" id="cloudMsg" style="margin-top:6px"></p>`;
   }
-  $('#sheet').hidden = false;
-  $('#scrim').hidden = false;
-  document.body.style.overflow = 'hidden';
+  sheetState.id = null;
+  showSheet(opener);
 }

@@ -3,8 +3,8 @@
    ============================================================ */
 
 let LIB = { q: '', topic: '', sort: 'no' };
-let SRCH = { mode: 'fwd', q: '', ran: false };
-const sheetState = { id: null };
+let SRCH = { mode: 'fwd', q: '', draft: null, ran: false };
+const sheetState = { id: null, opener: null, overflow: '' };
 
 function libItems() {
   let arr = BANK.items.slice();
@@ -242,6 +242,27 @@ const SEARCH_VISIT = /访客|来访|来宾|参观|进校|入校|来校|访校/u;
 const SEARCH_VIDEO = /监控|摄像头|摄像机|视频设备/u;
 const SEARCH_REPAIR = /报修|报障|故障|坏了|掉线|离线|黑屏|没(?:有)?画面|没(?:有)?信号|失灵|维修|不工作|用不了|不出(?:图|画面)/u;
 const SEARCH_CONTACT = /找谁|找哪个|找哪位|联系|谁负责|归谁|打.{0,4}电话|报给|报修|报障/u;
+const RECORDING_SCOPE = /(?:(?:学校|校内|校园)(?:里的|内的|的)?)?(?:(?:监控|摄像头|摄像机)(?:录像|视频)?|录像)/gu;
+const RECORDING_ACCESS = /调阅|调取|调看|查看|查阅|查|看|申请/u;
+const RECORDING_PROCEDURE = {
+  missing: '资料里没有找到校园监控录像的调阅申请流程。可以补充地点或用途后再查。',
+  rank(text, title) {
+    const application = /书面.{0,4}调阅申请|调阅.{0,5}申请表/u.test(text);
+    if (application && SEARCH_VIDEO.test(text)) return 2;
+    if (!/^.{0,6}监控(?:录像)?调阅申请/u.test(title)) return 0;
+    if (application) return 2;
+    return /填写.{0,12}(?:申请表|申请单)|审批.{0,12}(?:调取|查看)录像/u.test(text) ? 1 : 0;
+  }
+};
+
+function asksRecordingProcedure(text) {
+  if (!RECORDING_ACCESS.test(text) || !/监控|摄像头|摄像机|校(?:园|内|的).{0,3}录像/u.test(text)) return false;
+  // Keep incident-, location-, permission- and purpose-specific questions on their own path.
+  const detail = text.replace(RECORDING_SCOPE, '')
+    .replace(/怎么|怎样|如何|需要|是否|是不是|要不要|必须|想要|想|要|请问|一下|先|应该|该|在(?:学校|校内|校园)|我|的|吗|呢|提交|填写|提供|手续|申请表|申请单|申请|流程|步骤|走|什么|调阅|调取|调看|查看|查阅|查|看|填|[^\p{L}\p{N}]/gu, '');
+  return !detail && /怎么|怎样|如何|什么|是否|是不是|要不要|必须|需要/u.test(text);
+}
+
 const MONITOR_REPAIR = {
   missing: '资料里没有找到监控故障的报修联系方式。可以补充设备或故障情况再查。',
   rank(text, title) {
@@ -259,6 +280,41 @@ const VISITOR_GUARDIANSHIP = {
   }
 };
 
+const MISSING_CARD = /未带|没带|忘(?:了)?带/u;
+const COUNTED_FEES = /收费|扣费/u;
+const UNREPORTED_CARD = /(?:还没|没有|尚未|未完成|没|未|忘了)挂失/u;
+function lostCardFeeRule(text) {
+  if (/怎么收费|怎么扣费|多少钱|收费多少|扣费多少|收费标准|收费金额/u.test(text)) return null;
+  const question = text.split(/[。！？；\n]/u).find(part => /挂失/u.test(part) && MISSING_CARD.test(part)
+    && COUNTED_FEES.test(part) && /计入|统计|累计|算|记|次数/u.test(part));
+  if (!question) return null;
+  const unreported = UNREPORTED_CARD.test(question);
+  return {
+    missing: '资料里没有找到这个挂失状态下，未带卡是否计入收费次数的说明。',
+    rank(source) {
+      return source.split(/[。！？；\n]/u).some(sentence => /挂失/u.test(sentence)
+        && MISSING_CARD.test(sentence) && COUNTED_FEES.test(sentence)
+        && /计入|统计|累计|算|次数/u.test(sentence)
+        && UNREPORTED_CARD.test(sentence) === unreported) ? 1 : 0;
+    }
+  };
+}
+
+const TRANSPORT_CLARIFY = '你想联系校园班车、访客车辆还是停车服务？可以补充路线、地点或要办的事。';
+const TRANSPORT_CONTACT = {
+  missing: TRANSPORT_CLARIFY,
+  clarify: TRANSPORT_CLARIFY,
+  rank(source) {
+    return /班车|接驳|停车场|停车服务|访客车辆/u.test(source)
+      && /联系|咨询|电话|邮箱/u.test(source) ? 1 : 0;
+  }
+};
+
+function asksGeneralTransportContact(text) {
+  if (!/交通/u.test(text) || !/找谁|联系|咨询|电话|邮箱/u.test(text)) return false;
+  return !text.replace(/交通|校园|学校|服务|业务|要问|怎么|如何|在哪儿?|哪里|咨询|联系|电话|邮箱|找谁|要|谁|我|想|一下|方式|方法|可以|能|查|的|吗|呢|[^\p{L}\p{N}]/gu, '');
+}
+
 const CLINIC_DISTRICT = /浦东|黄浦|徐汇|静安|长宁|普陀|虹口|杨浦|闵行|宝山|嘉定|松江|青浦|奉贤|金山|崇明/u;
 const CLINIC_LOCATION = /门诊|医院|接种点/u;
 const CLINIC_INJURY = /犬伤|狂犬(?:病)?疫苗|动物(?:致伤|咬伤)|(?:猫|狗|犬).{0,4}(?:咬|抓)/u;
@@ -269,6 +325,11 @@ function clinicAddresses(text) {
   return [...new Set(compact.match(/[\p{Script=Han}]{1,12}(?:路|街|道|巷)\d{1,6}(?:号|弄)/gu) || [])];
 }
 
+function clinicAreaText(text, addresses) {
+  return addresses.reduce((value, address) => value.replace(address, ''),
+    text.normalize('NFKC').replace(/\s+/gu, ''));
+}
+
 function clinicFocusedRule(text) {
   const addresses = clinicAddresses(text);
   const injury = CLINIC_INJURY.test(text) && /门诊|医院|接种点|地址|电话|在哪|哪里|哪儿|去哪|到哪|几点|开放/u.test(text);
@@ -276,7 +337,9 @@ function clinicFocusedRule(text) {
     && /就医|急诊|首选|哪儿|哪里|哪家|地址/u.test(text) && !/报销|理赔|保险费/u.test(text);
   if (!injury && !international && !(addresses.length && CLINIC_LOCATION.test(text))) return null;
   const vaccine = injury && /疫苗|接种|打针/u.test(text);
-  const district = injury ? addresses.reduce((query, address) => query.replace(address, ''), text).match(CLINIC_DISTRICT)?.[0] : '';
+  const district = injury || addresses.length
+    ? clinicAreaText(text, addresses).match(CLINIC_DISTRICT)?.[0]
+    : '';
   const emergency = !injury && /急诊|国际(?:生|学生)|GeoBlue/iu.test(text);
   const phone = /电话|联系方式|怎么联系/u.test(text);
   return {
@@ -288,7 +351,7 @@ function clinicFocusedRule(text) {
       if (!CLINIC_LOCATION.test(source)) return 0;
       const points = clinicAddresses(source);
       if (addresses.length && !addresses.every(address => points.includes(address))) return 0;
-      if (district && !source.includes(district)) return 0;
+      if (district && !clinicAreaText(source, points).includes(district)) return 0;
       if (phone && !/(?:电话|联系方式)[：:\s]*(?:\+?\d[\d ()-]{6,}\d)/u.test(source)) return 0;
       if (vaccine && (!/狂犬(?:病)?疫苗.{0,10}接种|接种.{0,10}狂犬(?:病)?疫苗/u.test(source)
         || /(?:(?:不|未)(?:提供|开展|接种)|没有|无法).{0,8}(?:接种|疫苗)/u.test(source))) return 0;
@@ -307,6 +370,10 @@ function searchFocusedRule(q) {
     && /监护|陪同|大人|成年人|自己.{0,6}(?:进|来)|一个人|(?:如何|能否|能不能|可以).{0,5}(?:进校|入校|来校|参观)/u.test(text)) return VISITOR_GUARDIANSHIP;
   if (SEARCH_VIDEO.test(text) && SEARCH_REPAIR.test(text) && SEARCH_CONTACT.test(text)
     && !/调阅|调取|回放/u.test(text)) return MONITOR_REPAIR;
+  if (asksRecordingProcedure(text)) return RECORDING_PROCEDURE;
+  const fee = lostCardFeeRule(text);
+  if (fee) return fee;
+  if (asksGeneralTransportContact(text)) return TRANSPORT_CONTACT;
   return null;
 }
 
@@ -408,7 +475,7 @@ function viewSearch() {
     <div class="toolbar">
       <div class="searchbox">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input type="search" id="srQ" placeholder="${SRCH.mode === 'fwd' ? '例如：访客限额 / 23:00 / 监控调阅 / Lenel' : '例如：有人晕倒 / 每天最多 3 名访客 / 迁移证过期怎么办'}" value="${esc(q)}">
+        <input type="search" id="srQ" placeholder="${SRCH.mode === 'fwd' ? '例如：访客限额 / 23:00 / 监控调阅 / Lenel' : '例如：有人晕倒 / 每天最多 3 名访客 / 迁移证过期怎么办'}" value="${esc(SRCH.draft ?? q)}">
       </div>
       <button class="btn btn-primary" data-act="doSearch">搜索</button>
       ${q ? '<button class="btn btn-ghost" data-act="clearSearch">清空</button>' : ''}
@@ -473,13 +540,13 @@ function viewData() {
 
   <section class="card">
     <div class="sec-head"><div><h2>导入</h2><p class="muted small" style="margin-top:4px">导入后替换当前题库，进度按条目编号继续沿用。</p></div></div>
-    <div class="dropzone" id="drop">
+    <button type="button" class="dropzone" id="drop">
       <b>拖入文件，或点击选择</b>
       <small>支持 .md / .txt / .docx / .json / .pdf；.png 作为图片资料归档，不解析为题目</small>
-      <div class="chips" style="justify-content:center;margin-top:12px">
+      <span class="chips" style="justify-content:center;margin-top:12px">
         <span class="chip sm">MD</span><span class="chip sm">DOCX</span><span class="chip sm">PDF（文本层）</span><span class="chip sm">TXT</span><span class="chip sm">JSON 备份</span><span class="chip sm">PNG 资料</span>
-      </div>
-    </div>
+      </span>
+    </button>
     <div id="importStatus" class="small muted" style="margin-top:12px"></div>
   </section>
 
@@ -532,7 +599,7 @@ function viewData() {
 }
 
 /* ---------------- 详情抽屉 ---------------- */
-function openSheet(id) {
+function openSheet(id, opener) {
   const item = itemById(id);
   if (!item) return;
   sheetState.id = id;
@@ -559,13 +626,53 @@ function openSheet(id) {
     <button class="btn btn-primary btn-sm" data-act="practiceOne" data-id="${id}">练这一题</button>
     <button class="btn btn-ghost btn-sm" data-act="flagItem" data-id="${id}">${c.f ? '取消标记' : '标记待复习'}</button>
     <button class="btn btn-ghost btn-sm" data-act="pngItem" data-id="${id}">导出 PNG</button>`;
-  $('#sheet').hidden = false;
-  $('#scrim').hidden = false;
-  document.body.style.overflow = 'hidden';
+  showSheet(opener);
 }
+
+function showSheet(opener = document.activeElement) {
+  const sheet = $('#sheet');
+  if (sheet.hidden) {
+    sheetState.opener = opener;
+    sheetState.overflow = document.body.style.overflow;
+    sheet.hidden = false;
+    $('#scrim').hidden = false;
+    document.body.style.overflow = 'hidden';
+    $('#sheetBody').scrollTop = 0;
+    document.querySelectorAll('[data-sheet-background]').forEach(node => node.inert = true);
+  }
+  if (!sheet.contains(document.activeElement)) $('#sheetClose').focus({ preventScroll: true });
+}
+
 function closeSheet() {
+  if ($('#sheet').hidden) return;
   $('#sheet').hidden = true;
   $('#scrim').hidden = true;
+  document.querySelectorAll('[data-sheet-background]').forEach(node => node.inert = false);
+  document.body.style.overflow = sheetState.overflow;
+  const opener = sheetState.opener;
+  if (opener?.isConnected && opener.tabIndex >= 0 && !opener.matches(':disabled') && opener.getClientRects().length) {
+    opener.focus({ preventScroll: true });
+  } else {
+    $('#main').focus({ preventScroll: true });
+  }
   sheetState.id = null;
-  document.body.style.overflow = '';
+  sheetState.opener = null;
+}
+
+function sheetKeydown(event) {
+  const sheet = $('#sheet');
+  if (sheet.hidden) return false;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeSheet();
+  } else if (event.key === 'Tab') {
+    const focusable = [...sheet.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex]')]
+      .filter(node => node.tabIndex >= 0 && !node.matches(':disabled') && node.getClientRects().length);
+    const active = document.activeElement;
+    if (!focusable.includes(active) || (event.shiftKey ? active === focusable[0] : active === focusable.at(-1))) {
+      event.preventDefault();
+      (event.shiftKey ? focusable.at(-1) : focusable[0])?.focus();
+    }
+  }
+  return true;
 }
