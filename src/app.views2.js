@@ -111,8 +111,44 @@ function buildIndex(force) {
   });
   const df = new Map();
   docs.forEach(d => d.all.forEach(g => df.set(g, (df.get(g) || 0) + 1)));
-  SIDX = { bank: BANK, docs, df, N: docs.length };
+  const phraseOwners = new Map();
+  for (const {item} of docs) {
+    for (const phrasing of item.phrasings) {
+      const key = searchPhraseKey(phrasing);
+      if (!key) continue;
+      if (!phraseOwners.has(key)) phraseOwners.set(key, new Set());
+      phraseOwners.get(key).add(item.id);
+    }
+  }
+  SIDX = { bank: BANK, docs, df, phraseOwners, N: docs.length };
   return SIDX;
+}
+
+function searchPhraseKey(text) {
+  return norm(String(text).normalize('NFKC').replace(/^(?:你好[，, ]*|请问[，, ]*)+/u, '').replace(/[。？！?！\s]*谢谢[。？！?！\s]*$/u, ''));
+}
+
+// Prefer the detailed procedure over a summary for aliases that name the same
+// task. Pairs with genuinely different scopes remain available for clarification.
+const SEARCH_SHARED_PHRASE_PRIMARY = new Map([
+  ['FAQ-003/FAQ-052', 'FAQ-003'], ['FAQ-011/FAQ-055', 'FAQ-011'],
+  ['FAQ-033/FAQ-135', 'FAQ-033'], ['FAQ-040/FAQ-066', 'FAQ-066'],
+  ['FAQ-049/FAQ-103', 'FAQ-049'], ['FAQ-051/FAQ-059', 'FAQ-059'],
+  ['FAQ-066/FAQ-115', 'FAQ-115'], ['FAQ-068/FAQ-113', 'FAQ-068'],
+  ['FAQ-114/FAQ-129', 'FAQ-114']
+]);
+
+function searchSharedPhrase(query) {
+  const ids = buildIndex().phraseOwners.get(searchPhraseKey(query));
+  if (!ids || ids.size < 2) return null;
+  return { ids, primary: SEARCH_SHARED_PHRASE_PRIMARY.get([...ids].sort().join('/')) };
+}
+
+function searchPreferSharedPhrase(query, rows) {
+  const shared = searchSharedPhrase(query);
+  if (!shared) return rows;
+  const priority = row => row.item.id === shared.primary ? 2 : Number(shared.ids.has(row.item.id));
+  return [...rows].sort((a, b) => priority(b) - priority(a));
 }
 
 function exactRows(q, W, numeric = false) {
@@ -213,7 +249,7 @@ function searchAliases(q) {
   const add = (key, pattern) => { if (pattern.test(text)) aliases.push(key); };
   const card = /校园卡|学生卡|学生证|身份卡/.test(text);
   const found = /捡到|拾到|拾获|捡了|拾得|捡着/.test(text);
-  const dormNoCard = /宿舍|寝室/.test(text) && /未带.{0,4}卡|(?:忘带|没带|没拿).{0,4}卡/.test(text);
+  const dormNoCard = /宿舍|寝室/.test(text) && /(?:未带|没带|没拿|忘(?:了|记)?带).{0,4}卡/.test(text);
   if (dormNoCard) aliases.push('宿舍 未带卡');
   else if (card && /自助(?:智能)?(?:服务)?机/.test(text)) aliases.push('校园卡自助智能服务机');
   else if (card && found) aliases.push('遗失校园卡');
@@ -245,6 +281,7 @@ const SEARCH_CONTACT = /找谁|找哪个|找哪位|联系|谁负责|归谁|打.{
 const RECORDING_SCOPE = /(?:(?:学校|校内|校园)(?:里的|内的|的)?)?(?:(?:监控|摄像头|摄像机)(?:录像|视频)?|录像)/gu;
 const RECORDING_ACCESS = /调阅|调取|调看|查看|查阅|查|看|申请/u;
 const RECORDING_PROCEDURE = {
+  recording: true,
   missing: '资料里没有找到校园监控录像的调阅申请流程。可以补充地点或用途后再查。',
   rank(text, title) {
     const application = /书面.{0,4}调阅申请|调阅.{0,5}申请表/u.test(text);
@@ -259,10 +296,67 @@ function asksRecordingProcedure(text) {
   if (!RECORDING_ACCESS.test(text) || !/监控|摄像头|摄像机|校(?:园|内|的).{0,3}录像/u.test(text)) return false;
   // Keep incident-, location-, permission- and purpose-specific questions on their own path.
   const detail = text.replace(RECORDING_SCOPE, '')
-    .replace(/怎么|怎样|如何|需要|是否|是不是|要不要|必须|想要|想|要|请问|一下|先|应该|该|在(?:学校|校内|校园)|我|的|吗|呢|提交|填写|提供|手续|申请表|申请单|申请|流程|步骤|走|什么|调阅|调取|调看|查看|查阅|查|看|填|[^\p{L}\p{N}]/gu, '');
-  return !detail && /怎么|怎样|如何|什么|是否|是不是|要不要|必须|需要/u.test(text);
+    .replace(/怎么|怎样|如何|需要|是否|是不是|要不要|必须|想要|想|要|请问|一下|先|应该|该|在(?:学校|校内|校园)|我|的|吗|呢|提交|填写|提供|手续|申请表|申请单|申请|流程|步骤|走|哪些|什么|调阅|调取|调看|查看|查阅|查|看|填|[^\p{L}\p{N}]/gu, '');
+  return !detail && /怎么|怎样|如何|什么|是否|是不是|要不要|必须|需要|流程|步骤|手续/u.test(text);
 }
 
+function recordingScopeRule(text) {
+  if (!/(?:调阅|调取|查阅|调看).{0,6}(?:监控|录像)|(?:监控|录像).{0,6}(?:调阅|调取|查阅|调看)/u.test(text)) return null;
+  const dorm = /宿舍|寝室|璟耀/u.test(text);
+  const desk = /(?:^|[^\d])119(?!\d)/u.test(text);
+  if (!dorm && !desk) return null;
+  const ambiguous = dorm && desk;
+  const titleScope = ambiguous ? /宿舍|119/u : dorm ? /宿舍|寝室|璟耀/u : /(?:^|[^\d])119(?!\d)/u;
+  const asksApproval = /审批|授权|谁.{0,4}批准/u.test(text);
+  return {
+    scopedRecording: true,
+    bestOnly: !ambiguous,
+    clarify: ambiguous ? '请确认是宿舍调阅，还是到 119 咨询的场景。' : '',
+    missing: asksApproval ? '找到了调阅相关主题，但资料里没有明确说明该场景的审批或授权。' : '资料里没有找到这个场景的监控调阅流程。',
+    rank(source, title) {
+      if (!titleScope.test(title) || !/监控.{0,5}调阅|调阅.{0,5}监控/u.test(title)) return 0;
+      if (asksApproval && !/审批|授权|批准/u.test(source)) return 0;
+      if (!SEARCH_VIDEO.test(source) && !/录像/u.test(source)) return 0;
+      return /协助/u.test(source) ? 2 : 1;
+    }
+  };
+}
+
+function entryFactRule(titlePattern, sourcePattern, missing, extra = {}) {
+  return { missing, excerpt: true, ...extra,
+    rank(source, title) { return titlePattern.test(title) && sourcePattern.test(source) ? 1 : 0; }
+  };
+}
+
+function practicalLookupRule(text) {
+  if (/居住证/u.test(text) && /续期|续签|续证|续办|更新/u.test(text)
+      && !/材料|凭证|身份证|链接|网址|电话|地址|费用|收费|多久|提前|几天/u.test(text)) {
+    const expired = /过期|已经到期|已到期|(?:已经|已)过(?:了)?有效期|有效期.{0,3}(?:已过|过了)/u.test(text)
+      && !/没(?:有)?过期|未过期|还没到期|尚未到期/u.test(text);
+    return entryFactRule(/居住证.{0,8}办理/u,
+      expired ? /过期.{0,24}(?:失效|重新)/u : /(?:到期前|有效期).{0,18}(?:续期|续证)/u,
+      '资料里没有找到能核对的居住证续期说明。');
+  }
+  if (/学生|团体|多人/u.test(text) && /访客|参观|团体/u.test(text) &&
+      /拆分|分开约|分别登记|分开登记|借.{0,6}名额/u.test(text)) {
+    return entryFactRule(/访客.{0,10}团体参观/u, /拆分.{0,8}(?:登记|团体)|团体.{0,12}拆分/u,
+      '资料里没有找到学生访客拆分登记的规定。');
+  }
+  if (/宿舍|寝室/u.test(text) && /(?:未带|没带|没拿|忘(?:了|记)?带).{0,4}卡|(?:门禁|进).{0,4}没卡|没卡.{0,4}怎么进/u.test(text)
+      && !/挂失|被盗|丢失|借卡|代刷|审批/u.test(text)) {
+    const fee = /收费|扣费|多少钱|免费/u.test(text);
+    if (fee || /怎么进|如何进|放行|登记|手续/u.test(text)) {
+      return entryFactRule(/宿舍.{0,6}未带卡/u,
+        fee ? /(?:收费规则|免费).{0,55}(?:\d+\s*元|收费)/u : /身份.{0,25}(?:登记|放行)/u,
+        '资料里没有找到宿舍未带卡的对应规则。');
+    }
+  }
+  if (/宿舍|室友|寝室/u.test(text) && /噪音|太吵|很吵|一直(?:有人)?吵|扰民/u.test(text)) {
+    return entryFactRule(/宿舍.{0,6}噪音/u, /处置顺序|第一次.{0,12}(?:劝|提醒)|了解噪音.{0,45}提醒/u,
+      '资料里没有找到宿舍噪音的处理方式。');
+  }
+  return null;
+}
 const MONITOR_REPAIR = {
   missing: '资料里没有找到监控故障的报修联系方式。可以补充设备或故障情况再查。',
   rank(text, title) {
@@ -370,9 +464,13 @@ function searchFocusedRule(q) {
     && /监护|陪同|大人|成年人|自己.{0,6}(?:进|来)|一个人|(?:如何|能否|能不能|可以).{0,5}(?:进校|入校|来校|参观)/u.test(text)) return VISITOR_GUARDIANSHIP;
   if (SEARCH_VIDEO.test(text) && SEARCH_REPAIR.test(text) && SEARCH_CONTACT.test(text)
     && !/调阅|调取|回放/u.test(text)) return MONITOR_REPAIR;
+  const scoped = recordingScopeRule(text);
+  if (scoped) return scoped;
   if (asksRecordingProcedure(text)) return RECORDING_PROCEDURE;
   const fee = lostCardFeeRule(text);
   if (fee) return fee;
+  const lookup = practicalLookupRule(text);
+  if (lookup) return lookup;
   if (asksGeneralTransportContact(text)) return TRANSPORT_CONTACT;
   return null;
 }
@@ -384,11 +482,9 @@ function searchFocusRows(rule, rows) {
   const matched = buildIndex().docs.flatMap(({item, fields}) => {
     let rank = 0, best;
     for (const f of ['answer', 'steps', 'special']) {
-      let offset = 0;
-      for (const text of fields[f].split('\n')) {
+      for (const {text} of item[f]) {
         const found = rule.rank(text, fields.title);
-        if (found > rank) { rank = found; best = { f, idx: offset }; }
-        offset += text.length + 1;
+        if (found > rank) { rank = found; best = { f, text }; }
       }
     }
     return rank ? [{ rank, row: { item, fields, best, score: scores.get(item.id) ?? rank } }] : [];
@@ -404,7 +500,8 @@ function searchRun(q, mode, aliases = searchAliases(q)) {
   if (exactId) return [{ item: exactId.item, fields: exactId.fields, score: 100, best: { f: 'question' } }];
   const focused = searchFocusedRule(query);
   const original = searchLexical(query, mode);
-  if (!aliases.length || original[0]?.item.title.includes(query)) return searchFocusRows(focused, original);
+  const finish = rows => focused ? searchFocusRows(focused, rows) : searchPreferSharedPhrase(query, rows);
+  if (!aliases.length || original[0]?.item.title.includes(query)) return finish(original);
   const merged = new Map();
   const add = (rows, weight) => rows.forEach((row, rank) => {
     const prior = merged.get(row.item.id);
@@ -418,7 +515,7 @@ function searchRun(q, mode, aliases = searchAliases(q)) {
     add(rows, 1.25);
   }
   const ranked = [...merged.values()].sort((a, b) => b.votes - a.votes).slice(0, 20).map(x => x.row);
-  return searchFocusRows(focused, ranked);
+  return finish(ranked);
 }
 
 function snippet(text, terms, idx) {
@@ -496,7 +593,7 @@ function viewSearch() {
           <b>${esc(r.item.title)}</b>
           <span class="chip sm">${esc(topicName(r.item.topic))}</span>
         </div>
-        <p class="res-snippet">${snippet(r.fields[r.best.f], searchTerms(q), r.best.idx)}</p>
+        <p class="res-snippet">${snippet(r.best.text ?? r.fields[r.best.f], searchTerms(q), r.best.idx)}</p>
         <div class="res-meta">
           <span class="chip sm chip-brand">命中字段：${FIELD_LABEL[r.best.f] || r.best.f}</span>
           ${r.item.keywords.slice(0, 4).map(k => `<span class="chip sm">${esc(k)}</span>`).join('')}

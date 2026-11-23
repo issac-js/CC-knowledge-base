@@ -44,6 +44,22 @@ class BuildGuards(unittest.TestCase):
         self.assertEqual(p.returncode,0,p.stderr)
         self.assertTrue((self.stage/'dist/index.html').exists())
 
+    def test_index_reports_shared_phrases_and_omits_dangling_related_links(self):
+        import re
+        first = self.synthetic['items'][0]
+        first.update(related=['OTHER', 'ABSENT'], phrasings=['请问，样例怎么查？'])
+        self.synthetic['items'].append({**first, 'id': 'OTHER', 'related': [], 'phrasings': ['样例怎么查']})
+        path = self.stage/'build/data.json'
+        source_text = json.dumps(self.synthetic, ensure_ascii=False)
+        path.write_text(source_text, encoding='utf-8')
+        result = self.run_build('--require-full')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('1 shared phrasing groups, 1 invalid related links removed', result.stdout)
+        html = (self.stage/'dist/index.html').read_text(encoding='utf-8')
+        bank = json.loads(re.search(r'<script id="bank-data"[^>]*>(.*?)</script>', html)[1])
+        self.assertEqual(bank['items'][0]['related'], ['OTHER'])
+        self.assertEqual(path.read_text(encoding='utf-8'), source_text)
+
     def test_offline_check_builds_browser_fixture_without_replacing_candidate_outputs(self):
         (self.stage/'build/data.json').write_text('private inputs are not read by the fixture build',encoding='utf-8')
         (self.stage/'dist').mkdir()

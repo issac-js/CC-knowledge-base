@@ -391,6 +391,36 @@ function qaMatchesRequestedFact(question, evidence) {
   return true;
 }
 
+function qaMissingQueryClause(question, evidence, focused) {
+  const { phraseOwners } = buildIndex();
+  const parts = question.split(/[，,。；;？！?!\n]|另外|顺便问/u).flatMap(segment => {
+    const text = segment.trim();
+    if (!text) return [];
+    for (const marker of text.matchAll(/还(?:能|可以|要|需|想问)/gu)) {
+      const prefix = text.slice(0, marker.index);
+      if (phraseOwners.has(searchPhraseKey(prefix))) return [prefix, text.slice(marker.index)];
+    }
+    return [text];
+  });
+  if (parts.length < 2) return false;
+  const asks = /(?:能|可|要|须|是否|怎么|如何|哪里|哪个|多少|多久|吗|么|几|流程|手续|步骤)/u;
+  if (!parts.some(part => phraseOwners.has(searchPhraseKey(part))) &&
+      !(focused && parts.filter(part => asks.test(part)).length >= 2)) return false;
+  const primaryId = evidence[0]?.itemId;
+  const primary = evidence.filter(e => e.itemId === primaryId);
+  return parts.some(part => {
+    if (phraseOwners.get(searchPhraseKey(part))?.has(primaryId)) return false;
+    if (!asks.test(part)) return false;
+    if ((focused?.recording || focused?.scopedRecording) &&
+        /^(?:那)?(?:流程|手续|步骤)(?:怎么走|怎么做|是什么|有哪些)(?:吗|呢)?$/u.test(part)) return false;
+    const rule = focused && searchFocusedRule(part);
+    if (rule && primary.some(e => rule.rank(e.text, e.title || ''))) return false;
+    const requirement = norm(part.replace(/^(?:这项服务|这个|这种情况|那|还|也|同时|是否|能否|是否能|可以|能|要|需要)+/u, '')
+      .replace(/(?:吗|么|呢|谢谢)$/u, ''));
+    return requirement.length >= 2 && !primary.some(e => (e.matchText || norm(e.text)).includes(requirement));
+  });
+}
+
 function qaEvidence(question, rewrittenTerms = []) {
   const query = String(question || '').trim().normalize('NFKC');
   const purpose = qaEventPurpose(query);
@@ -429,18 +459,21 @@ function qaEvidence(question, rewrittenTerms = []) {
   // 人工问法命中：题库为每条写了口语问法，这就是人工确认过的“用户会这么问 → 该条”。
   // 用它作为段落级强证据的来源，避免条目已召回、却因正文用词不同被判资料不足。
   const itemById = new Map(BANK.items.map(item => [item.id, item]));
-  const rawQuery = norm(String(query).normalize('NFKC'));
+  const rawQuery = searchPhraseKey(query);
+  const shared = !focused && !explicitId ? searchSharedPhrase(query) : null;
+  const exactOwners = !focused && !explicitId ? buildIndex().phraseOwners.get(rawQuery) : null;
+  const preferred = shared?.primary || (exactOwners?.size === 1 ? [...exactOwners][0] : null);
   const phraseCache = new Map();
   const phraseHit = itemId => {
     if (phraseCache.has(itemId)) return phraseCache.get(itemId);
     const item = itemById.get(itemId);
     let best = 0;
     for (const ph of (item && item.phrasings) || []) {
-      const pn = norm(ph);
+      const pn = searchPhraseKey(ph);
       if (!pn) continue;
       if (pn === rawQuery) { best = 1; break; }
-      if (pn.length >= 4 && rawQuery.length >= 4 && (rawQuery.includes(pn) || pn.includes(rawQuery))) best = Math.max(best, 0.95);
-      if (pn.length >= 2 && rawQuery.length >= 2) best = Math.max(best, bigramJaccard(rawQuery, pn));
+      if (pn.includes(rawQuery) || rawQuery.includes(pn)) continue;
+      if (pn.length >= 2 && rawQuery.length >= 2) best = Math.max(best, bigramJaccard(rawQuery, pn) * 0.95);
     }
     phraseCache.set(itemId, best);
     return best;
@@ -453,6 +486,7 @@ function qaEvidence(question, rewrittenTerms = []) {
   for (const paragraph of qaParagraphs()) {
     const { itemId, matchText, matchTitle } = paragraph;
     if (explicitId && itemId !== explicitId) continue;
+    if (preferred && itemId !== preferred) continue;
     if (requirement && !paragraph.text.split(/[。！？；\n]/).some(sentence => requirement.test(sentence))) continue;
     const focusRank = focused ? focused.rank(paragraph.text, paragraph.title) : 0;
     if (focused && !focusRank) continue;
@@ -486,19 +520,26 @@ function qaEvidence(question, rewrittenTerms = []) {
     for (const i of hitChars) if (HAN_CHAR.test(baseQuery[i] || '')) hanHit++;
     const coverage = baseQuery.length ? hanHit / baseQuery.length : 0;
     const phrasing = phraseHit(itemId);
-    const lexicalStrong = Boolean(onlyId || focusRank || aliasTitle || aliasText || (longHit && direct >= 1.4 && rank >= 0.7)
-      || (hanHit >= 4 && coverage >= 0.75 && rank >= 0.7));
-    const phraseStrong = phrasing >= 0.7 && rank >= 0.7;
+    const bodyMatch = normalizedTerms.some(term => matchText.includes(term));
+    const lexicalStrong = Boolean(onlyId || focusRank || ((phrasing !== 1 || bodyMatch)
+      && (aliasTitle || aliasText || (longHit && direct >= 1.4 && rank >= 0.7)
+        || (hanHit >= 4 && coverage >= 0.75 && rank >= 0.7))));
+    // Approximate phrasings help retrieve an entry. Strong evidence requires an
+    // exact reviewed query and an actual match in the paragraph body.
+    const phraseStrong = phrasing === 1 && rank >= 0.7 && bodyMatch;
     const strong = lexicalStrong || phraseStrong;
     const actionBonus = action && /联系|登记|转办|转交|上报|反馈|处理|办公室|邮箱/.test(paragraph.text) ? 0.55 : 0;
     // 命中人工问法即视为强证据，同时抬分：这段正文用的词可能和问法不同，字面分本身会偏低
     const lexicalScore = direct + (aliasTitle ? 3.2 : 0) + (aliasText ? 2.6 : 0) + (rewriteHit ? 1.45 : 0)
       + ((direct >= 0.45 || aliasTitle || aliasText || rewriteHit) ? rank : 0) + (onlyId ? 5 : 0) + actionBonus
-      + (phrasing >= 0.7 ? 2.4 : 0);
-    const score = Math.max(lexicalScore, relatedScore * 0.94 + lexicalScore * 0.25, focusRank ? 3.8 : 0, phrasing >= 0.7 ? 3.6 : 0);
+      + (phraseStrong ? 2.4 : phrasing >= 0.7 ? 0.8 : 0);
+    const score = Math.max(lexicalScore, relatedScore * 0.94 + lexicalScore * 0.25, focusRank ? 3.8 : 0, phraseStrong ? 3.6 : 0);
     scored.push({ ...paragraph, score, strong, focusRank, phraseOnly: phraseStrong && !lexicalStrong });
   }
-  scored.sort((a, b) => b.focusRank - a.focusRank || b.score - a.score);
+  // For a reviewed single-owner alias, let a supporting passage beat a
+  // title-only match from that same entry.
+  scored.sort((a, b) => b.focusRank - a.focusRank
+    || (preferred ? Number(b.strong) - Number(a.strong) : 0) || b.score - a.score);
   if (focused) {
     const eligible = focused.bestOnly ? scored.filter(p => p.focusRank === scored[0]?.focusRank) : scored;
     return qaPickEvidence(eligible, query);
@@ -746,26 +787,26 @@ async function qaPingApi() {
 /* ---------- 三态判定 ---------- */
 // 短查询定向提升：strong 判据只认长词命中，以下两类问法的证据会被误判为资料不足。
 // 仅限窄模式，避免放宽通用阈值造成库外问题误判。
-function qaShortQueryBoost(q, evidence) {
-  const name = /^([\u4e00-\u9fa5]{2,4})(?:负责什么业务|负责什么|主管什么)/u.exec(q)?.[1];
+function qaShortQueryBoost(q, evidence, focused) {
+  const name = /^(?:请问[，, ]*)?([\u4e00-\u9fa5]{2,4})(?:负责什么业务|负责什么|主管什么)[。？?！!\s]*$/u.exec(q)?.[1];
   if (name) {
     const hit = evidence.find(e => e.text.includes(name)) || null;
     if (!hit) return null;
     // 联系方式段落常把多人并列在同一段，只取含该姓名的那一句，避免把整份名单当答案
     const line = hit.text.split(/[；;\r\n]/u).map(s => s.trim()).find(s => s.includes(name)) || hit.text;
-    return { hit, answer: line, localOnly: true };   // 名单本身即答案，不依赖模型概括
+    return { evidence: [hit], answer: line, localOnly: true };
   }
   // 只认明确说“调阅/调取”的问法：光提“看监控”“查监控”不在此列，避免把无关问题判成有依据
-  const monitor = q.length <= 40 && /监控|录像/u.test(q) && /调阅|调取/u.test(q);
+  const monitor = focused?.recording || (!focused && /^(?:校园|校内|学校)?(?:监控(?:录像)?(?:调阅|调取)|(?:调阅|调取)监控(?:录像)?)$/u.test(searchPhraseKey(q)));
   if (monitor) {
     const hit = evidence.find(e => e.itemId === 'FAQ-004' && /申请表|审批/u.test(e.text))
       || qaParagraphs().find(p => p.itemId === 'FAQ-004' && /申请表|审批/u.test(p.text));
     if (!hit) return null;
-    if (!/流程|步骤|手续|怎么走|如何走/u.test(q)) return { hit, localOnly: false };   // 不带流程词交给模型概括
+    if (!/流程|步骤|手续|怎么走|如何走/u.test(q)) return { evidence: [hit], localOnly: false };
     const steps = qaParagraphs().filter(p => p.itemId === 'FAQ-004' && p.sec === 'steps');
     // 出处要指向真正给出步骤的段落，不能用“审批区分”顶替
-    const first = steps[0] || hit;
-    return { hit: first, answer: steps.length ? '监控调阅流程：' + steps.map((p, i) => `${i + 1}. ${p.text}`).join(' ') : '', localOnly: true };
+    if (!steps.length) return null;
+    return { evidence: steps, answer: '监控调阅流程：' + steps.map((p, i) => `${i + 1}. ${p.text}`).join('\n'), localOnly: true };
   }
   return null;
 }
@@ -777,16 +818,24 @@ function qaDecide(q, evidence) {
     return { state: 'need', evidence: [], clarify: focused.missing };
   }
   if (focused?.clarify) return { state: 'need', evidence, clarify: focused.clarify };
+  const shared = !focused && searchSharedPhrase(q);
+  if (shared && !shared.primary) {
+    const titles = [...shared.ids].map(id => itemById(id)?.title).filter(Boolean);
+    return { state: 'need', evidence, clarify: `这句话对应多个条目（${titles.join('、')}）。请补充地点或想办理的事项。` };
+  }
+  if (qaMissingQueryClause(q, evidence, focused)) return { state: 'need', evidence, clarify: '找到了相关资料，但还有条件缺少对应依据。请把那个条件单独提问，或打开原文核对。' };
   const clarify = qaMissingFact(q, evidence);
   if (clarify) return { state: 'need', evidence, clarify };
   const top = evidence[0];
   if (!top || top.score < 1.4) return { state: 'none', evidence: [] };
-  const boost = qaShortQueryBoost(q, evidence);
+  const boost = qaShortQueryBoost(q, evidence, focused);
   if (boost) {
-    const boosted = [boost.hit, ...evidence.filter(e => qaEvidenceKey(e) !== qaEvidenceKey(boost.hit))];
-    return { state: 'grounded', evidence: boosted, localOnly: boost.localOnly, answer: boost.answer || '' };
+    const refs = boost.evidence.map(qaEvidenceKey);
+    const boosted = [...boost.evidence, ...evidence.filter(e => !refs.includes(qaEvidenceKey(e)))];
+    return { state: 'grounded', evidence: boosted, localOnly: boost.localOnly, answer: boost.answer || '', citations: boost.answer ? refs : [] };
   }
   if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence.filter(e => !e.supporting))) return { state: 'need', evidence, ask: QA_CONDITION.test(q) };
+  if (focused?.excerpt) return { state: 'grounded', evidence, localOnly: true, answer: top.text, citations: [qaEvidenceKey(top)] };
   // 仅靠人工问法成立时，原文本身就是答案：交给模型反而会被判“资料不足”，直接展示原文
   if (top.phraseOnly) return { state: 'grounded', evidence, localOnly: true };
   return { state: 'grounded', evidence };
@@ -924,7 +973,7 @@ async function qaAnswerQuestion(question, seq, signal) {
 
   const showLocal = () => {
     QA.mode = 'local';
-    QA.result = { ...decided, answer: decided.answer || '', citations: [], local: true };
+    QA.result = { ...decided, answer: decided.answer || '', citations: decided.citations || [], local: true };
   };
   if (!modelReady || decided.state !== 'grounded' || decided.localOnly) {
     showLocal();

@@ -20,6 +20,7 @@ import re
 import shutil
 import sys
 import argparse
+import unicodedata
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(BASE, 'src')
@@ -49,6 +50,28 @@ def ensure_sdk():
         if hashlib.sha256(raw).hexdigest() != spec['sha256']:
             raise SystemExit('第三方文件摘要不匹配：' + name)
     return open(os.path.join(SRC, 'lib', 'workbuddy-cloud-sdk.js'), encoding='utf-8').read()
+
+def audit_search_index(data):
+    items = data.get('items', [])
+    ids = {item.get('id') for item in items}
+    phrase_owners = {}
+    removed = 0
+    for item in items:
+        if isinstance(item.get('related'), list):
+            kept = [target for target in item['related'] if isinstance(target, str) and target in ids]
+            removed += len(item['related']) - len(kept)
+            item['related'] = kept
+        for phrase in item.get('phrasings') or []:
+            if not isinstance(phrase, str):
+                continue
+            text = unicodedata.normalize('NFKC', phrase).lower()
+            text = re.sub(r'^(?:你好[，, ]*|请问[，, ]*)+', '', text)
+            text = re.sub(r'[。？！?!\s]*谢谢[。？！?!\s]*$', '', text)
+            key = re.sub(r'''[\s，。；：、！？,.;:!?（）()「」“”"'\-—…·/\\\[\]{}<>《》|]''', '', text)
+            if key:
+                phrase_owners.setdefault(key, set()).add(item.get('id'))
+    shared = sum(len(owners) > 1 for owners in phrase_owners.values())
+    print(f'search index: {shared} shared phrasing groups, {removed} invalid related links removed from build')
 
 
 def main():
@@ -86,6 +109,7 @@ def main():
         missing=[r['id'] for r in quick_report['rows'] if not r['recallQuestions']]
         if missing:
             raise SystemExit('练习场缺少可独立回忆的已审核题：'+', '.join(missing))
+    audit_search_index(data)
     ver_m = re.search(r"APP_VERSION\s*=\s*'([^']+)'", js)
     app_version = ver_m.group(1) if ver_m else '0.0.0'
     raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8')

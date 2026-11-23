@@ -122,7 +122,7 @@ test('campus camera application questions prefer actual application text', () =>
     assert.equal(decision.state, 'grounded');
     assert.equal(decision.evidence[0].itemId, 'SYN-084');
   }
-  for (const question of ['高空抛物怎么调取监控录像？', '如何申请删除监控记录？', '学生怎么调阅宿舍监控？']) {
+  for (const question of ['高空抛物怎么调取监控录像？', '如何申请删除监控记录？']) {
     assert.equal(c.run(`searchFocusedRule(${JSON.stringify(question)})`), null);
   }
   c.run('BANK=makeBank(equipment,repairs);');
@@ -130,6 +130,72 @@ test('campus camera application questions prefer actual application text', () =>
   assert.equal(missing.state, 'need');
   assert.match(missing.clarify, /调阅申请流程/);
   assert.equal(missing.evidence.length, 0);
+});
+
+test('specific recording scopes stay separate and generic excerpts cite every step', () => {
+  const c = searchApp();
+  c.run(`
+    const generalRecording=makeItem('FAQ-004','监控调阅申请','申请前应填写监控调阅申请表。');
+    generalRecording.steps=[{text:'填写监控调阅申请表。'},{text:'保存申请记录。'}];
+    BANK=makeBank(generalRecording,
+      makeItem('SYN-DORM','宿舍监控调阅流程','宿舍录像由模拟服务站协助核对。'),
+      makeItem('SYN-DESK','119 监控调阅流程','调阅监控请由模拟站点协助。'));
+    const decide = q => qaDecide(q, qaEvidence(q));
+  `);
+  for (const [query, expected] of [['璟耀宿舍监控调阅流程','SYN-DORM'],['要到119调阅监控的话，手续怎么走？','SYN-DESK'],['校园监控录像调阅要走哪些步骤？','FAQ-004']]) {
+    const q = JSON.stringify(query);
+    for (const mode of ['fwd','rev']) assert.equal(c.run(`searchRun(${q},'${mode}')[0]?.item.id`),expected);
+    assert.equal(c.run(`decide(${q}).evidence[0]?.itemId`),expected);
+    assert.equal(c.run(`decide(${q}).state`),'grounded');
+  }
+  assert.equal(c.run("decide('监控调阅流程').citations.join(',')"),'FAQ-004/steps:0,FAQ-004/steps:1');
+  assert.equal(c.run("decide('宿舍录像由哪个部门调阅审批').state"),'need');
+  assert.equal(c.run("decide('宿舍119监控调阅流程').state"),'need');
+  assert.equal(c.run("decide('监控调阅流程是否允许私自删除录像').answer || ''"),'');
+});
+
+test('reviewed aliases do not ground an unknown additional question or title-only evidence', () => {
+  const c = searchApp();
+  c.run(`
+    const data = makeItem('SYN-NEW','会议室申请','会议室预约由服务台登记，不收押金。');
+    data.phrasings=['会议室怎么约？','会议室还可以续约吗？'];
+    const tooThin = makeItem('SYN-THIN','接驳车电话','校内步行时请走人行道。');
+    tooThin.phrasings=['接驳车电话？'];
+    BANK=makeBank(data,tooThin);
+    const decide = q => qaDecide(q, qaEvidence(q));
+  `);
+  assert.equal(c.run("decide('会议室怎么约？').state"),'grounded');
+  for (const q of ['会议室怎么约，还可以兑换月票吗？','会议室怎么约还可以换礼品吗','会议室怎么约？能邮寄凭证吗？','会议室还可以续约吗，能邮寄凭证吗？']) {
+    assert.equal(c.run(`decide(${JSON.stringify(q)}).state`),'need');
+    assert.match(c.run(`decide(${JSON.stringify(q)}).clarify`),/缺少对应依据/);
+  }
+  assert.equal(c.run("decide('会议室怎么约，不收押金吗？').state"),'grounded');
+  assert.notEqual(c.run("decide('接驳车电话？').state"),'grounded');
+});
+
+test('reviewed lookups select usable paragraphs and ambiguous shared aliases ask a question', () => {
+  const c = searchApp();
+  c.run(`
+    const residence=makeItem('SYN-R','居住证办理流程','居住证首次登记请确认居住地址。',['居住证过期未更新会失效，需重新登记。']);
+    residence.answer.push({text:'证件有效期1年，到期前完成线上续证更新。'});
+    const fees=makeItem('SYN-FEE','宿舍未带卡登记及收费规则','宿舍岗亭核验学生身份，登记后方可放行。',['多次未带卡会暂时限制宿舍门禁。']);
+    fees.answer.push({text:'收费规则：前6次免费，第7次每次20元。'});
+    const noise=makeItem('SYN-N','宿舍噪音处置','处置顺序：第一次由值班岗现场提醒。');
+    const a=makeItem('SYN-A','室内停车区','室内停车入口位于东区。');
+    const b=makeItem('SYN-B','室外停车区','室外停车入口位于西区。');
+    a.phrasings=b.phrasings=['停车怎么进'];
+    BANK=makeBank(residence,fees,noise,a,b);
+    const decide = q => qaDecide(q, qaEvidence(q));
+  `);
+  for (const [q,id] of [['居住证怎么续期','SYN-R/answer:1'],['居住证过期了怎么续签','SYN-R/special:0'],['已过有效期的居住证还能直接续签吗','SYN-R/special:0'],['在宿舍住的同学忘记带卡，这次要收费吗','SYN-FEE/answer:1'],['宿舍门禁没卡怎么进','SYN-FEE/answer:0'],['室友半夜太吵，需要向谁反映','SYN-N/answer:0']]) {
+    const query=JSON.stringify(q);
+    assert.equal(c.run(`decide(${query}).citations?.[0]`),id);
+    assert.equal(c.run(`decide(${query}).localOnly`),true);
+  }
+  assert.equal(c.run("decide('停车怎么进').state"),'need');
+  assert.match(c.run("decide('停车怎么进').clarify"),/室内停车区、室外停车区/);
+  assert.equal(c.run("decide('没过期的居住证应该如何续证？').citations[0]"),'SYN-R/answer:1');
+  assert.equal(c.run("decide('寝室一直有人吵，怎么处理比较好？').citations[0]"),'SYN-N/answer:0');
 });
 
 test('lost-card fee-count questions require the matching card report status', () => {

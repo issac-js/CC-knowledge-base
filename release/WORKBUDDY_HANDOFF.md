@@ -1,6 +1,6 @@
-# WorkBuddy 交接 · v2.9.14
+# WorkBuddy 交接 · v2.9.17
 
-当前候选来自 `fix/full-audit-and-retrieval`，生产基线为 v2.9.13（168 条）。以 [发布提示词](WORKBUDDY_PROMPT.md) 和 [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md) 为准。以下章节保留各历史版本的接口与发布记录。
+当前候选分支为 `fix/qa-evidence-routing`，线上基线为 v2.9.16。以 [发布提示词](WORKBUDDY_PROMPT.md) 和 [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md) 为准。以下为历史记录。
 
 # WorkBuddy 交接（AI 问答候选 · 2026-11-20）
 

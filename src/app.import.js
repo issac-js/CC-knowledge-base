@@ -285,6 +285,7 @@ function validateBank(raw, fileName) {
     out.push(cleanItem);
   });
   if (!out.length) throw new Error('没有可用条目（字段缺失或被过滤），请检查内容格式');
+  for (const item of out) item.related = item.related.filter(id => seen.has(id));
 
   const source = Object.fromEntries(['file','code','supplement','version','reviewedAt'].map(k=>[k,String((raw.source || {})[k] || (k==='file' ? fileName || '导入题库' : k==='code' ? 'IMPORTED' : '')).slice(0,200)]));
   source.count = out.length;

@@ -1,5 +1,5 @@
 /* Learning records stay local unless the user explicitly enables cloud learning sync. */
-const APP_VERSION = '2.9.16';
+const APP_VERSION = '2.9.17';
 const BACKUP_MAX_BYTES = 16 * 1024 * 1024;
 const MAX_ATTEMPTS = 5000;
 function emptyLearning() { return { attempts: [], schedule: {} }; }
