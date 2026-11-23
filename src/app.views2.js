@@ -350,7 +350,8 @@ function dormCardLookupRule(text) {
       required,
       supportsClause(part, passages) {
         const clause = norm(part);
-        if (/^(?:这次|那|接着|还|会|需要|要不要|要|用不用|用|会不会)*(?:收费|扣费|罚款|交钱|付钱|收钱|扣钱|花钱|钱|多少钱|免费)(?:吗|呢)?$/u.test(clause))
+        if (/(?:收费|扣费|罚款|交钱|付钱|收钱|扣钱|花钱|多少钱|免费)/u.test(clause)
+            && !/(?:公交卡|地铁|月票|抵扣|支付宝|微信)/u.test(clause))
           return passages.some(p => DORM_FEE_SOURCE.test(p.text));
         if (/^(?:(?:进|到|回)?(?:宿舍|寝室)(?:楼)?)?(?:怎么|如何|怎样)(?:进去?|登记)(?:吗|呢)?$/u.test(clause))
           return passages.some(p => DORM_ENTRY_SOURCE.test(p.text));
