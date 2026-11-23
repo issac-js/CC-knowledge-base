@@ -340,22 +340,49 @@ const DORM_ENTRY_REQUEST = /(?:怎么|如何|怎样)(?:进|登记)|还能进|能
 const DORM_FEE_SOURCE = /(?:收费规则|免费).{0,55}(?:\d+\s*元|收费)/u;
 const DORM_ENTRY_SOURCE = /身份.{0,25}(?:登记|放行)/u;
 
+const DORM_CLAUSE_CONTEXT = /^(?:请问|如果|假如|(?:那|这|本)次|这种情况(?:下)?|那|今天|现在|接着|还|我|(?:学生|同学)(?!卡)|(?:在|进|到|回)?(?:宿舍|寝室)(?:楼|门口|门禁|住的同学)?|(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带)(?:校园|学生|门禁)?卡(?:了)?|(?:校园|学生|门禁)?卡(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带)(?:了)?|没卡|先)/u;
+const DORM_FEE_CLAUSE = /^(?:(?:要不要|要|会不会|会|是否|需要|需不需要|用不用|收不收|交不交|扣不扣|可不可以|可以|能否|能不能)?(?:收费|扣费|罚款|交钱|付钱|收钱|扣钱|花钱|免费|钱|有费用)|(?:怎么|如何|怎样)(?:收费|扣费|算费用)|(?:每次)?(?:要|交|付|收|扣|花)?多少钱|(?:收费|扣费)多少|(?:收费|扣费)(?:标准|规则)(?:是什么|在哪里|在哪查)?|(?:第几次|从第几次)(?:开始)?(?:收费|扣费)|(?:前)?几次(?:免费|不收费))(?:吗|么|呢)?$/u;
+const DORM_ENTRY_CLAUSE = /^(?:(?:怎么|如何|怎样)(?:进去?|登记|办理|放行)|(?:能|能不能|可以|是否可以)(?:进去?|放行)|(?:登记|放行)(?:的)?(?:流程|手续)(?:是什么|怎么走)?|(?:办理|登记)(?:什么|哪些)手续)(?:吗|么|呢)?$/u;
+
+function dormCardClause(part) {
+  let clause = norm(part.normalize('NFKC')).replace(/(?:谢谢|谢啦)$/u, '');
+  // Strip only the known dorm/no-card context at the start of the question.
+  // Any remaining operation must match the entire request, not just a fee word.
+  while (DORM_CLAUSE_CONTEXT.test(clause)) clause = clause.replace(DORM_CLAUSE_CONTEXT, '');
+  if (!clause) return 'context';
+  if (DORM_FEE_CLAUSE.test(clause)) return 'fee';
+  if (DORM_ENTRY_CLAUSE.test(clause)) return 'entry';
+  return null;
+}
+
+function dormCardParts(text) {
+  return text.split(/[，,。；;？！?!\n]|以及|并且|然后|还有|另外|顺便问/u).flatMap(part => {
+    for (const marker of part.matchAll(/还(?:要|需|能|可|会|收费)/gu)) {
+      const prefix = part.slice(0, marker.index);
+      const kind = dormCardClause(prefix);
+      if (kind === 'fee' || kind === 'entry') return [prefix, part.slice(marker.index)];
+    }
+    return [part];
+  });
+}
+
 function dormCardLookupRule(text) {
   if (!DORM_SCOPE.test(text) || !OMITTED_CARD.test(text) || /挂失|被盗|丢失|借卡|代刷|审批/u.test(text)) return null;
   const fee = DORM_FEE_REQUEST.test(text), entry = DORM_ENTRY_REQUEST.test(text);
   if (!fee && !entry) return null;
   const required = [entry && DORM_ENTRY_SOURCE, fee && DORM_FEE_SOURCE].filter(Boolean);
+  const parts = dormCardParts(text);
+  const unsupported = parts.some(part => !dormCardClause(part));
   return entryFactRule(/宿舍.{0,6}未带卡/u, fee && entry ? /收费规则|免费|身份/u : required[0],
     '资料里没有找到宿舍未带卡的对应规则。', {
       required,
+      requiredMissing: '找到了相关条款，但还缺少你问到的另一部分依据。可以分开查登记方式和收费标准。',
+      clarify: unsupported ? '找到了宿舍未带卡的登记或收费规则，但你问的具体条件缺少对应依据。请把那个条件单独提问，或打开原文核对。' : '',
+      parts,
       supportsClause(part, passages) {
-        const clause = norm(part);
-        if (/(?:收费|扣费|罚款|交钱|付钱|收钱|扣钱|花钱|多少钱|免费)/u.test(clause)
-            && !/(?:公交卡|地铁|月票|抵扣|支付宝|微信)/u.test(clause))
-          return passages.some(p => DORM_FEE_SOURCE.test(p.text));
-        if (/^(?:(?:进|到|回)?(?:宿舍|寝室)(?:楼)?)?(?:怎么|如何|怎样)(?:进去?|登记)(?:吗|呢)?$/u.test(clause))
-          return passages.some(p => DORM_ENTRY_SOURCE.test(p.text));
-        return false;
+        const kind = dormCardClause(part);
+        const source = kind === 'fee' ? DORM_FEE_SOURCE : kind === 'entry' ? DORM_ENTRY_SOURCE : null;
+        return Boolean(source && passages.some(p => source.test(p.text)));
       }
     });
 }
@@ -371,18 +398,45 @@ function groupVisitSplitRule(text) {
     '资料里没有找到学生访客拆分登记的规定。', { clarify });
 }
 
+function cardFailureChoiceRule(text) {
+  if (!/校园卡|学生卡/u.test(text) || !/刷.{0,6}没反应|刷不进|刷不了|刷卡失败|失效/u.test(text) ||
+      !/先.{0,4}(?:查|看|核对).{0,6}权限/u.test(text) || !/还是.{0,6}(?:补卡|补办)/u.test(text)) return null;
+  const diagnose = /分.{0,6}层排查|(?:核查|查看|检查).{0,24}权限/u;
+  const repair = /根据.{0,8}(?:故障|原因).{0,10}(?:补卡|补办)/u;
+  return entryFactRule(/校园卡失效排查流程/u, new RegExp(`${diagnose.source}|${repair.source}`, 'u'),
+    '资料里没有找到这个刷卡故障对应的排查或补卡依据。', { required: [diagnose, repair] });
+}
+
+function shuttleLostPropertyRule(text) {
+  if (!/班车|接驳车|校车/u.test(text) || !/失物|遗失|丢(?:失|了)|落在/u.test(text) ||
+      !/联系|电话|找谁|招领|怎么处理/u.test(text)) return null;
+  const isEastChina = /ECNU|华师大|华东师大/iu.test(text);
+  const isDorm = /宿舍|璟耀|前滩/u.test(text);
+  const route = isEastChina === isDorm ? null : isEastChina ? /ECNU|华师大|华东师大/iu : /前滩.{0,6}宿舍班车|宿舍班车/u;
+  return {
+    missing: '资料里没有找到这个班车场景的失物招领联系方式。',
+    clarify: !route && /电话|号码/u.test(text) ? '请确认是哪条班车线路，再核对对应失物招领电话。' : '',
+    rank(source) {
+      if (!/班车.{0,8}失物|失物.{0,8}班车/u.test(source) || !/联系|电话/u.test(source)) return 0;
+      if (route) return route.test(source) ? 2 : 0;
+      return /班车失物.{0,55}调度.{0,28}(?:ECNU|华师大)/iu.test(source) ? 2 : 1;
+    }
+  };
+}
+
 function practicalLookupRule(text) {
   if (/居住证/u.test(text) && /续期|续签|续证|续办|更新/u.test(text)
       && !/材料|凭证|身份证|链接|网址|电话|地址|费用|收费|多久|提前|几天/u.test(text)) {
-    const expired = /过期|已经到期|已到期|(?:已经|已)过(?:了)?有效期|有效期.{0,3}(?:已过|过了)/u.test(text)
-      && !/没(?:有)?过期|未过期|还没到期|尚未到期/u.test(text);
+    const expired = /过期|已经到期|已到期|(?:已经|已)过(?:了)?有效期|有效期.{0,3}(?:已过|过了)|已(?:经)?失效|失效(?:了|后|还能)/u.test(text)
+      && !/没(?:有)?(?:过期|失效)|未(?:过期|失效)|还没到期|尚未到期/u.test(text);
     return entryFactRule(/居住证.{0,8}办理/u,
       expired ? /过期.{0,24}(?:失效|重新)/u : /(?:到期前|有效期).{0,18}(?:续期|续证)/u,
       '资料里没有找到能核对的居住证续期说明。');
   }
-  const lookup = groupVisitSplitRule(text) || dormCardLookupRule(text);
+  const lookup = groupVisitSplitRule(text) || dormCardLookupRule(text) || cardFailureChoiceRule(text) || shuttleLostPropertyRule(text);
   if (lookup) return lookup;
-  if (/宿舍|室友|寝室/u.test(text) && /噪音|太吵|很吵|一直(?:有人)?吵|扰民/u.test(text)) {
+  if (/宿舍|室友|寝室/u.test(text) &&
+      /噪音|噪声|太吵|很吵|一直(?:有人)?吵|扰民|(?:半夜|深夜|夜里|夜间|晚上).{0,10}(?:放歌|放音乐|喧哗)/u.test(text)) {
     return entryFactRule(/宿舍.{0,6}噪音/u, /处置顺序|第一次.{0,12}(?:劝|提醒)|了解噪音.{0,45}提醒/u,
       '资料里没有找到宿舍噪音的处理方式。');
   }

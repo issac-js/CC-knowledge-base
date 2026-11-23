@@ -393,7 +393,7 @@ function qaMatchesRequestedFact(question, evidence) {
 
 function qaMissingQueryClause(question, evidence, focused) {
   const { phraseOwners } = buildIndex();
-  const parts = question.split(/[，,。；;？！?!\n]|另外|顺便问/u).flatMap(segment => {
+  const parts = (focused?.parts || question.split(/[，,。；;？！?!\n]|另外|顺便问/u)).flatMap(segment => {
     const text = segment.trim();
     if (!text) return [];
     for (const marker of text.matchAll(/还(?:能|可以|要|需|想问)/gu)) {
@@ -828,7 +828,7 @@ function qaDecide(q, evidence) {
   if (focused?.clarify) return { state: 'need', evidence, clarify: focused.clarify };
   const required = focused?.required ? qaFocusedSources(focused, evidence) : null;
   if (required?.some(p => !p)) {
-    return { state: 'need', evidence, clarify: '找到了相关条款，但还缺少你问到的另一部分依据。可以分开查登记方式和收费标准。' };
+    return { state: 'need', evidence, clarify: focused.requiredMissing || '找到了相关资料，但还缺少部分依据。请把对应条件单独提问。' };
   }
   const shared = !focused && searchSharedPhrase(q);
   if (shared && !shared.primary) {
@@ -869,6 +869,32 @@ function qaDeclaresNoAnswer(text) {
   return QA_DECLINE_ANSWER.test(lead);
 }
 
+// Compare explicit yuan figures only. A range must also appear as a range in
+// one cited source. This check does not verify how the amount applies.
+function qaYuanClaims(text) {
+  const normalized = String(text || '').normalize('NFKC').replace(/[*_`]/gu, '');
+  const claims = new Set();
+  const number = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
+  const amount = `(${number})\\s*([千万元亿]?)`;
+  const range = `${amount}(?:\\s*[-–—~至到]\\s*${amount})?`;
+  const scale = { 千: 1e3, 万: 1e4, 亿: 1e8 };
+  const value = (digits, unit) => Number(digits.replaceAll(',', '')) * (scale[unit] || 1);
+  const suffix = new RegExp(`(?<![\\d.])${range}\\s*元`, 'gu');
+  const prefix = new RegExp(`(?:¥|人民币)\\s*${range}(?![\\d.,]|\\s*[千万元亿])`, 'gu');
+  for (const pattern of [suffix, prefix]) {
+    for (const [, first, unit, last, lastUnit] of normalized.matchAll(pattern)) {
+      const lower = value(first, unit || lastUnit);
+      claims.add(String(lower));
+      if (last) {
+        const upper = value(last, lastUnit || '元');
+        claims.add(String(upper));
+        claims.add(`${lower}–${upper}`);
+      }
+    }
+  }
+  return claims;
+}
+
 function qaParseModelAnswer(text, evidence) {
   const trimmed = String(text || '').trim();
   if (qaDeclaresNoAnswer(trimmed)) return { state: 'none', answer: '', citations: [] };
@@ -879,7 +905,10 @@ function qaParseModelAnswer(text, evidence) {
   const ids = footer[1].split(/[,，、;；\s]+/u).filter(Boolean);
   const allowed = new Set(evidence.map(qaEvidenceKey));
   if (!ids.length || ids.some(id => !allowed.has(id))) return null;
-  return { state: 'grounded', answer, citations: [...new Set(ids)] };
+  const cited = new Set(ids);
+  const yuan = evidence.filter(p => cited.has(qaEvidenceKey(p))).flatMap(p => [...qaYuanClaims(p.text)]);
+  if ([...qaYuanClaims(answer)].some(claim => !yuan.includes(claim))) return null;
+  return { state: 'grounded', answer, citations: [...cited] };
 }
 
 /* ---------- 模型通道（流式） ---------- */
@@ -1002,7 +1031,7 @@ async function qaAnswerQuestion(question, seq, signal) {
     const parsed = qaParseModelAnswer(raw, decided.evidence);
     if (!parsed) {
       showLocal();
-      QA.error = '模型未提供可核对的引用，以下为本地检索参考。';
+      QA.error = '模型回复的引用或金额无法核对，以下为本地检索参考。';
     } else {
       const cited = new Set(parsed.citations);
       QA.result = { ...parsed, evidence: decided.evidence.filter(e => cited.has(qaEvidenceKey(e))), local: false };

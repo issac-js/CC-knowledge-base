@@ -246,6 +246,65 @@ test('an exact reviewed phrasing is visible in either ordinary search direction'
   for (const mode of ['fwd','rev']) assert.equal(c.run(`searchRun('请问，用完能晚点还吗？','${mode}')[0]?.item.id`),'SYN-APPROVED');
 });
 
+test('each dorm card clause must be a supported registration or fee question', () => {
+  const c = searchApp();
+  c.run(`
+    const dorm=makeItem('FAQ-008','宿舍未带卡登记及收费规则','宿舍岗亭核验学生身份，登记后方可放行。');
+    dorm.answer.push({text:'收费规则：前6次免费，第7次每次20元。'});
+    BANK=makeBank(dorm);
+    const decide = q => qaDecide(q, qaEvidence(q));
+  `);
+  for (const q of [
+    '进宿舍怎么登记，忘带卡要不要收费',
+    '进宿舍怎么登记，忘了带校园卡要不要交钱？',
+    '没带卡进宿舍怎么登记还要交钱吗',
+    '学生卡没带，进寝室怎么登记，还有这次要收钱吗？',
+    '进宿舍怎么登记以及忘带卡会不会扣费',
+  ]) {
+    const result=c.run(`decide(${JSON.stringify(q)})`);
+    assert.equal(result.state,'grounded',q);
+    assert.equal(result.citations?.join(','),'FAQ-008/answer:0,FAQ-008/answer:1',q);
+  }
+  for (const q of [
+    '进宿舍怎么登记，忘带卡扣费后可以报销吗',
+    '进宿舍怎么登记，忘带卡能否分期付钱',
+    '进宿舍怎么登记，忘带卡收费后可以退款吗',
+    '进宿舍怎么登记，忘带卡收费能用公交卡抵扣吗',
+    '进宿舍怎么登记，忘带卡能找朋友代付钱吗',
+    '忘带卡进宿舍可以分期付钱吗',
+    '忘带卡进宿舍怎么登记，还能开收费凭证吗',
+    '忘带卡进宿舍要钱吗，退款渠道',
+    '进宿舍怎么登记，忘带卡要钱吗，银行卡支付',
+  ]) {
+    const result=c.run(`decide(${JSON.stringify(q)})`);
+    assert.equal(result.state,'need',q);
+    assert(result.clarify,q);
+    assert(!result.answer,q);
+    assert(result.evidence.length>0,q);
+  }
+});
+
+test('specific follow-up phrasing selects diagnosis, route-specific lost property and expired renewal evidence', () => {
+  const c = searchApp();
+  c.run(`
+    const card=makeItem('SYN-CARD','校园卡失效排查流程','校园卡失效分三层排查：门禁权限与账户状态。');
+    card.steps=[{text:'根据故障原因补卡或更新权限。'}];
+    const shuttle=makeItem('SYN-BUS','失物招领联系','前滩-宿舍班车失物招领：电话12345678。');
+    shuttle.steps=[{text:'班车失物：联系班车调度或ECNU班车值班人员。'}];
+    const residence=makeItem('SYN-R','居住证办理流程','有效期到期前应办理线上续证。',['居住证过期失效后需重新办理。']);
+    const noise=makeItem('SYN-N','宿舍噪音处置','处置顺序：请值班人员提醒。');
+    BANK=makeBank(card,shuttle,residence,noise);
+    const decide=q=>qaDecide(q,qaEvidence(q));
+  `);
+  assert.equal(c.run("decide('校园卡刷着没反应，是先查权限还是去补卡').citations?.join(',')"),'SYN-CARD/answer:0,SYN-CARD/steps:0');
+  assert.equal(c.run("decide('班车遗失雨伞怎么联系失物处').evidence[0]?.pointId"),'steps:0');
+  assert.equal(c.run("decide('班车失物招领电话').state"),'need');
+  assert.equal(c.run("decide('宿舍班车失物招领电话').evidence[0]?.pointId"),'answer:0');
+  assert.equal(c.run("decide('居住证失效了还能办线上续期吗？').citations?.[0]"),'SYN-R/special:0');
+  assert.equal(c.run("decide('居住证还没失效怎么续期').citations?.[0]"),'SYN-R/answer:0');
+  assert.equal(c.run("decide('寝室隔壁晚上一直放歌，我该找谁处理？').citations?.[0]"),'SYN-N/answer:0');
+});
+
 test('lost-card fee-count questions require the matching card report status', () => {
   const c = searchApp();
   c.run(`
@@ -363,6 +422,23 @@ test('citation parser and renderer identify the item and paragraph together', ()
   assert.equal(c.run(`qaParseModelAnswer('合成结论\\n引用：SYN-003/answer:0',used)`), null);
   assert.equal(c.run(`qaParseModelAnswer('无引用的长回复不因长度而成为有依据的回答。'.repeat(4),used)`), null);
   assert.equal(c.run(`qaParseModelAnswer('知识库没有明确答案。',used).state`), 'none');
+});
+
+test('explicit yuan values and ranges must be in the cited paragraphs', () => {
+  const c = searchApp();
+  c.run(`
+    const money=[
+      {itemId:'SYN-01',pointId:'answer:0',text:'活动收费为20元。申请费为50–200元。押金为人民币1万元。'},
+      {itemId:'SYN-02',pointId:'answer:0',text:'另一项服务收费99元。'}
+    ];
+    const parse = answer => qaParseModelAnswer(answer+'\\n引用：SYN-01/answer:0',money);
+  `);
+  for (const answer of ['收费为 **２０ 元**。','收费为¥20。','申请费为50元至200元。','押金为10,000元。']) {
+    assert.equal(c.run(`parse(${JSON.stringify(answer)})?.state`),'grounded',answer);
+  }
+  for (const answer of ['收费99元。','收费人民币99。','申请费为20–50元。','押金为1元。','押金为2万元。']) {
+    assert.equal(c.run(`parse(${JSON.stringify(answer)})`),null,answer);
+  }
 });
 
 test('no answer hides noisy sources and does not promote a short coincidental overlap', () => {

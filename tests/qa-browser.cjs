@@ -243,8 +243,9 @@ const path = require('node:path');
         const ambiguous = await reply('一段合成回复\n引用：answer:0');
         const declined = await reply(`根据现有资料，暂未找到明确答案。建议联系服务台。\n引用：${key}`);
         const showsDeclinedAnswer = !!document.querySelector('.qa-answer');
+        const unsupportedAmount = await reply(`此项收费987654321元。\n引用：${key}`);
         const valid = await reply(`一段合成回复\n引用：${key}`);
-        return { unsupported, ambiguous, declined, showsDeclinedAnswer, valid, key,
+        return { unsupported, ambiguous, declined, showsDeclinedAnswer, unsupportedAmount, valid, key,
           candidateCount: qaEvidence(q).length,
           visibleCites: document.querySelectorAll('.qa-ev-list .cited').length,
           visibleEvidence: document.querySelectorAll('.qa-ev-list li').length };
@@ -259,13 +260,15 @@ const path = require('node:path');
     assert.equal(model.ambiguous.mode, 'local');
     assert.deepEqual(model.declined, { mode: 'model', state: 'none', answer: '', cited: [] });
     assert.equal(model.showsDeclinedAnswer, false);
+    assert.equal(model.unsupportedAmount.mode, 'local');
+    assert.equal(model.unsupportedAmount.answer, '');
     assert.equal(model.valid.mode, 'model');
     assert.equal(model.valid.answer, '一段合成回复');
     assert.deepEqual(model.valid.cited, [model.key]);
     assert.ok(model.candidateCount > 1);
     assert.equal(model.visibleCites, 1);
     assert.equal(model.visibleEvidence, 1);
-    ok('invalid model references fall back to local evidence and complete references cite exactly one paragraph');
+    ok('invalid references and unsupported amounts fall back to local evidence; valid citations locate one paragraph');
 
     const attribution = await p.evaluate(() => {
       const main = { itemId: 'DEMO-001', text: '红色展厅需要现场登记。', score: 6, strong: true };

@@ -1,0 +1,177 @@
+[
+  {
+    "question": "忘带卡进宿舍要钱吗",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-008/answer:1"
+    ]
+  },
+  {
+    "question": "四名访客拆成几组分别登记可以吗",
+    "expectedItems": [
+      "FAQ-136"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-136/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-136/answer:3"
+    ]
+  },
+  {
+    "question": "进宿舍怎么登记，忘带卡要不要收费",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:0",
+      "FAQ-008/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-008/answer:0",
+      "FAQ-008/answer:1"
+    ]
+  },
+  {
+    "question": "没带卡进宿舍怎么登记还要交钱吗",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:0",
+      "FAQ-008/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-008/answer:0",
+      "FAQ-008/answer:1"
+    ]
+  },
+  {
+    "question": "寝室门口没带学生卡，要不要交钱？",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-008/answer:1"
+    ]
+  },
+  {
+    "question": "回宿舍忘带校园卡，扣费多少？",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-008/answer:1"
+    ]
+  },
+  {
+    "question": "学生卡没带，进寝室怎么登记，还有这次要收钱吗？",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:0",
+      "FAQ-008/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-008/answer:0",
+      "FAQ-008/answer:1"
+    ]
+  },
+  {
+    "question": "进宿舍怎么登记以及忘带卡会不会扣费",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:0",
+      "FAQ-008/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-008/answer:0",
+      "FAQ-008/answer:1"
+    ]
+  },
+  {
+    "question": "忘记带卡回宿舍，登记手续是什么？",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-008/answer:0"
+    ]
+  },
+  {
+    "question": "进宿舍怎么登记，忘带卡扣费后可以报销吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "进宿舍怎么登记，忘带卡能否分期付钱",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "进宿舍怎么登记，忘带卡收费后可以退款吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "进宿舍怎么登记，忘带卡收费能用公交卡抵扣吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "进宿舍怎么登记，忘带卡能找朋友代付钱吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "忘带卡进宿舍可以分期付钱吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "忘带卡进宿舍要钱吗，退款渠道",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "进宿舍怎么登记，忘带卡要钱吗，银行卡支付",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "忘带卡进宿舍怎么登记还能开收费凭证吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "没带卡进寝室要收费吗，能否开电子发票",
+    "expectedItems": [],
+    "expectedState": "need"
+  }
+]
