@@ -198,6 +198,54 @@ test('reviewed lookups select usable paragraphs and ambiguous shared aliases ask
   assert.equal(c.run("decide('寝室一直有人吵，怎么处理比较好？').citations[0]"),'SYN-N/answer:0');
 });
 
+test('colloquial dorm fees and split visitor registration use the requested rules', () => {
+  const c = searchApp();
+  c.run(`
+    const dorm=makeItem('FAQ-008','宿舍未带卡登记及收费规则','宿舍岗亭核验学生身份，登记后方可放行。');
+    dorm.answer.push({text:'收费规则：前6次免费，第7次每次20元。'});
+    const visitors=makeItem('FAQ-136','学生访客政策与团体参观','禁止拆分登记：学生不得将团体拆分为个人登记。');
+    const booking=makeItem('SYN-VISIT','访客预约','亲友来访需登记。');
+    BANK=makeBank(dorm, booking, visitors);
+    const decide = q => qaDecide(q, qaEvidence(q));
+  `);
+  for (const [q, expected] of [
+    ['忘带卡进宿舍要钱吗','FAQ-008/answer:1'],
+    ['寝室门口没带卡，要不要交钱？','FAQ-008/answer:1'],
+    ['进宿舍卡没带会扣钱吗','FAQ-008/answer:1'],
+    ['四名访客拆成几组分别登记可以吗','FAQ-136/answer:0'],
+    ['我有4位客人来参观，能分成两拨登记吗','FAQ-136/answer:0'],
+    ['把五位亲友拆开预约能行吗','FAQ-136/answer:0'],
+    ['四名来访者可以各自用名额分开报备吗','FAQ-136/answer:0']
+  ]) {
+    const query = JSON.stringify(q);
+    const result = c.run(`decide(${query})`);
+    assert.equal(result.state,'grounded',q);
+    assert.equal(result.citations?.join(','),expected,q);
+    for (const mode of ['fwd','rev']) assert.equal(c.run(`searchRun(${query},'${mode}')[0]?.item.id`),expected.split('/')[0],q);
+  }
+  const combined = '学生卡没带，进寝室怎么登记，还收费吗？';
+  assert.equal(c.run(`decide(${JSON.stringify(combined)}).citations?.join(',')`),'FAQ-008/answer:0,FAQ-008/answer:1');
+  for (const q of ['教职工能把访客拆成几组分别登记吗','没带卡进寝室要收钱吗，可以拿公交卡抵扣吗','把四名访客分组预约可以吗，能用地铁月票抵扣吗']) {
+    const result = c.run(`decide(${JSON.stringify(q)})`);
+    assert.equal(result.state,'need',q);
+    assert(result.clarify,q);
+  }
+  assert.equal(c.run("searchFocusedRule('两名访客能分别登记吗')"),null);
+  c.run('dorm.answer.pop(); BANK=makeBank(dorm);');
+  assert.equal(c.run(`decide(${JSON.stringify(combined)}).state`),'need');
+});
+
+test('an exact reviewed phrasing is visible in either ordinary search direction', () => {
+  const c = searchApp();
+  c.run(`
+    const approved=makeItem('SYN-APPROVED','服务台业务','向服务台申请延长借用时间。');
+    approved.phrasings=['用完能晚点还吗'];
+    const unrelated=makeItem('SYN-OTHER','晚点还物品','用完能晚点还吗？以下是展厅的展品说明。');
+    BANK=makeBank(unrelated, approved);
+  `);
+  for (const mode of ['fwd','rev']) assert.equal(c.run(`searchRun('请问，用完能晚点还吗？','${mode}')[0]?.item.id`),'SYN-APPROVED');
+});
+
 test('lost-card fee-count questions require the matching card report status', () => {
   const c = searchApp();
   c.run(`

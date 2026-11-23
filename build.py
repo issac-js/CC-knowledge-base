@@ -116,7 +116,10 @@ def main():
     if len(raw)>8*1024*1024:
         raise SystemExit('题库还原后的JSON超过8MB，请先精简重复题，不能只检查压缩体积')
     if args.compress:
-        payload = base64.b64encode(gzip.compress(raw, 9, mtime=0)).decode('ascii')
+        compressed = bytearray(gzip.compress(raw, 9, mtime=0))
+        # Some Python/zlib versions use a platform-specific gzip OS byte.
+        compressed[9] = 255
+        payload = base64.b64encode(compressed).decode('ascii')
         bank_enc = 'gzip-base64'
     else:
         payload = raw.decode('utf-8').replace('</', '<\\/')

@@ -144,11 +144,16 @@ function searchSharedPhrase(query) {
   return { ids, primary: SEARCH_SHARED_PHRASE_PRIMARY.get([...ids].sort().join('/')) };
 }
 
-function searchPreferSharedPhrase(query, rows) {
-  const shared = searchSharedPhrase(query);
-  if (!shared) return rows;
-  const priority = row => row.item.id === shared.primary ? 2 : Number(shared.ids.has(row.item.id));
-  return [...rows].sort((a, b) => priority(b) - priority(a));
+function searchPreferReviewedPhrasing(query, rows) {
+  const index = buildIndex();
+  const ids = index.phraseOwners.get(searchPhraseKey(query));
+  if (!ids) return rows;
+  const primary = ids.size > 1 ? searchSharedPhrase(query)?.primary : [...ids][0];
+  const found = new Map(rows.map(row => [row.item.id, row]));
+  const reviewed = index.docs.filter(doc => ids.has(doc.item.id)).map(({item, fields}) =>
+    found.get(item.id) || { item, fields, best: { f: 'phrasings' }, score: 0 });
+  reviewed.sort((a, b) => Number(b.item.id === primary) - Number(a.item.id === primary) || b.score - a.score);
+  return [...reviewed, ...rows.filter(row => !ids.has(row.item.id))].slice(0, 20);
 }
 
 function exactRows(q, W, numeric = false) {
@@ -249,7 +254,7 @@ function searchAliases(q) {
   const add = (key, pattern) => { if (pattern.test(text)) aliases.push(key); };
   const card = /校园卡|学生卡|学生证|身份卡/.test(text);
   const found = /捡到|拾到|拾获|捡了|拾得|捡着/.test(text);
-  const dormNoCard = /宿舍|寝室/.test(text) && /(?:未带|没带|没拿|忘(?:了|记)?带).{0,4}卡/.test(text);
+  const dormNoCard = DORM_SCOPE.test(text) && OMITTED_CARD.test(text);
   if (dormNoCard) aliases.push('宿舍 未带卡');
   else if (card && /自助(?:智能)?(?:服务)?机/.test(text)) aliases.push('校园卡自助智能服务机');
   else if (card && found) aliases.push('遗失校园卡');
@@ -328,6 +333,43 @@ function entryFactRule(titlePattern, sourcePattern, missing, extra = {}) {
   };
 }
 
+const DORM_SCOPE = /宿舍|寝室/u;
+const OMITTED_CARD = /(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带).{0,4}卡|卡(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带)|(?:门禁|进).{0,4}没卡|没卡.{0,4}怎么进/u;
+const DORM_FEE_REQUEST = /收费|扣费|罚款|免费|费用|多少钱|(?:要|交|付|收|扣|花)钱/u;
+const DORM_ENTRY_REQUEST = /(?:怎么|如何|怎样)(?:进|登记)|还能进|能不能进|能进去|放行|登记|手续/u;
+const DORM_FEE_SOURCE = /(?:收费规则|免费).{0,55}(?:\d+\s*元|收费)/u;
+const DORM_ENTRY_SOURCE = /身份.{0,25}(?:登记|放行)/u;
+
+function dormCardLookupRule(text) {
+  if (!DORM_SCOPE.test(text) || !OMITTED_CARD.test(text) || /挂失|被盗|丢失|借卡|代刷|审批/u.test(text)) return null;
+  const fee = DORM_FEE_REQUEST.test(text), entry = DORM_ENTRY_REQUEST.test(text);
+  if (!fee && !entry) return null;
+  const required = [entry && DORM_ENTRY_SOURCE, fee && DORM_FEE_SOURCE].filter(Boolean);
+  return entryFactRule(/宿舍.{0,6}未带卡/u, fee && entry ? /收费规则|免费|身份/u : required[0],
+    '资料里没有找到宿舍未带卡的对应规则。', {
+      required,
+      supportsClause(part, passages) {
+        const clause = norm(part);
+        if (/^(?:这次|那|接着|还|会|需要|要不要|要|用不用|用|会不会)*(?:收费|扣费|罚款|交钱|付钱|收钱|扣钱|花钱|钱|多少钱|免费)(?:吗|呢)?$/u.test(clause))
+          return passages.some(p => DORM_FEE_SOURCE.test(p.text));
+        if (/^(?:(?:进|到|回)?(?:宿舍|寝室)(?:楼)?)?(?:怎么|如何|怎样)(?:进去?|登记)(?:吗|呢)?$/u.test(clause))
+          return passages.some(p => DORM_ENTRY_SOURCE.test(p.text));
+        return false;
+      }
+    });
+}
+
+function groupVisitSplitRule(text) {
+  const visitor = /访客|来访|客人|亲友|参观|访校|团体/u.test(text);
+  const split = /拆分|拆开|拆成|分组|分成.{0,6}(?:组|拨|批)|借.{0,12}名额/u.test(text);
+  const group = /团体|多人|学生|超过\s*(?:3|三)|(?:[4-9]|\d{2,}|[四五六七八九十多])\s*(?:个|位|名|人)|(?:访客|来访者|客人|亲友)有?\s*(?:[4-9]|\d{2,}|[四五六七八九十多])/u.test(text);
+  if (!visitor || !(split || (group && /分开.{0,3}(?:约|登记|报备)|分别.{0,3}(?:登记|预约|报备)|各自.{0,8}名额/u.test(text)))) return null;
+  const clarify = /教职工|教师|老师|校友|员工/u.test(text)
+    ? '资料里找到的是学生访客拆分登记的规定。请确认负责登记的是学生还是其他身份。' : '';
+  return entryFactRule(/访客.{0,10}团体参观/u, /拆分.{0,8}(?:登记|团体)|团体.{0,12}拆分/u,
+    '资料里没有找到学生访客拆分登记的规定。', { clarify });
+}
+
 function practicalLookupRule(text) {
   if (/居住证/u.test(text) && /续期|续签|续证|续办|更新/u.test(text)
       && !/材料|凭证|身份证|链接|网址|电话|地址|费用|收费|多久|提前|几天/u.test(text)) {
@@ -337,20 +379,8 @@ function practicalLookupRule(text) {
       expired ? /过期.{0,24}(?:失效|重新)/u : /(?:到期前|有效期).{0,18}(?:续期|续证)/u,
       '资料里没有找到能核对的居住证续期说明。');
   }
-  if (/学生|团体|多人/u.test(text) && /访客|参观|团体/u.test(text) &&
-      /拆分|分开约|分别登记|分开登记|借.{0,6}名额/u.test(text)) {
-    return entryFactRule(/访客.{0,10}团体参观/u, /拆分.{0,8}(?:登记|团体)|团体.{0,12}拆分/u,
-      '资料里没有找到学生访客拆分登记的规定。');
-  }
-  if (/宿舍|寝室/u.test(text) && /(?:未带|没带|没拿|忘(?:了|记)?带).{0,4}卡|(?:门禁|进).{0,4}没卡|没卡.{0,4}怎么进/u.test(text)
-      && !/挂失|被盗|丢失|借卡|代刷|审批/u.test(text)) {
-    const fee = /收费|扣费|多少钱|免费/u.test(text);
-    if (fee || /怎么进|如何进|放行|登记|手续/u.test(text)) {
-      return entryFactRule(/宿舍.{0,6}未带卡/u,
-        fee ? /(?:收费规则|免费).{0,55}(?:\d+\s*元|收费)/u : /身份.{0,25}(?:登记|放行)/u,
-        '资料里没有找到宿舍未带卡的对应规则。');
-    }
-  }
+  const lookup = groupVisitSplitRule(text) || dormCardLookupRule(text);
+  if (lookup) return lookup;
   if (/宿舍|室友|寝室/u.test(text) && /噪音|太吵|很吵|一直(?:有人)?吵|扰民/u.test(text)) {
     return entryFactRule(/宿舍.{0,6}噪音/u, /处置顺序|第一次.{0,12}(?:劝|提醒)|了解噪音.{0,45}提醒/u,
       '资料里没有找到宿舍噪音的处理方式。');
@@ -500,7 +530,7 @@ function searchRun(q, mode, aliases = searchAliases(q)) {
   if (exactId) return [{ item: exactId.item, fields: exactId.fields, score: 100, best: { f: 'question' } }];
   const focused = searchFocusedRule(query);
   const original = searchLexical(query, mode);
-  const finish = rows => focused ? searchFocusRows(focused, rows) : searchPreferSharedPhrase(query, rows);
+  const finish = rows => focused ? searchFocusRows(focused, rows) : searchPreferReviewedPhrasing(query, rows);
   if (!aliases.length || original[0]?.item.title.includes(query)) return finish(original);
   const merged = new Map();
   const add = (rows, weight) => rows.forEach((row, rank) => {

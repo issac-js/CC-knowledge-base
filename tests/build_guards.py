@@ -156,6 +156,7 @@ class BuildGuards(unittest.TestCase):
         import re,base64
         encoded=re.search(rb'<script id="bank-data"[^>]*>(.*?)</script>',initial,re.S)[1]
         self.assertEqual(base64.b64decode(encoded)[4:8],bytes(4))
+        self.assertEqual(base64.b64decode(encoded)[9],255)
         second=self.run_build('--compress');self.assertEqual(second.returncode,0,second.stderr)
         self.assertEqual(initial,(self.stage/'dist/index.html').read_bytes())
         huge=dict(self.synthetic);huge['padding']='x'*(9*1024*1024)

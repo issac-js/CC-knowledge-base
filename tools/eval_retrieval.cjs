@@ -3,14 +3,18 @@ const fs = require('node:fs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 async function main() {
-  const [casePath, ...htmlPaths] = process.argv.slice(2);
-  if (!casePath || !htmlPaths.length) throw new Error('Usage: node tools/eval_retrieval.cjs cases.json baseline.html candidate.html');
+  const args = process.argv.slice(2);
+  const strict = args[0] === '--strict';
+  const [casePath, ...htmlPaths] = strict ? args.slice(1) : args;
+  if (!casePath || !htmlPaths.length) throw new Error('Usage: node tools/eval_retrieval.cjs [--strict] cases.json baseline.html candidate.html');
+  const validRef = ref => typeof ref === 'string' && /^.+\/(?:answer|steps|special):\d+$/u.test(ref);
+  const validRefs = refs => Array.isArray(refs) && refs.every(validRef);
   const cases = JSON.parse(fs.readFileSync(casePath, 'utf8'));
   if (!Array.isArray(cases) || !cases.length || cases.some(c =>
     typeof c.question !== 'string' || !c.question.trim() || !Array.isArray(c.expectedItems) ||
     c.expectedItems.some(id => typeof id !== 'string')
-    || (c.requiredRefs !== undefined && (!Array.isArray(c.requiredRefs)
-      || c.requiredRefs.some(ref => typeof ref !== 'string' || !/^.+\/(?:answer|steps|special):\d+$/u.test(ref))))
+    || (c.requiredRefs !== undefined && !validRefs(c.requiredRefs))
+    || (c.requiredLocalCitations !== undefined && !validRefs(c.requiredLocalCitations))
     || (c.expectedState !== undefined && !['grounded', 'need', 'none'].includes(c.expectedState)))) {
     throw new Error('Each case needs a question and expectedItems. requiredRefs and expectedState are optional.');
   }
@@ -18,7 +22,7 @@ async function main() {
     executablePath: process.env.CHROMIUM_PATH || undefined, headless: true, args: ['--no-sandbox']
   });
   try {
-    for (const path of htmlPaths) {
+    for (const [buildIndex, path] of htmlPaths.entries()) {
       const context = await browser.newContext();
       try {
         const html = fs.readFileSync(path, 'utf8');
@@ -28,16 +32,30 @@ async function main() {
         const page = await context.newPage();
         await page.goto(url);
         await page.locator('[data-act="gotoPractice"]').first().waitFor();
-        const report = await page.evaluate(input => {
+        const report = await page.evaluate(({input, gate}) => {
           const newCount = () => ({ first: 0, top3: 0 });
           const out = { version: APP_VERSION, items: BANK.items.length, answerable: 0, unanswerable: 0,
             forward: newCount(), reverse: newCount(), qaEvidence: newCount(),
             falseGrounded: 0, wrongTopGrounded: 0, noAnswer: 0, insufficient: 0,
             casesWithExpectedState: 0, expectedStateMatched: 0,
             casesWithRequiredRefs: 0, allRequiredRefsFound: 0, groundedMissingRequiredRefs: 0 };
-          for (const c of input) {
+          const failures = [];
+          for (const [caseIndex, c] of input.entries()) {
             const rawEvidence = qaEvidence(c.question);
             const decision = qaDecide(c.question, rawEvidence);
+            const found = new Set(decision.evidence.map(qaEvidenceKey));
+            const missing = (c.requiredRefs || []).filter(ref => !found.has(ref));
+            if (gate) {
+              const issues = [];
+              if (c.expectedState && c.expectedState !== decision.state) issues.push('state');
+              if (decision.state === 'grounded' && !c.expectedItems.includes(decision.evidence[0]?.itemId)) issues.push('lead');
+              if (missing.length) issues.push('requiredRefs');
+              const missingCitations = (c.requiredLocalCitations || []).filter(ref =>
+                !decision.localOnly || !decision.answer || !decision.citations?.includes(ref));
+              if (missingCitations.length) issues.push('requiredLocalCitations');
+              if (issues.length) failures.push({ case: caseIndex + 1, issues, state: decision.state,
+                lead: decision.evidence[0] ? qaEvidenceKey(decision.evidence[0]) : null, missing, missingCitations });
+            }
             if (c.expectedState) {
               out.casesWithExpectedState++;
               if (decision.state === c.expectedState) out.expectedStateMatched++;
@@ -61,14 +79,17 @@ async function main() {
             top('qaEvidence', rawEvidence.map(e => e.itemId));
             if (c.requiredRefs?.length) {
               out.casesWithRequiredRefs++;
-              const found = new Set(decision.evidence.map(e => `${e.itemId}/${e.pointId}`));
-              if (c.requiredRefs.every(id => found.has(id))) out.allRequiredRefsFound++;
+              if (!missing.length) out.allRequiredRefsFound++;
               else if (decision.state === 'grounded') out.groundedMissingRequiredRefs++;
             }
           }
-          return out;
-        }, cases);
-        console.log(JSON.stringify(report));
+          return { out, failures };
+        }, { input: cases, gate: strict && buildIndex === htmlPaths.length - 1 });
+        console.log(JSON.stringify(report.out));
+        if (report.failures.length) {
+          console.error(JSON.stringify({ blockingCases: report.failures }));
+          process.exitCode = 1;
+        }
       } finally {
         await context.close();
       }

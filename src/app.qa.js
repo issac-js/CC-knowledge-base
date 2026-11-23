@@ -413,6 +413,7 @@ function qaMissingQueryClause(question, evidence, focused) {
     if (!asks.test(part)) return false;
     if ((focused?.recording || focused?.scopedRecording) &&
         /^(?:那)?(?:流程|手续|步骤)(?:怎么走|怎么做|是什么|有哪些)(?:吗|呢)?$/u.test(part)) return false;
+    if (focused?.supportsClause?.(part, primary)) return false;
     const rule = focused && searchFocusedRule(part);
     if (rule && primary.some(e => rule.rank(e.text, e.title || ''))) return false;
     const requirement = norm(part.replace(/^(?:这项服务|这个|这种情况|那|还|也|同时|是否|能否|是否能|可以|能|要|需要)+/u, '')
@@ -542,7 +543,10 @@ function qaEvidence(question, rewrittenTerms = []) {
     || (preferred ? Number(b.strong) - Number(a.strong) : 0) || b.score - a.score);
   if (focused) {
     const eligible = focused.bestOnly ? scored.filter(p => p.focusRank === scored[0]?.focusRank) : scored;
-    return qaPickEvidence(eligible, query);
+    if (!focused.required) return qaPickEvidence(eligible, query);
+    const sources = qaFocusedSources(focused, eligible);
+    const included = new Set(sources.filter(Boolean).map(qaEvidenceKey));
+    return [...sources.filter(Boolean), ...qaPickEvidence(eligible, query).filter(p => !included.has(qaEvidenceKey(p)))].slice(0, QA_CFG.maxEvidence);
   }
   if (!explicitId) qaFollowReference(scored);
   return qaSupplementEvidence(qaPickEvidence(scored, query), terms, query, purpose);
@@ -556,6 +560,10 @@ function qaFollowReference(scored) {
   const index = scored.findIndex(p => p.itemId.toLowerCase() === reference.toLowerCase()
     && p.itemId !== first.itemId && p.strong && p.score >= first.score * 0.65);
   if (index > 0) scored.unshift(scored.splice(index, 1)[0]);
+}
+
+function qaFocusedSources(rule, evidence) {
+  return rule.required.map(check => evidence.find(p => p.itemId === evidence[0]?.itemId && check.test(p.text)));
 }
 
 function qaPickEvidence(scored, question) {
@@ -818,6 +826,10 @@ function qaDecide(q, evidence) {
     return { state: 'need', evidence: [], clarify: focused.missing };
   }
   if (focused?.clarify) return { state: 'need', evidence, clarify: focused.clarify };
+  const required = focused?.required ? qaFocusedSources(focused, evidence) : null;
+  if (required?.some(p => !p)) {
+    return { state: 'need', evidence, clarify: '找到了相关条款，但还缺少你问到的另一部分依据。可以分开查登记方式和收费标准。' };
+  }
   const shared = !focused && searchSharedPhrase(q);
   if (shared && !shared.primary) {
     const titles = [...shared.ids].map(id => itemById(id)?.title).filter(Boolean);
@@ -835,7 +847,11 @@ function qaDecide(q, evidence) {
     return { state: 'grounded', evidence: boosted, localOnly: boost.localOnly, answer: boost.answer || '', citations: boost.answer ? refs : [] };
   }
   if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence.filter(e => !e.supporting))) return { state: 'need', evidence, ask: QA_CONDITION.test(q) };
-  if (focused?.excerpt) return { state: 'grounded', evidence, localOnly: true, answer: top.text, citations: [qaEvidenceKey(top)] };
+  if (focused?.excerpt) {
+    const sources = [...new Set(required || [top])];
+    return { state: 'grounded', evidence, localOnly: true,
+      answer: sources.map(p => p.text).join('\n'), citations: sources.map(qaEvidenceKey) };
+  }
   // 仅靠人工问法成立时，原文本身就是答案：交给模型反而会被判“资料不足”，直接展示原文
   if (top.phraseOnly) return { state: 'grounded', evidence, localOnly: true };
   return { state: 'grounded', evidence };

@@ -1,0 +1,16 @@
+[
+  {
+    "question": "忘带卡进宿舍要钱吗",
+    "expectedItems": ["FAQ-008"],
+    "expectedState": "grounded",
+    "requiredRefs": ["FAQ-008/answer:1"],
+    "requiredLocalCitations": ["FAQ-008/answer:1"]
+  },
+  {
+    "question": "四名访客拆成几组分别登记可以吗",
+    "expectedItems": ["FAQ-136"],
+    "expectedState": "grounded",
+    "requiredRefs": ["FAQ-136/answer:3"],
+    "requiredLocalCitations": ["FAQ-136/answer:3"]
+  }
+]
