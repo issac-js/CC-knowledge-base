@@ -352,7 +352,15 @@ const QA_FACT_CHECKS = [
   { asks: /赔偿.{0,6}(?:减多少|减少多少|减几成)/,
     supports: /法院裁量|酌情|幅度.{0,10}(?:确定|认定)|\d\s*(?:%|％|成|倍)/ },
   { asks: /(?:怎么|如何|怎样).{0,6}(?:填|写).{0,4}(?:事由|理由|原因)/,
-    supports: /事由|理由|原因|\bmemo\b/i }
+    supports: /事由|理由|原因|\bmemo\b/i },
+  { asks: /(?:住宿|宿舍|寝室).*(?:报销|退款|开(?:电子)?发票|分期(?:付|交)|延期缴费)/u,
+    supports: /(?:未带|没带|忘带).{0,30}(?:报销|退款|开(?:电子)?发票|分期付款|延期缴费)/u },
+  { asks: /停车场.*电子发票/u,
+    supports: /(?:申请|开具|领取|下载).{0,12}电子发票|电子发票.{0,12}(?:申请|开具|下载)/u },
+  { asks: /教学楼.*(?:没带|未带|忘带).*(?:登记|缴费|收费)|(?:没带|未带|忘带).*教学楼.*(?:缴费|收费)/u,
+    supports: /教学楼.{0,28}(?:未带|没带|忘带).{0,24}(?:缴费|收费)|(?:未带|没带|忘带).{0,24}教学楼.{0,24}(?:缴费|收费)/u },
+  { asks: /校友(?=.*(?:家属|亲友))(?=.*(?:多少|几个|几位|几名|最多))/u,
+    supports: /校友.{0,28}(?:限|可带|最多|不超过).{0,16}(?:家属|亲友)/u }
 ];
 
 function qaRequestedFacts(question) {
@@ -363,6 +371,9 @@ function qaRequestedFacts(question) {
 
 function qaMissingFact(question, evidence) {
   const texts = evidence.filter(e => e.itemId === evidence[0]?.itemId).map(e => e.text);
+  if (/班车|接驳车|校车/u.test(question) && /(?:实时|现在|目前|今天|还有).{0,12}(?:空座|余位|剩余座位)|(?:空座|余位|剩余座位).{0,12}(?:实时|多少|还有)/u.test(question)) {
+    return '知识库只有已收录的班车资料，无法核对实时剩余座位。请以当前班车服务信息为准。';
+  }
   if (qaFutureCountRequests(question).some(forecast => !texts.some(text => qaHasCountForecast(text, forecast)))) {
     return '资料里没有找到这段时间的实际人数或业务量预测。需要核对人数时，也要确认数字对应的是你问的那类人。';
   }
@@ -730,6 +741,7 @@ function qaHasCustomKey() {
 function qaMessages(question, evidence) {
   const system = '你是业务知识库检索助手。只能依据给出的段落回答。'
     + '回答应包括简短结论以及会改变结论的条件、时限和例外。'
+    + '涉及金额、免费或扣费时，逐句引用来源原文，保留同一句中的适用对象、次数和条件。'
     + '末行写「引用：」和用到的完整段落标识，例如 ITEM-001/answer:0，ITEM-002/special:1。'
     + '证据不足、冲突或缺少必要事实时，只输出「知识库没有明确答案」。';
   const context = evidence.map(e => `[${qaEvidenceKey(e)}] ${e.text}`).join('\n');
@@ -869,30 +881,25 @@ function qaDeclaresNoAnswer(text) {
   return QA_DECLINE_ANSWER.test(lead);
 }
 
-// Compare explicit yuan figures only. A range must also appear as a range in
-// one cited source. This check does not verify how the amount applies.
-function qaYuanClaims(text) {
-  const normalized = String(text || '').normalize('NFKC').replace(/[*_`]/gu, '');
-  const claims = new Set();
+// 金额和适用条件一起核对。只统一数字格式、货币写法、区间符号及常见排版。
+function qaMoneySentences(text) {
   const number = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
-  const amount = `(${number})\\s*([千万元亿]?)`;
+  const amount = `(${number})\\s*([千万亿元]?)`;
   const range = `${amount}(?:\\s*[-–—~至到]\\s*${amount})?`;
   const scale = { 千: 1e3, 万: 1e4, 亿: 1e8 };
+  const money = new RegExp(`(?<![\\d.])((?:¥|人民币)\\s*)?${range}(元)?`, 'gu');
   const value = (digits, unit) => Number(digits.replaceAll(',', '')) * (scale[unit] || 1);
-  const suffix = new RegExp(`(?<![\\d.])${range}\\s*元`, 'gu');
-  const prefix = new RegExp(`(?:¥|人民币)\\s*${range}(?![\\d.,]|\\s*[千万元亿])`, 'gu');
-  for (const pattern of [suffix, prefix]) {
-    for (const [, first, unit, last, lastUnit] of normalized.matchAll(pattern)) {
-      const lower = value(first, unit || lastUnit);
-      claims.add(String(lower));
-      if (last) {
-        const upper = value(last, lastUnit || '元');
-        claims.add(String(upper));
-        claims.add(`${lower}–${upper}`);
-      }
-    }
-  }
-  return claims;
+  return String(text || '').normalize('NFKC').replace(/[*_`]/gu, '')
+    .replace(/(?:\r?\n)+/gu, ' ')
+    .split(/[。!?;！？；]/u)
+    .map(clause => clause.replace(/^\s*(?:[-•>]+|\d+[.)、])\s+/u, '')
+      .replace(money, (original, prefix, start, startUnit, end, endUnit, suffix) => {
+        if (!prefix && !suffix && (end ? endUnit : startUnit) !== '元') return original;
+        const first = value(start, startUnit || endUnit);
+        return end ? `${first}–${value(end, endUnit)}元` : `${first}元`;
+      })
+      .replace(/\s+/gu, '').replace(/^[「“"']|[」”"'.]+$/gu, ''))
+    .filter(clause => /[\d零〇一二两三四五六七八九十百千万亿点壹贰叁肆伍陆柒捌玖拾佰]+(?:元|圆|块钱)|(?:人民币|¥)[零〇一二两三四五六七八九十百千万亿]|收费|扣费|免费|押金|减免|免缴|不(?:收|扣)(?:费|款)/u.test(clause));
 }
 
 function qaParseModelAnswer(text, evidence) {
@@ -906,8 +913,8 @@ function qaParseModelAnswer(text, evidence) {
   const allowed = new Set(evidence.map(qaEvidenceKey));
   if (!ids.length || ids.some(id => !allowed.has(id))) return null;
   const cited = new Set(ids);
-  const yuan = evidence.filter(p => cited.has(qaEvidenceKey(p))).flatMap(p => [...qaYuanClaims(p.text)]);
-  if ([...qaYuanClaims(answer)].some(claim => !yuan.includes(claim))) return null;
+  const money = new Set(evidence.filter(p => cited.has(qaEvidenceKey(p))).flatMap(p => qaMoneySentences(p.text)));
+  if (qaMoneySentences(answer).some(claim => !money.has(claim))) return null;
   return { state: 'grounded', answer, citations: [...cited] };
 }
 
@@ -1031,7 +1038,7 @@ async function qaAnswerQuestion(question, seq, signal) {
     const parsed = qaParseModelAnswer(raw, decided.evidence);
     if (!parsed) {
       showLocal();
-      QA.error = '模型回复的引用或金额无法核对，以下为本地检索参考。';
+      QA.error = '模型回复的引用、金额或收费条件无法核对，以下为本地检索参考。';
     } else {
       const cited = new Set(parsed.citations);
       QA.result = { ...parsed, evidence: decided.evidence.filter(e => cited.has(qaEvidenceKey(e))), local: false };

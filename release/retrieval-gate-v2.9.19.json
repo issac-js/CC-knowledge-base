@@ -1,0 +1,307 @@
+[
+  {
+    "question": "忘带校园卡回宿舍要不要缴费",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:1"
+    ],
+    "requireTop3": true,
+    "requiredLocalCitations": [
+      "FAQ-008/answer:1"
+    ]
+  },
+  {
+    "question": "宿舍忘带卡的话，登记和收费规则分别是什么",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:0",
+      "FAQ-008/answer:1"
+    ],
+    "requireTop3": true,
+    "requiredLocalCitations": [
+      "FAQ-008/answer:0",
+      "FAQ-008/answer:1"
+    ]
+  },
+  {
+    "question": "忘带门禁卡回寝室第几次开始扣费",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:1"
+    ],
+    "requireTop3": true,
+    "requiredLocalCitations": [
+      "FAQ-008/answer:1"
+    ]
+  },
+  {
+    "question": "进宿舍忘带卡，到岗亭如何登记",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-008/answer:0"
+    ],
+    "requireTop3": true,
+    "requiredLocalCitations": [
+      "FAQ-008/answer:0"
+    ]
+  },
+  {
+    "question": "住宿忘带卡交的钱可以报销吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "宿舍未带卡登记后收费，能补开发票吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "宿舍忘带卡，能不能等下周再缴费",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "上海居住证有多长时效？到期没续还能怎么办",
+    "expectedItems": [
+      "FAQ-019"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-019/answer:2",
+      "FAQ-019/special:1"
+    ],
+    "requireTop3": true,
+    "requiredLocalCitations": [
+      "FAQ-019/answer:2",
+      "FAQ-019/special:1"
+    ]
+  },
+  {
+    "question": "居住证忘记续期已经作废，在线操作还是重新登记？",
+    "expectedItems": [
+      "FAQ-019"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-019/special:1"
+    ],
+    "requireTop3": true,
+    "requiredLocalCitations": [
+      "FAQ-019/special:1"
+    ]
+  },
+  {
+    "question": "搭校园班车把包落车里，联系谁问",
+    "expectedItems": [
+      "FAQ-114"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-114/steps:2"
+    ],
+    "requireTop3": true
+  },
+  {
+    "question": "华东师大校车上掉了钥匙，打哪个电话",
+    "expectedItems": [
+      "FAQ-114"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-114/answer:7"
+    ],
+    "requireTop3": true
+  },
+  {
+    "question": "没记住哪条班车，找遗失东西的电话",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "上海强生出租车上遗落东西，从哪里问",
+    "expectedItems": [
+      "FAQ-114"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-114/answer:8"
+    ],
+    "requireTop3": true
+  },
+  {
+    "question": "滴滴订单的失物招领怎么联系",
+    "expectedItems": [
+      "FAQ-114",
+      "FAQ-131"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true
+  },
+  {
+    "question": "大型活动有未成年参加，家长需要签什么",
+    "expectedItems": [
+      "FAQ-023"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-023/special:1"
+    ],
+    "requireTop3": true,
+    "requiredLocalCitations": [
+      "FAQ-023/special:1"
+    ]
+  },
+  {
+    "question": "来学校参观的孩子未满18岁，能由在校学生当监护人吗",
+    "expectedItems": [
+      "FAQ-136"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-136/special:1"
+    ],
+    "requireTop3": true
+  },
+  {
+    "question": "在教学楼没带卡临时登记要缴费吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "周边停车场账单从哪里申请电子发票",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "今天夜间班车实时空座还有多少",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "校友进学校最多可以一次带几个家属",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "浦南医院可以打狂犬疫苗吗",
+    "expectedItems": [
+      "FAQ-117"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-117/answer:7"
+    ],
+    "requireTop3": true
+  },
+  {
+    "question": "办上海居住证最少要先登记多久？证过期还能续吗？",
+    "expectedItems": [
+      "FAQ-019"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-019/answer:0",
+      "FAQ-019/answer:2",
+      "FAQ-019/special:1"
+    ],
+    "requireTop3": true,
+    "requiredLocalCitations": [
+      "FAQ-019/answer:0",
+      "FAQ-019/answer:2",
+      "FAQ-019/special:1"
+    ]
+  },
+  {
+    "question": "居住证过期了可以加急办理吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "出租车失物招领电话？",
+    "expectedItems": [
+      "FAQ-114"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-114/answer:8"
+    ],
+    "requireTop3": true,
+    "requiredLocalCitations": [
+      "FAQ-114/answer:8"
+    ]
+  },
+  {
+    "question": "大型活动未成年人参会需要带什么凭证",
+    "expectedItems": [
+      "FAQ-023"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-023/special:1"
+    ],
+    "requireTop3": true,
+    "requiredLocalCitations": [
+      "FAQ-023/special:1"
+    ]
+  },
+  {
+    "question": "毕业之后校园卡进门还能使用多久",
+    "expectedItems": [
+      "FAQ-082"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-082/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-082/answer:0"
+    ],
+    "requireTop3": true
+  },
+  {
+    "question": "走廊的烟雾报警器是不是要日常巡检",
+    "expectedItems": [
+      "FAQ-042"
+    ],
+    "expectedState": "grounded",
+    "requiredRefs": [
+      "FAQ-042/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-042/answer:1"
+    ],
+    "requireTop3": true
+  },
+  {
+    "question": "如何联系住宿楼的物业公司",
+    "expectedItems": [
+      "FAQ-116"
+    ],
+    "expectedState": "need",
+    "requireTop3": true
+  },
+  {
+    "question": "大四毕业生的门禁什么时候截止，延毕能按同样的日期吗？",
+    "expectedItems": [
+      "FAQ-082"
+    ],
+    "expectedState": "need",
+    "requiredRefs": [
+      "FAQ-082/answer:0",
+      "FAQ-082/special:0"
+    ],
+    "requireTop3": true
+  }
+]

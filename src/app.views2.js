@@ -335,7 +335,7 @@ function entryFactRule(titlePattern, sourcePattern, missing, extra = {}) {
 
 const DORM_SCOPE = /宿舍|寝室/u;
 const OMITTED_CARD = /(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带).{0,4}卡|卡(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带)|(?:门禁|进).{0,4}没卡|没卡.{0,4}怎么进/u;
-const DORM_FEE_REQUEST = /收费|扣费|罚款|免费|费用|多少钱|(?:要|交|付|收|扣|花)钱/u;
+const DORM_FEE_REQUEST = /收费|扣费|缴费|交费|罚款|免费|费用|多少钱|(?:要|交|付|收|扣|花)钱/u;
 const DORM_ENTRY_REQUEST = /(?:怎么|如何|怎样)(?:进|登记)|还能进|能不能进|能进去|放行|登记|手续/u;
 const DORM_FEE_SOURCE = /(?:收费规则|免费).{0,55}(?:\d+\s*元|收费)/u;
 const DORM_ENTRY_SOURCE = /身份.{0,25}(?:登记|放行)/u;
@@ -345,7 +345,9 @@ const DORM_FEE_CLAUSE = /^(?:(?:要不要|要|会不会|会|是否|需要|需不
 const DORM_ENTRY_CLAUSE = /^(?:(?:怎么|如何|怎样)(?:进去?|登记|办理|放行)|(?:能|能不能|可以|是否可以)(?:进去?|放行)|(?:登记|放行)(?:的)?(?:流程|手续)(?:是什么|怎么走)?|(?:办理|登记)(?:什么|哪些)手续)(?:吗|么|呢)?$/u;
 
 function dormCardClause(part) {
-  let clause = norm(part.normalize('NFKC')).replace(/(?:谢谢|谢啦)$/u, '');
+  let clause = norm(part.normalize('NFKC')).replace(/缴费|交费/gu, '交钱')
+    .replace(/^(?:到|去)(?:宿舍|寝室)?(?:岗亭|值班台)/u, '')
+    .replace(/(?:谢谢|谢啦|的话|的情况下)$/u, '');
   // Strip only the known dorm/no-card context at the start of the question.
   // Any remaining operation must match the entire request, not just a fee word.
   while (DORM_CLAUSE_CONTEXT.test(clause)) clause = clause.replace(DORM_CLAUSE_CONTEXT, '');
@@ -357,6 +359,8 @@ function dormCardClause(part) {
 
 function dormCardParts(text) {
   return text.split(/[，,。；;？！?!\n]|以及|并且|然后|还有|另外|顺便问/u).flatMap(part => {
+    if (/^(?:那|这次)?登记(?:流程|方式)?和(?:收费|扣费)(?:规则|标准)?分别(?:是什么|怎么(?:办|查))(?:吗|呢)?$/u.test(norm(part)))
+      return ['登记流程', '收费规则'];
     for (const marker of part.matchAll(/还(?:要|需|能|可|会|收费)/gu)) {
       const prefix = part.slice(0, marker.index);
       const kind = dormCardClause(prefix);
@@ -408,8 +412,23 @@ function cardFailureChoiceRule(text) {
 }
 
 function shuttleLostPropertyRule(text) {
-  if (!/班车|接驳车|校车/u.test(text) || !/失物|遗失|丢(?:失|了)|落在/u.test(text) ||
-      !/联系|电话|找谁|招领|怎么处理/u.test(text)) return null;
+  const lost = /失物|遗失|遗落|丢(?:失|了)|落(?:在|了|车里|车上)|掉了/u.test(text);
+  if (!lost || !/联系|电话|找谁|招领|怎么处理|哪里问/u.test(text)) return null;
+  const taxi = /出租车|的士|网约车/u.test(text);
+  if (taxi && !/班车|接驳车|校车/u.test(text) && !/滴滴/u.test(text)) {
+    const company = text.match(/强生|大众|锦江|海博|巴士/u)?.[0];
+    return {
+      missing: '资料里没有找到这家出租车公司的失物联系方式。',
+      excerpt: true,
+      clarify: company || /失物招领|联系表/u.test(text) ? '' : '请补充出租车公司名称，或说明是否通过网约车平台叫车。',
+      rank(source) {
+        if (!/出租车.{0,8}失物/u.test(source)) return 0;
+        if (company) return source.includes(company) ? 2 : 0;
+        return /\d(?:[\d -]{5,})\d/u.test(source) ? 2 : 0;
+      }
+    };
+  }
+  if (!/班车|接驳车|校车/u.test(text)) return null;
   const isEastChina = /ECNU|华师大|华东师大/iu.test(text);
   const isDorm = /宿舍|璟耀|前滩/u.test(text);
   const route = isEastChina === isDorm ? null : isEastChina ? /ECNU|华师大|华东师大/iu : /前滩.{0,6}宿舍班车|宿舍班车/u;
@@ -424,17 +443,68 @@ function shuttleLostPropertyRule(text) {
   };
 }
 
+function residenceValidityRule(text) {
+  if (!/居住证/u.test(text) || !/续期|续签|续证|续办|更新|有效期|时效|过期|失效|作废|到期没续/u.test(text)) return null;
+  if (/材料|凭证|身份证|链接|网址|电话|地址|费用|收费|提前|几天/u.test(text)) return null;
+  const valid = /(?:有效期|时效).{0,6}(?:多久|多长|多少|几年)|(?:多久|多长).{0,4}(?:有效期|时效)|有效期.{0,4}是/u.test(text);
+  const expired = /过期|已(?:经)?到期|(?:已经|已)过(?:了)?有效期|有效期.{0,3}(?:已过|过了)|已(?:经)?(?:失效|作废)|(?:失效|作废)(?:了|后|还能)|到期.{0,4}(?:没续|未续)/u.test(text)
+    && !/没(?:有)?(?:过期|失效|作废)|未(?:过期|失效|作废)|还没到期|尚未到期/u.test(text);
+  const duration = /有效期.{0,10}\d+\s*(?:[年月天]|日)/u;
+  const after = /过期.{0,28}(?:失效|重新)/u;
+  const renew = /(?:到期前|有效期).{0,18}(?:续期|续证)/u;
+  const asksRegistration = part => /登记.{0,8}(?:多久|多长|几个月)|(?:多久|多长|几个月).{0,10}(?:才能|方可).{0,4}(?:办理|申领)/u.test(part);
+  const registration = /居住登记满\d+个月.{0,10}(?:申领|办理)/u;
+  const firstApplication = asksRegistration(text);
+  const required = [];
+  if (firstApplication) required.push(registration);
+  if (valid || (firstApplication && expired)) required.push(duration);
+  if (expired) required.push(after);
+  if (!required.length) required.push(renew);
+  const procedure = text.match(/加急|免预约|代办|代签|上门办|邮寄|补办费/u)?.[0];
+  if (procedure) required.push(new RegExp(procedure, 'u'));
+  return entryFactRule(/居住证.{0,8}办理/u, new RegExp(required.map(re=>re.source).join('|'), 'u'),
+    '资料里没有找到能核对的居住证有效期或后续办理说明。', {
+      required,
+      supportsClause(part, passages) {
+        if (asksRegistration(part)) return passages.some(p => registration.test(p.text));
+        if (/有效期|时效/u.test(part) && /多久|多长|多少|几年/u.test(part))
+          return passages.some(p => duration.test(p.text));
+        if (/过期|失效|作废|到期.{0,4}(?:没续|未续)/u.test(part) && /怎么办|怎么|如何|重新|还能/u.test(part))
+          return passages.some(p => after.test(p.text));
+        return false;
+      }
+    });
+}
+
 function practicalLookupRule(text) {
-  if (/居住证/u.test(text) && /续期|续签|续证|续办|更新/u.test(text)
-      && !/材料|凭证|身份证|链接|网址|电话|地址|费用|收费|多久|提前|几天/u.test(text)) {
-    const expired = /过期|已经到期|已到期|(?:已经|已)过(?:了)?有效期|有效期.{0,3}(?:已过|过了)|已(?:经)?失效|失效(?:了|后|还能)/u.test(text)
-      && !/没(?:有)?(?:过期|失效)|未(?:过期|失效)|还没到期|尚未到期/u.test(text);
-    return entryFactRule(/居住证.{0,8}办理/u,
-      expired ? /过期.{0,24}(?:失效|重新)/u : /(?:到期前|有效期).{0,18}(?:续期|续证)/u,
-      '资料里没有找到能核对的居住证续期说明。');
-  }
+  const resident = residenceValidityRule(text);
+  if (resident) return resident;
   const lookup = groupVisitSplitRule(text) || dormCardLookupRule(text) || cardFailureChoiceRule(text) || shuttleLostPropertyRule(text);
   if (lookup) return lookup;
+  if (/毕业/u.test(text) && /门禁|校园卡.{0,5}(?:进门|开门)|刷卡.{0,4}进/u.test(text)
+    && /多久|截止|到什么时间|什么时候|哪天|还能用/u.test(text)) {
+    const otherStatus = /硕士|研究生|博士|延毕/u.test(text);
+    const ordinary = /本科.{0,18}门禁权限.{0,10}\d+\s*月\s*\d+\s*日/u;
+    const exception = /延毕.{0,18}另行确认/u;
+    const refs = /延毕/u.test(text) ? [ordinary, exception] : [ordinary];
+    return entryFactRule(/毕业生.{0,6}门禁权限/u, new RegExp(refs.map(rule => rule.source).join('|'), 'u'),
+      '资料里没有找到毕业后校园卡门禁权限的截止说明。', {
+        required: refs,
+        clarify: otherStatus ? '现有条款写的是本科大四学生。请单独核对你的毕业类别和门禁期限。' : ''
+      });
+  }
+  if (/烟感|烟雾报警器/u.test(text) && /巡检|日常检查/u.test(text)) {
+    return entryFactRule(/消防安全管理.{0,14}巡检/u, /巡检.{0,35}烟感/u,
+      '资料里没有找到烟感是否纳入日常巡检的规定。');
+  }
+  if (/宿舍|住宿楼|学生公寓/u.test(text) && /物业/u.test(text) && SEARCH_CONTACT.test(text)) {
+    const namedSite = /璟耀/u.test(text);
+    return entryFactRule(/宿舍.{0,18}物业.{0,12}联系/u, /璟耀物业管理处.{0,30}(?:位置|地址)|(?:物业事务.{0,8}联系).{0,12}璟耀物业/u,
+      '资料里没有找到相符的宿舍物业联系方式。', {
+        bestOnly: true,
+        clarify: namedSite ? '' : '请补充宿舍楼名或地址，便于确认负责的物业。'
+      });
+  }
   if (/宿舍|室友|寝室/u.test(text) &&
       /噪音|噪声|太吵|很吵|一直(?:有人)?吵|扰民|(?:半夜|深夜|夜里|夜间|晚上).{0,10}(?:放歌|放音乐|喧哗)/u.test(text)) {
     return entryFactRule(/宿舍.{0,6}噪音/u, /处置顺序|第一次.{0,12}(?:劝|提醒)|了解噪音.{0,45}提醒/u,
@@ -515,6 +585,9 @@ function clinicFocusedRule(text) {
   const international = /国际生|国际学生|GeoBlue/iu.test(text) && CLINIC_LOCATION.test(text)
     && /就医|急诊|首选|哪儿|哪里|哪家|地址/u.test(text) && !/报销|理赔|保险费/u.test(text);
   if (!injury && !international && !(addresses.length && CLINIC_LOCATION.test(text))) return null;
+  const namedHospital = injury && text.trim().replace(/^(?:请问|我想问|在|去|到)\s*/u, '')
+    .match(/^([\p{Script=Han}]{2,12}?医院)/u)?.[1];
+  const institution = namedHospital && !/哪|什么|这家|那家|某家/u.test(namedHospital) ? namedHospital : '';
   const vaccine = injury && /疫苗|接种|打针/u.test(text);
   const district = injury || addresses.length
     ? clinicAreaText(text, addresses).match(CLINIC_DISTRICT)?.[0]
@@ -523,11 +596,12 @@ function clinicFocusedRule(text) {
   const phone = /电话|联系方式|怎么联系/u.test(text);
   return {
     bestOnly: true,
-    clarify: injury && !district && !addresses.length ? '资料中找到可核对的点位。你想查哪个区？' : '',
+    clarify: injury && !district && !addresses.length && !institution ? '资料中找到可核对的点位。你想查哪个区？' : '',
     missing: vaccine ? '资料里没有确认这个范围内的狂犬疫苗接种点。可补充区名或完整地址再查。'
       : '资料里没有找到与你问的地区、地址及门诊类型相符的记录。可补充区名或完整地址再查。',
     rank(source) {
       if (!CLINIC_LOCATION.test(source)) return 0;
+      if (institution && !source.includes(institution)) return 0;
       const points = clinicAddresses(source);
       if (addresses.length && !addresses.every(address => points.includes(address))) return 0;
       if (district && !clinicAreaText(source, points).includes(district)) return 0;
@@ -545,6 +619,11 @@ function searchFocusedRule(q) {
   const text = String(q || '').normalize('NFKC');
   const clinic = clinicFocusedRule(text);
   if (clinic) return clinic;
+  if (/活动/u.test(text) && SEARCH_MINOR.test(text)
+    && /签(?:什么|字|署)|确认书|同意书|(?:带|提供|提交|出示)什么(?:凭证|文件)/u.test(text)) {
+    return entryFactRule(/活动.{0,12}(?:申请|报备)/u, /未成年人入校确认书/u,
+      '资料里没有找到未成年人参加活动需要签署的文件。');
+  }
   if (SEARCH_MINOR.test(text) && SEARCH_VISIT.test(text)
     && /监护|陪同|大人|成年人|自己.{0,6}(?:进|来)|一个人|(?:如何|能否|能不能|可以).{0,5}(?:进校|入校|来校|参观)/u.test(text)) return VISITOR_GUARDIANSHIP;
   if (SEARCH_VIDEO.test(text) && SEARCH_REPAIR.test(text) && SEARCH_CONTACT.test(text)

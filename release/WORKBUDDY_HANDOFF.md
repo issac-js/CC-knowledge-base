@@ -1,6 +1,6 @@
-# WorkBuddy 交接 · v2.9.18
+# WorkBuddy 交接 · v2.9.19
 
-当前候选分支为 `fix/qa-fee-clause-grounding`。线上 v2.9.17 的重建基线是提交 `3555ec3`。以 [发布提示词](WORKBUDDY_PROMPT.md) 和 [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md) 为准。以下为历史记录。
+当前候选分支为 `fix/qa-question-evidence`。线上 v2.9.18 的源码基线为 `ed12944`，构建号为 `d006eea234ca5430`。以 [发布提示词](WORKBUDDY_PROMPT.md) 和 [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md) 为准。以下为历史记录。
 
 # WorkBuddy 交接（AI 问答候选 · 2026-11-20）
 

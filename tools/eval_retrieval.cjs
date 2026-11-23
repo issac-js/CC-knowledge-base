@@ -4,9 +4,12 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 async function main() {
   const args = process.argv.slice(2);
-  const strict = args[0] === '--strict';
-  const [casePath, ...htmlPaths] = strict ? args.slice(1) : args;
-  if (!casePath || !htmlPaths.length) throw new Error('Usage: node tools/eval_retrieval.cjs [--strict] cases.json baseline.html candidate.html');
+  const strict = args.includes('--strict');
+  const noRegression = args.includes('--no-regression');
+  const [casePath, ...htmlPaths] = args.filter(arg => arg !== '--strict' && arg !== '--no-regression');
+  if (!casePath || htmlPaths.length < (noRegression ? 2 : 1)) {
+    throw new Error('Usage: node tools/eval_retrieval.cjs [--strict] [--no-regression] cases.json baseline.html candidate.html');
+  }
   const validRef = ref => typeof ref === 'string' && /^.+\/(?:answer|steps|special):\d+$/u.test(ref);
   const validRefs = refs => Array.isArray(refs) && refs.every(validRef);
   const cases = JSON.parse(fs.readFileSync(casePath, 'utf8'));
@@ -15,12 +18,14 @@ async function main() {
     c.expectedItems.some(id => typeof id !== 'string')
     || (c.requiredRefs !== undefined && !validRefs(c.requiredRefs))
     || (c.requiredLocalCitations !== undefined && !validRefs(c.requiredLocalCitations))
+    || (c.requireTop3 !== undefined && (typeof c.requireTop3 !== 'boolean' || !c.expectedItems.length))
     || (c.expectedState !== undefined && !['grounded', 'need', 'none'].includes(c.expectedState)))) {
     throw new Error('Each case needs a question and expectedItems. requiredRefs and expectedState are optional.');
   }
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined, headless: true, args: ['--no-sandbox']
   });
+  let baseline;
   try {
     for (const [buildIndex, path] of htmlPaths.entries()) {
       const context = await browser.newContext();
@@ -49,6 +54,13 @@ async function main() {
               const issues = [];
               if (c.expectedState && c.expectedState !== decision.state) issues.push('state');
               if (decision.state === 'grounded' && !c.expectedItems.includes(decision.evidence[0]?.itemId)) issues.push('lead');
+              if (c.requireTop3) {
+                const containsExpected = ids => [...new Set(ids)].slice(0, 3).some(id => c.expectedItems.includes(id));
+                for (const mode of ['fwd', 'rev']) {
+                  if (!containsExpected(searchRun(c.question, mode).map(row => row.item.id))) issues.push(mode);
+                }
+                if (!containsExpected(rawEvidence.map(p => p.itemId))) issues.push('qaEvidence');
+              }
               if (missing.length) issues.push('requiredRefs');
               const missingCitations = (c.requiredLocalCitations || []).filter(ref =>
                 !decision.localOnly || !decision.answer || !decision.citations?.includes(ref));
@@ -86,6 +98,24 @@ async function main() {
           return { out, failures };
         }, { input: cases, gate: strict && buildIndex === htmlPaths.length - 1 });
         console.log(JSON.stringify(report.out));
+        if (noRegression && buildIndex === 0) baseline = report.out;
+        else if (noRegression && buildIndex === htmlPaths.length - 1) {
+          const candidate = report.out;
+          const regressions = [];
+          for (const group of ['forward', 'reverse', 'qaEvidence']) {
+            if (candidate[group].top3 < baseline[group].top3) regressions.push(group + '.top3');
+          }
+          for (const key of ['allRequiredRefsFound', 'expectedStateMatched']) {
+            if (candidate[key] < baseline[key]) regressions.push(key);
+          }
+          for (const key of ['falseGrounded', 'wrongTopGrounded', 'groundedMissingRequiredRefs']) {
+            if (candidate[key] > baseline[key]) regressions.push(key);
+          }
+          if (regressions.length) {
+            console.error(JSON.stringify({ regressions }));
+            process.exitCode = 1;
+          }
+        }
         if (report.failures.length) {
           console.error(JSON.stringify({ blockingCases: report.failures }));
           process.exitCode = 1;

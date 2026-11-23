@@ -228,6 +228,7 @@ const path = require('node:path');
     const model = await p.evaluate(async () => {
       const originalFetch = window.fetch;
       const originalAllowlist = QA_CFG.allowlistRequired;
+      const originalBank = BANK;
       const q = 'FAQ-001';
       const key = qaEvidenceKey(qaEvidence(q)[0]);
       const reply = async text => {
@@ -245,11 +246,25 @@ const path = require('node:path');
         const showsDeclinedAnswer = !!document.querySelector('.qa-answer');
         const unsupportedAmount = await reply(`此项收费987654321元。\n引用：${key}`);
         const valid = await reply(`一段合成回复\n引用：${key}`);
+        const candidateCount = qaEvidence(q).length;
+        const visibleCites = document.querySelectorAll('.qa-ev-list .cited').length;
+        const visibleEvidence = document.querySelectorAll('.qa-ev-list li').length;
+        const item = structuredClone(BANK.items.find(item => item.id === q));
+        item.answer = [{ text: '前6次免费；第7次每次收费20元。' }];
+        item.steps = [];
+        item.special = [];
+        BANK = { ...BANK, items: [item] };
+        SIDX = null;
+        qaReset();
+        const wrongCondition = await reply(`第1次每次收费20元。\n引用：${q}/answer:0`);
+        const wrongChineseAmount = await reply(`第7次每次收费九十九元。\n引用：${q}/answer:0`);
+        const accurateFee = await reply(`前6次免费；第7次每次收费20元。\n引用：${q}/answer:0`);
         return { unsupported, ambiguous, declined, showsDeclinedAnswer, unsupportedAmount, valid, key,
-          candidateCount: qaEvidence(q).length,
-          visibleCites: document.querySelectorAll('.qa-ev-list .cited').length,
-          visibleEvidence: document.querySelectorAll('.qa-ev-list li').length };
+          candidateCount, visibleCites, visibleEvidence, wrongCondition, wrongChineseAmount, accurateFee };
       } finally {
+        BANK = originalBank;
+        SIDX = null;
+        qaReset();
         window.fetch = originalFetch;
         QA_CFG.allowlistRequired = originalAllowlist;
         qaClearApiKey();
@@ -262,6 +277,12 @@ const path = require('node:path');
     assert.equal(model.showsDeclinedAnswer, false);
     assert.equal(model.unsupportedAmount.mode, 'local');
     assert.equal(model.unsupportedAmount.answer, '');
+    assert.equal(model.wrongCondition.mode, 'local');
+    assert.equal(model.wrongCondition.answer, '');
+    assert.equal(model.wrongChineseAmount.mode, 'local');
+    assert.equal(model.wrongChineseAmount.answer, '');
+    assert.deepEqual(model.accurateFee, { mode: 'model', state: 'grounded',
+      answer: '前6次免费；第7次每次收费20元。', cited: ['FAQ-001/answer:0'] });
     assert.equal(model.valid.mode, 'model');
     assert.equal(model.valid.answer, '一段合成回复');
     assert.deepEqual(model.valid.cited, [model.key]);

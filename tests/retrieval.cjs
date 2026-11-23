@@ -424,19 +424,20 @@ test('citation parser and renderer identify the item and paragraph together', ()
   assert.equal(c.run(`qaParseModelAnswer('知识库没有明确答案。',used).state`), 'none');
 });
 
-test('explicit yuan values and ranges must be in the cited paragraphs', () => {
+test('money and its applicable conditions must be quoted from cited paragraphs', () => {
   const c = searchApp();
   c.run(`
     const money=[
-      {itemId:'SYN-01',pointId:'answer:0',text:'活动收费为20元。申请费为50–200元。押金为人民币1万元。'},
+      {itemId:'SYN-01',pointId:'answer:0',text:'活动收费为20元。申请费为50–200元。押金为人民币1万元。前6次免费；第7次每次收费20元。'},
       {itemId:'SYN-02',pointId:'answer:0',text:'另一项服务收费99元。'}
     ];
     const parse = answer => qaParseModelAnswer(answer+'\\n引用：SYN-01/answer:0',money);
   `);
-  for (const answer of ['收费为 **２０ 元**。','收费为¥20。','申请费为50元至200元。','押金为10,000元。']) {
+  for (const answer of ['活动收费为 **２０ 元**。','活动收费为¥20。','申请费为50元至200元。','押金为10,000元。','前6次免费；第7次每次收费20元。']) {
     assert.equal(c.run(`parse(${JSON.stringify(answer)})?.state`),'grounded',answer);
   }
-  for (const answer of ['收费99元。','收费人民币99。','申请费为20–50元。','押金为1元。','押金为2万元。']) {
+  for (const answer of ['收费99元。','收费人民币99。','申请费为20–50元。','押金为1元。','押金为2万元。',
+    '第1次每次收费20元。','第7次每次收费九十九元。','第7次免费。','每次收费20元。']) {
     assert.equal(c.run(`parse(${JSON.stringify(answer)})`),null,answer);
   }
 });
