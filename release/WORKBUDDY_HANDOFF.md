@@ -1,6 +1,6 @@
-# WorkBuddy 交接 · v2.9.23
+# WorkBuddy 交接 · v2.9.24
 
-当前候选分支为 `fix/qa-index-integrity`，以线上 v2.9.22 的可核验运行代码和题库为基线。人员别名从授权回滚文件提取到隔离本地输入。以 [发布提示词](WORKBUDDY_PROMPT.md) 和 [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md) 为准。以下为历史记录。
+当前候选分支为 `fix/qa-index-release-blockers`，以线上 v2.9.22 的可核验运行代码和题库为基线。人员别名从授权回滚文件提取到隔离本地输入。以 [发布提示词](WORKBUDDY_PROMPT.md) 和 [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md) 为准。以下为历史记录。
 
 # WorkBuddy 交接（AI 问答候选 · 2026-11-20）
 

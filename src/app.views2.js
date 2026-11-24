@@ -627,6 +627,7 @@ const SEARCH_ENGLISH = [
   [/^(?:where (?:is|are|can i find) (?:the )?(?:aed(?:s)?|defibrillator(?:s)?)|(?:campus )?aed locations?)(?: on campus| in (?:the )?campus)?$/iu, '校内AED除颤仪在哪'],
   [/^(?:(?:what is|what's) (?:the )?(?:parking )?garage height limit|height limit (?:for|of) (?:the )?(?:parking )?garage)$/iu, '校内车库限高是多少'],
   [/^(?:how (?:do|can) i (?:replace|reissue) (?:a |my |the )?(?:lost )?(?:campus|student|nyu) card|(?:lost )?(?:campus|student|nyu) card replacement)(?:怎么做)?$/iu, '校园卡丢了怎么补办'],
+  [/^how long (?:does|will) it take to (?:replace|reissue|receive|get) (?:a |my |the )?(?:replacement |new |lost )?(?:campus|student|nyu) card$/iu, '补办校园卡要多久'],
   [/^where (?:is|can i find) (?:the )?east gate(?: of (?:the )?campus)?$/iu, '前滩校区东门地址在哪里'],
   [/^where (?:can|do|should) i park (?:my |a |the )?(?:bike|bicycle)(?: on campus)?$/iu, '自行车停放点在哪里'],
   [/^(?:visitor registration怎么做|how (?:do|can) i (?:register|book) (?:a |for a )?(?:campus )?visitor|campus visitor registration)$/iu, '校外访客怎么预约'],
@@ -654,10 +655,42 @@ function searchTitleOwner(query) {
   return buildIndex().titles.get(searchPhraseKey(query)) || null;
 }
 
+function asksCampusGarageHeight(text) {
+  if (/校外|校区外|非(?:校内|校园)|不在(?:校内|校园|学校)|周边|附近|边上|旁边|隔壁|外面|贵宾|其他|所有|商场|广场|购物中心|酒店|宾馆|写字楼|小区|公共停车场|太古里|东方悦耀|雅辰/u.test(text)) return false;
+  return /校内|校园|前滩校区|前滩学校|学校(?:的)?(?:地下)?(?:车库|停车场)|B3(?:层)?(?:车库|停车场)/iu.test(text)
+    || /^(?:(?:请问|想问|问一下|我想查|请告诉我)[，,\s]*)*(?:车库|停车场)(?:的)?(?:限高|有无|有没有|能|可以|多高|高度|\d)/u.test(text)
+    || /(?:进|驶入)(?:车库|停车场)(?:吗|么|呢)?[。？！?!]*$/u.test(text);
+}
+
+const CARD_REPLACEMENT_TITLE = /校园卡.{0,8}(?:补办|补卡)/u;
+const CARD_REPLACEMENT_DURATION = /(?:制卡|制作|补卡).{0,10}(?:要|需|用时)\s*\d+\s*(?:个)?(?:工作日|日|天|小时)|(?:等待|提交申请后|申请后|办理时效[：:])\s*\d+\s*(?:个)?(?:工作日|日|天|小时)(?:内)?(?:完成制卡|制卡完成|完成补卡)/u;
+
+function cardReplacementTimingRule(text) {
+  const replacement = /补卡|补办.{0,5}(?:校园卡|学生卡|学生证)|(?:校园卡|学生卡|学生证).{0,8}补办/u;
+  const timing = /多久|几天|多长时间|几个工作日|多少个工作日|什么时候能拿|何时能拿|办理时效|等几天/u;
+  if (!replacement.test(text) || !timing.test(text)
+    || /挂失后.{0,6}(?:必须|最迟)|最迟.{0,8}(?:补卡|补办)|(?:存放|保留).{0,6}(?:多久|几天)|(?:社保卡|银行卡|门禁卡|身份证)/u.test(text)) return null;
+  return {
+    excerpt: true,
+    missing: '资料里没有找到符合所问条件的补卡办理时效。',
+    clarify: /加急|邮寄|快递|当天|周末|节假日|最快/u.test(text)
+      ? '资料只列出正常制卡时效。你提到的办理条件需要单独核对。' : '',
+    rank(source, title) {
+      if (!CARD_REPLACEMENT_TITLE.test(title) || !CARD_REPLACEMENT_DURATION.test(source)) return 0;
+      return /提交申请后|申请后|办理时效/u.test(source) ? 2 : 1;
+    }
+  };
+}
+
 function lookupAuditedFact(text) {
   const garage = /车库|停车场/u.test(text);
-  if (garage && /限高|高度限制|\d+(?:\.\d+)?\s*(?:厘米|米)|[一二两三四五六七八九]米[一二两三四五六七八九]?/u.test(text)) {
-    const unconfirmedScope = /周边|附近|贵宾|所有|其他|外面|太古里|东方悦耀|雅辰/u.test(text);
+  if (garage && /限高|高度限制|多高|\d+(?:\.\d+)?\s*(?:厘米|米)|[一二两三四五六七八九]米[一二两三四五六七八九]?/u.test(text)) {
+    if (!asksCampusGarageHeight(text)) {
+      return {
+        missing: '资料只确认了校内车库限高，无法核对你问的停车场。请以该停车场的公告或入口标识为准。',
+        rank: () => 0
+      };
+    }
     const owners = buildIndex().phraseOwners.get(searchPhraseKey(text));
     const ownerTitle = owners?.size === 1 ? itemById([...owners][0])?.title : '';
     return {
@@ -665,7 +698,6 @@ function lookupAuditedFact(text) {
       excerpt: true,
       excerptNote: '以下仅核对车库限高。车辆入校资格和车位请另查。',
       missing: '资料里没有找到这个停车场的限高规定。请补充停车场名称。',
-      clarify: unconfirmedScope ? '资料只确认了校内车库限高。请核对你问的具体车库。' : '',
       rank(source, title) {
         if (!/车库.{0,10}(?:管理|通行)|车库管理/u.test(title) || !/车库限高\s*\d+(?:\.\d+)?\s*米/u.test(source)) return 0;
         if (title === ownerTitle) return 3;
@@ -673,6 +705,8 @@ function lookupAuditedFact(text) {
       }
     };
   }
+  const cardTiming = cardReplacementTimingRule(text);
+  if (cardTiming) return cardTiming;
   if (/AED|除颤仪/iu.test(text) && /在哪|哪里|哪儿|分布|点位|位置/u.test(text)
     && !/以及|另(?:外|有)|，|,/u.test(text)) {
     return entryFactRule(/AED.{0,8}(?:设备|分布)/iu, /(?:分布|点位|放置|位置|配置).{0,55}(?:楼|层|岗亭)|(?:楼|层).{0,55}(?:AED|除颤仪)/iu,
@@ -683,7 +717,7 @@ function lookupAuditedFact(text) {
       excerpt: true,
       missing: '资料里没有找到校园卡遗失后的补办步骤。',
       rank(source, title) {
-        if (!/校园卡.{0,8}(?:补办|补卡)/u.test(title)) return 0;
+        if (!CARD_REPLACEMENT_TITLE.test(title)) return 0;
         if (/线上.{0,8}(?:提交|申请).{0,8}(?:补办|补卡)|提交.{0,8}补卡申请/u.test(source)) return 2;
         return /申请|提交|办理/u.test(source) ? 1 : 0;
       }

@@ -18,6 +18,7 @@ async function main() {
     c.expectedItems.some(id => typeof id !== 'string')
     || (c.requiredRefs !== undefined && !validRefs(c.requiredRefs))
     || (c.requiredLocalCitations !== undefined && !validRefs(c.requiredLocalCitations))
+    || (c.requireClarification !== undefined && (typeof c.requireClarification !== 'boolean' || c.expectedState !== 'need'))
     || (c.requireTop3 !== undefined && (typeof c.requireTop3 !== 'boolean' || !c.expectedItems.length))
     || (c.expectedState !== undefined && !['grounded', 'need', 'none'].includes(c.expectedState)))) {
     throw new Error('Each case needs a question and expectedItems. requiredRefs and expectedState are optional.');
@@ -53,6 +54,7 @@ async function main() {
             if (gate) {
               const issues = [];
               if (c.expectedState && c.expectedState !== decision.state) issues.push('state');
+              if (c.requireClarification && (!decision.clarify || decision.answer)) issues.push('requireClarification');
               if (decision.state === 'grounded' && !c.expectedItems.includes(decision.evidence[0]?.itemId)) issues.push('lead');
               if (c.requireTop3) {
                 const containsExpected = ids => [...new Set(ids)].slice(0, 3).some(id => c.expectedItems.includes(id));

@@ -619,8 +619,11 @@ function qaUnverifiedQualifier(question) {
   if (mailbox.test(question) && /登录|注册|认证|提交|上传|login|sign in/iu.test(question)) {
     return '资料里有相关业务入口，但还无法确认你问的邮箱能否用于登录或提交。';
   }
-  if (/保存照片|保存图像/u.test(question) && /公共电脑|公用电脑|共享电脑/u.test(question)) {
-    return '资料里没有说明能否在公共电脑上保存这些照片。';
+  const photo = /照片|相片|图片|图像/u;
+  const sharedComputer = /(?:公共|公用|共享|共用)(?:的)?(?:电脑|计算机)/u;
+  const photoFileAction = /保存|存储|留存|下载|拷贝|复制|上传|提交/u;
+  if (sharedComputer.test(question) && photo.test(question) && photoFileAction.test(question)) {
+    return '资料里没有说明能否在公共电脑上保存这些照片，或使用那里已有的照片。';
   }
   if (/班车|接驳车|校车/u.test(question) && /实时.{0,12}(?:座|余位)|空座|余位|剩余座位|还(?:有|能).{0,8}(?:座|坐)|满(?:员|座|了)(?:吗|么|没有|没)?$/u.test(question)) {
     return '知识库无法核对实时余座。请查当前班车服务信息。';

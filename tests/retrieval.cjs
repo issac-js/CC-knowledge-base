@@ -690,3 +690,40 @@ test('required conditions distinguish a parking limit, live seat availability an
   assert.equal(c.run("decide('制卡照片上传网址是什么').citations[0]"),'SYN-C/answer:0');
   assert.match(c.run("qaAnswerLinks(decide('校友预约入校网址在哪里').evidence)"),/href="https:\/\/example\.invalid\/alumni"/);
 });
+
+test('parking scope, replacement duration and shared-computer photo variants require the requested evidence', () => {
+  const c = searchApp();
+  c.run(fs.readFileSync('src/app.views.js', 'utf8'));
+  c.run(`
+    const garage = makeItem('SYN-G','车库管理','校内车库限高2米。');
+    const card = makeItem('SYN-C','校园卡补办指南','办理时效：提交申请后2个工作日完成制卡。');
+    card.answer.push({text:'2026年1月25日更新补卡指南；新卡存放2至3天。'});
+    card.steps = [{text:'线上提交补卡申请。'},{text:'等待2个工作日制卡完成。'}];
+    card.special = [{text:'丢失卡片需立即挂失，72小时内必须完成补卡。'}];
+    const service = makeItem('SYN-S','Card Exchange制卡系统操作','制卡照片上传网址：https://example.invalid/upload。');
+    BANK = makeBank(garage,card,service);
+    const decide = q => qaDecide(q,qaEvidence(q));
+  `);
+  for (const q of ['校外停车场限高多少','不在校园里的车库限高多少','商场停车场有限高吗','云帆中心车库限高多少',
+    '校内车库和酒店停车场的限高分别是多少']) {
+    const result = c.run(`decide(${JSON.stringify(q)})`);
+    assert.equal(result.state,'need',q);
+    assert.match(result.clarify,/只确认了校内车库限高/u,q);
+    assert.equal(result.evidence.length,0,q);
+    for (const mode of ['fwd','rev']) assert.equal(c.run(`searchRun(${JSON.stringify(q)},'${mode}').length`),0,q);
+  }
+  for (const q of ['补卡要多久','补办校园卡要几天','How long does it take to replace a campus card?']) {
+    const result = c.run(`decide(${JSON.stringify(q)})`);
+    assert.equal(result.state,'grounded',q);
+    assert.equal(result.citations[0],'SYN-C/answer:0',q);
+    assert.match(result.answer,/提交申请后2个工作日/u,q);
+  }
+  for (const q of ['周末补卡要多久','能用公共电脑保存的照片上传吗','公用计算机里存储的图片能提交吗']) {
+    const result = c.run(`decide(${JSON.stringify(q)})`);
+    assert.equal(result.state,'need',q);
+    assert.ok(result.clarify,q);
+    assert.ok(!result.answer,q);
+  }
+  c.run("BANK = makeBank(makeItem('SYN-C','校园卡补办指南','1月25日更新指南。挂失后72小时内必须补卡。新卡存放2天。'))");
+  assert.equal(c.run("decide('补卡要多久').state"),'need');
+});

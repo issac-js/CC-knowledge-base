@@ -1,0 +1,230 @@
+[
+  {
+    "question": "校外停车场限高多少",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "校外停车场有无限高",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "不在校园里的车库限高多少",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "商场停车场限高多少",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "酒店地下停车场多高",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "小区车库限高是多少",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "写字楼的停车场限高多少",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "公共停车场限高是多少",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "云帆中心车库限高多少",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "校内车库和商场停车场的限高分别是多少",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "周边停车场限高多少",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "周末补卡要多久",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "校园卡补办加急最快多久",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "制卡照片上传网址是什么，可以用公共电脑保存的照片吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "能用公共电脑保存的照片上传吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "公用计算机里存储的图片能提交吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "照片文件保存在共享电脑上，可以上传到制卡系统吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "校内B3车库限高是多少",
+    "expectedItems": [
+      "FAQ-055"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-055/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-055/answer:0"
+    ]
+  },
+  {
+    "question": "167厘米的车能进前滩学校车库吗",
+    "expectedItems": [
+      "FAQ-055"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-055/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-055/answer:0"
+    ]
+  },
+  {
+    "question": "车库限高多少？",
+    "expectedItems": [
+      "FAQ-011"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-011/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-011/answer:0"
+    ]
+  },
+  {
+    "question": "补卡要多久",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "补卡要多久？",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "补办校园卡要几天",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "校园卡丢了，补办要几个工作日",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "How long does it take to replace a campus card?",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "校园卡制卡照片上传网址",
+    "expectedItems": [
+      "FAQ-049"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-049/answer:2"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-049/answer:2"
+    ]
+  }
+]
