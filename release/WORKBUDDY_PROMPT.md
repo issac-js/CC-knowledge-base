@@ -1,28 +1,31 @@
-# WorkBuddy 发布提示词 · v2.9.19
+# WorkBuddy 发布提示词 · v2.9.23
 
-请从 `issac-js/CC-knowledge-base` 的 `fix/qa-question-evidence` 拉取用户指定的提交，核对完整 SHA，并读取该提交里的本文件。原应用 ID 为 `wbapp_c671AdRa9izmrmbo7R72eu`。本轮线上回滚基线为 v2.9.18，构建号 `d006eea234ca5430`，HTML SHA-256 为 `ab67ad0b164cac2b57e1afa44def70af4a53d5d7343caa5d4305f6836ffe7e16`，源码为 `ed12944220c2d5441e32d416bdf80075dbcd6283`。若线上已变，先核对差异和回滚基线。
+请拉取 `issac-js/CC-knowledge-base` 的 `fix/qa-index-integrity`，核对用户交付的完整提交 SHA，并读取该提交中的本文件。目标为原应用 `wbapp_c671AdRa9izmrmbo7R72eu`。基线为线上 v2.9.22，构建号 `77439c1f320aba30`，HTML 字节数 `1597878`，SHA-256 为 `74bd4b7c78215246197dcd41d32b5cf4e1101618e3862439693cac9e2bf9aa62`。如线上已经更新，先核对差异与回滚基线。
 
-1. 原样备份线上 `index.html` 与 `version.json`。保管授权环境的完整题库、已审侧车和个人备份。核对 Git 工作区与候选提交一致。使用正式输入构建。
+## 备份和构建
+
+1. 原样保存基线的 `index.html`、`version.json` 到 `rollback/live-v2922/`。备份授权环境的正式库和已审侧车。保留并核对本地源码历史中的 v2.9.20–2.9.22 改动。GitHub 候选基于线上可核验产物同步了这段源码，目录里的人员别名用独立本地输入承载。
+2. 若尚未有同一版本已核对的本地人员别名文件，直接从已验证的 v2.9.22 备份提取。工具会核对备份摘要，并拒绝覆盖已有文件。人员别名文件仅留在授权环境。
 
    ```bash
-   python build.py --require-full --expected-count 168 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress
+   python tools/read_v2922_person_aliases.py rollback/live-v2922/index.html build/person-aliases.json
+   python build.py --require-full --expected-count 168 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress --person-aliases build/person-aliases.json
    ```
 
-   正式规模为 **168 条、1635 段、5531 道来源绑定题**。解压候选内嵌题库，与 v2.9.18 线上内嵌题库逐字节比对。检查样例、私有题库、侧车、学习数据和正式产物各自在原有环境中。
+3. 确认 **168 条、1635 段、5531 道来源绑定题**，解压内嵌题库逐字节等于 v2.9.22。运行 `python tools/check.py`、七套浏览器和隔离 `node tests/sync-sql.cjs`。确认样例 8 条独立生成，正式 HTML、版本文件和根目录产物检查前后摘要一致。运行两次严格构建，核对 HTML 的 SHA、构建号和字节数稳定。
 
-2. 运行 `python tools/check.py`、七套浏览器回归及隔离 `node tests/sync-sql.cjs`。核对 8 条样例独立生成，正式 HTML、版本文件和根目录单文件的摘要在检查前后一致。用 `file://` 复验写答、改判、快练、备份往返、出处点击。记录浏览器引擎及窄屏、横屏、深浅色覆盖，用物理 iPhone 复验触摸、键盘、安全区及文件分享。
+## 验收与发布
 
-3. 用下载的线上基线和候选运行三份门禁。最后一份 HTML 是待验候选。继续用授权环境原有 111/20/160/807 同组题集对照。格式兼容时使用 `--no-regression`，保留各组的原有验收脚本。正向、反向、问答前三及必要段落不得下降，误判不得增加。遇到标注异常，先对照真实原文和线上基线，再记录更正依据和重跑结果。
+1. 执行四份版本门禁和全库对照。第三个文件为保存的旧问法快照，用 v2.9.18 的原样 HTML 或当前授权环境的固定旧题集。保留现有 111/20/160/807 专项的原始题集与计分口径。
 
    ```bash
-   for gate in release/retrieval-gate-v2.9.{17,18,19}.json; do
-     node tools/eval_retrieval.cjs --strict --no-regression "$gate" rollback/live-v2918/index.html dist/index.html || exit 1
+   for gate in release/retrieval-gate-v2.9.{17,18,19,23}.json; do
+     node tools/eval_retrieval.cjs --strict --no-regression "$gate" rollback/live-v2922/index.html dist/index.html || exit 1
    done
+   node tools/audit_retrieval.cjs rollback/live-v2922/index.html dist/index.html rollback/live-v2918/index.html
    ```
 
-   - 检查旧收费、访客拆分、新增的缴费口语与岗亭登记、居住证有效期和失效复合题、失物分线路、活动未成年凭证、医院名称、毕业门禁及延毕例外、烟感巡检和宿舍物业。核对宿舍收费和居住证的直接摘录，逐一点击引用并确认高亮。
-   - 检查缺依据的延期缴费、报销、退款、教学楼收费、停车电子发票、实时班车空座和校友携带家属限额。用授权测试会话确认显示资料不足或追问，模型改写及生成请求为零。应用自身版本请求独立计数。
-   - 使用合成的「前6次免费；第7次每次收费20元」作为唯一来源。正确原文加正确引用应显示模型回答。相同金额但错误次数、同一出处下虚构的中文金额，均须回退本地参考。再用已批准的真实 HTTPS 模型通道抽查金额、条件与出处；实录真实模型、模拟和真实账号的覆盖范围。以隔离账号核对跨设备同步和冲突，保留备份。
-   - 加入全新问法验收。每个重点正例至少改写一次，并替换一个对象、时间、办理选项或费用条件作为反例。单列第一条证据错、少条件仍作答、以及有依据却提示不足的数量。
-
-4. 确认发布源码 worktree 干净，重复严格构建并核对 HTML SHA-256、字节数和构建号完全一致。只有所有必需项通过，才把同次构建的 `index.html` 与 `version.json` 配套发布到原应用，沿用现有域名、账号、名单及数据库配置。发布后核对线上两文件的构建号、摘要和字节数，并从授权界面复验。任一必需项失败则停在待发布，先提交修订并重新验收。若发布后出现核心回归，使用原样备份的 v2.9.18 两文件配套回滚。回报提交、版本、构建号、摘要、题库规模、验证边界与回滚路径。
+2. 验证完整标题在两个普通方向和 AI 问答命中本条。保留「非工作时间怎么开门」的澄清行为。对同一个完整号码的裸号、`021-`、`+86 21`、括号、分组空格和全角写法，对照结果与出处。测试不完整号码和无关数字。用已批准的名单查询保留 v2.9.22 已有中文姓名、倒序英文名、负责人职责查找，并核对各自的出处。
+3. 从授权界面验证班车实时余座、校外停车限高、非学校邮箱登录和公共电脑保存照片缺依据时显示提示，且业务模型请求为零。校内车库尺寸题引用真实限高段，车辆准入需另查。覆盖中英文 AED 点位、车高、补卡、东门和自行车位置。校友预约、访客系统、制卡照片、Lenel、记名卡入口逐条核对链接及出处高亮，确认链接可点击且绑定正确业务。冷启动验收用原始问题、独立改写，以及更换对象、时态或办理条件的反例。
+4. 复验完整题库 `file://`、窄屏横屏和深浅色、授权 HTTPS 模型、备份及隔离账号同步。核对模型回复声称的收费金额和条件，即使用户未直接问钱，也不能因为引用编号正确就放行。分别记录模拟与真实验证。
+5. 所有必需项通过后，把同次构建的 `index.html` 和 `version.json` 配套发布到原应用。沿用现有域名、账号、名单、SQL。发布后核对线上两文件摘要和构建号，再从授权界面抽查。任一门禁失败则停在待发布，先修订源码并提交再重跑。线上核心回归用 `rollback/live-v2922/` 两份配套文件回滚。私有题库、侧车、人员别名、学习数据和生产产物留在授权环境。

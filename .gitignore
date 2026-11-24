@@ -4,6 +4,7 @@
 
 # 完整题库与解析中间产物（含内部业务内容，不随仓库分发）
 /build/data.json
+/build/person-aliases.json
 /build/parsed.json
 
 # 发布回滚与验收快照（含线上旧版与内部内容）

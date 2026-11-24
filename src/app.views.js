@@ -246,6 +246,35 @@ function quizTopHTML() {
   </div>`;
 }
 
+const knowledgeLinkCache = new WeakMap();
+
+function knowledgeLinks(item) {
+  if (knowledgeLinkCache.has(item)) return knowledgeLinkCache.get(item);
+  const found = new Map();
+  const add = (link, pointId, context) => {
+    const raw = typeof link?.u === 'string' ? link.u : '';
+    if (!/^https?:\/\//iu.test(raw) || /[\s<>"'（）]/u.test(raw)) return;
+    let url;
+    try { url = new URL(raw); } catch (_) { return; }
+    if (url.username || url.password || found.has(url.href)) return;
+    const label = String(link.t || '').trim() || (context ? context.split(/[:：]/u, 1)[0] : '');
+    found.set(url.href, { u: url.href, t: label, pointId: pointId || `links:${found.size}`, context });
+  };
+  for (const sec of ['answer', 'steps', 'special']) {
+    item[sec].forEach(({text, links}, i) => {
+      const pointId = `${sec}:${i}`;
+      for (const link of links || []) add(link, pointId, text);
+      for (const match of text.matchAll(/https?:\/\/[^\s<>"'（）。，；、]+/giu)) {
+        add({ u: match[0].replace(/[).,!;]+$/u, '') }, pointId, text);
+      }
+    });
+  }
+  for (const link of item.links || []) add(link, '', '');
+  const result = [...found.values()];
+  knowledgeLinkCache.set(item, result);
+  return result;
+}
+
 function linkLabel(l) {
   if (l.t && !/^https?:\/\//.test(l.t)) return l.t;
   try {
@@ -325,11 +354,11 @@ function revealHTML(item, res) {
       </div>
     </div>` : ''}
 
-    ${item.links.length ? `
+    ${knowledgeLinks(item).length ? `
     <div class="block">
       <div class="block-h">相关链接</div>
       <ul class="link-list">
-        ${item.links.map(l => `<li><a href="${esc(l.u)}" target="_blank" rel="noopener" title="${esc(l.u)}">${esc(linkLabel(l))}</a></li>`).join('')}
+        ${knowledgeLinks(item).map(l => `<li ${l.pointId.startsWith('links:') ? `data-pt="${l.pointId}"` : ''}><a href="${esc(l.u)}" target="_blank" rel="noopener" title="${esc(l.u)}">${esc(linkLabel(l))}</a></li>`).join('')}
       </ul>
     </div>` : ''}
   </div>`;

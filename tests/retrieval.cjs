@@ -649,3 +649,44 @@ test('clear refusals with formatting, advice, or citations never become grounded
     assert.equal(c.run(`qaParseModelAnswer(${JSON.stringify(text)},source).state`), 'grounded', text);
   }
 });
+
+test('canonical phone queries and exact titles select the same source across modes', () => {
+  const c = searchApp();
+  c.run(`
+    BANK = makeBank(
+      makeItem('SYN-01','示例服务台联系方式','示例服务台电话：021-2345 6789。'),
+      makeItem('SYN-02','其他业务流程','先联系服务台，电话以公告为准。')
+    );
+    const pick = q => [searchRun(q,'fwd')[0]?.item.id, searchRun(q,'rev')[0]?.item.id,
+      qaDecide(q,qaEvidence(q)).citations?.[0]].join('|');
+  `);
+  for (const q of ['23456789','021-23456789','０２１－２３４５６７８９','+86 21 23456789','(021) 2345 6789','示例服务台联系方式']) {
+    assert.equal(c.run(`pick(${JSON.stringify(q)})`),'SYN-01|SYN-01|SYN-01/answer:0');
+  }
+  assert.equal(c.run("pick('234567890')"),'||');
+});
+
+test('required conditions distinguish a parking limit, live seat availability and unrelated login eligibility', () => {
+  const c = searchApp();
+  c.run(fs.readFileSync('src/app.views.js', 'utf8'));
+  c.run(`
+    const garage = makeItem('SYN-G','车库管理','校内车库限高2米。');
+    garage.phrasings = ['车库限高多少'];
+    const shuttle = makeItem('SYN-B','校园班车服务','校园班车每日往返；每班限载30人。');
+    const alumni = makeItem('SYN-A','校友入校流程','校友通过线上入口预约。');
+    alumni.steps = [{text:'访问校友福利页面',links:[{u:'https://example.invalid/alumni',t:''}]}];
+    const card = makeItem('SYN-C','Card Exchange制卡系统操作','制卡照片上传网址：https://example.invalid/upload。');
+    BANK = makeBank(garage,shuttle,alumni,card);
+    const decide = q => qaDecide(q,qaEvidence(q));
+  `);
+  for (const q of ['What is the parking garage height limit?','车库限高多少','167厘米的车能进车库吗']) {
+    assert.equal(c.run(`decide(${JSON.stringify(q)}).citations[0]`),'SYN-G/answer:0');
+  }
+  for (const q of ['附近的车库限高多少','今天班车还有座吗','车库限高多少，能在门口办月票吗',
+    '制卡照片上传网址是什么，能用非学校邮箱登录吗']) {
+    assert.equal(c.run(`decide(${JSON.stringify(q)}).state`),'need',q);
+  }
+  assert.equal(c.run("decide('校友预约入校网址在哪里').citations[0]"),'SYN-A/steps:0');
+  assert.equal(c.run("decide('制卡照片上传网址是什么').citations[0]"),'SYN-C/answer:0');
+  assert.match(c.run("qaAnswerLinks(decide('校友预约入校网址在哪里').evidence)"),/href="https:\/\/example\.invalid\/alumni"/);
+});

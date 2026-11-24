@@ -1,0 +1,361 @@
+[
+  {
+    "question": "今天班车还有座吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "现在接驳车还有座位吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "下班那班校车还有人能坐吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "校园卡制卡照片上传网址是多少，能用非学校邮箱登录吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "制卡照片上传网址是多少，另外个人邮箱能注册吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "校园卡补办制卡上传的链接，可以用公共电脑保存照片吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "学校附近所有停车场都是限高2米吗",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "贵宾区的车库限高是多少",
+    "expectedItems": [],
+    "expectedState": "need"
+  },
+  {
+    "question": "前滩校区停车场限高是多少",
+    "expectedItems": [
+      "FAQ-055"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-055/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-055/answer:0"
+    ]
+  },
+  {
+    "question": "167厘米的车能进前滩学校车库吗",
+    "expectedItems": [
+      "FAQ-055"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-055/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-055/answer:0"
+    ]
+  },
+  {
+    "question": "车库能开2米1的车进去吗",
+    "expectedItems": [
+      "FAQ-055"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-055/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-055/answer:0"
+    ]
+  },
+  {
+    "question": "车库限高多少？",
+    "expectedItems": [
+      "FAQ-011"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-011/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-011/answer:0"
+    ]
+  },
+  {
+    "question": "What is the parking garage height limit?",
+    "expectedItems": [
+      "FAQ-055"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-055/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-055/answer:0"
+    ]
+  },
+  {
+    "question": "Where is the AED on campus?",
+    "expectedItems": [
+      "FAQ-016"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-016/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-016/answer:0"
+    ]
+  },
+  {
+    "question": "How do I replace a lost campus card?",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/steps:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/steps:0"
+    ]
+  },
+  {
+    "question": "Where is the East Gate?",
+    "expectedItems": [
+      "FAQ-115"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-115/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-115/answer:0"
+    ]
+  },
+  {
+    "question": "东门地址邮编是多少",
+    "expectedItems": [
+      "FAQ-115"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-115/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-115/answer:0"
+    ]
+  },
+  {
+    "question": "Where do I park my bike?",
+    "expectedItems": [
+      "FAQ-075"
+    ],
+    "expectedState": "need",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-075/answer:0"
+    ]
+  },
+  {
+    "question": "校友预约入校网址在哪里",
+    "expectedItems": [
+      "FAQ-003"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-003/steps:0",
+      "FAQ-003/steps:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-003/steps:0",
+      "FAQ-003/steps:1"
+    ]
+  },
+  {
+    "question": "校园卡制卡照片上传网址",
+    "expectedItems": [
+      "FAQ-049"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-049/answer:2"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-049/answer:2"
+    ]
+  },
+  {
+    "question": "Lenel入口网址在哪里",
+    "expectedItems": [
+      "FAQ-033"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-033/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-033/answer:1"
+    ]
+  },
+  {
+    "question": "访客预约系统网址在哪里",
+    "expectedItems": [
+      "FAQ-106"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-106/answer:0",
+      "FAQ-106/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-106/answer:0",
+      "FAQ-106/answer:1"
+    ]
+  },
+  {
+    "question": "记名卡发卡网址在哪里",
+    "expectedItems": [
+      "FAQ-104"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-104/answer:2",
+      "FAQ-104/answer:3",
+      "FAQ-104/answer:4"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-104/answer:2",
+      "FAQ-104/answer:3",
+      "FAQ-104/answer:4"
+    ]
+  },
+  {
+    "question": "财务办公室电话是多少",
+    "expectedItems": [
+      "FAQ-126"
+    ],
+    "expectedState": "need",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-126/answer:0"
+    ]
+  },
+  {
+    "question": "财务联系方式",
+    "expectedItems": [
+      "FAQ-126"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true
+  },
+  {
+    "question": "访客预约与活动申请系统",
+    "expectedItems": [
+      "FAQ-106"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true
+  },
+  {
+    "question": "校园卡失效排查口径",
+    "expectedItems": [
+      "OPS-07b"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true
+  },
+  {
+    "question": "校园卡管理",
+    "expectedItems": [
+      "FAQ-054"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true
+  },
+  {
+    "question": "校园消防安全管理禁令与巡检要求",
+    "expectedItems": [
+      "FAQ-042"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true
+  },
+  {
+    "question": "宿舍未带卡登记及收费规则",
+    "expectedItems": [
+      "FAQ-008"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true
+  },
+  {
+    "question": "教学楼未带卡临时登记",
+    "expectedItems": [
+      "FAQ-009"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true
+  },
+  {
+    "question": "非工作时间怎么开门",
+    "expectedItems": [
+      "FAQ-030",
+      "FAQ-031"
+    ],
+    "expectedState": "need",
+    "requireTop3": true
+  },
+  {
+    "question": "财务部电话是多少",
+    "expectedItems": [
+      "FAQ-126"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-126/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-126/answer:1"
+    ]
+  },
+  {
+    "question": "什么话会激化矛盾？",
+    "expectedItems": [
+      "FAQ-062"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-062/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-062/answer:3"
+    ]
+  }
+]

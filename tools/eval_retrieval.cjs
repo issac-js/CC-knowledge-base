@@ -10,7 +10,7 @@ async function main() {
   if (!casePath || htmlPaths.length < (noRegression ? 2 : 1)) {
     throw new Error('Usage: node tools/eval_retrieval.cjs [--strict] [--no-regression] cases.json baseline.html candidate.html');
   }
-  const validRef = ref => typeof ref === 'string' && /^.+\/(?:answer|steps|special):\d+$/u.test(ref);
+  const validRef = ref => typeof ref === 'string' && /^.+\/(?:answer|steps|special|links):\d+$/u.test(ref);
   const validRefs = refs => Array.isArray(refs) && refs.every(validRef);
   const cases = JSON.parse(fs.readFileSync(casePath, 'utf8'));
   if (!Array.isArray(cases) || !cases.length || cases.some(c =>

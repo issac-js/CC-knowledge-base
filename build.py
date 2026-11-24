@@ -21,6 +21,7 @@ import shutil
 import sys
 import argparse
 import unicodedata
+from pathlib import Path
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(BASE, 'src')
@@ -84,11 +85,28 @@ def main():
     parser.add_argument('--require-practical-coverage', action='store_true', help='白话业务题未审核或漏要点时停止生产构建')
     parser.add_argument('--require-arena-ready', action='store_true', help='每条缺少可独立回忆的白话题时停止练习场生产构建')
     parser.add_argument('--compress', action='store_true', help='题库 gzip+base64 内嵌（体积约 -80%%，需 DecompressionStream）')
+    parser.add_argument('--person-aliases', type=Path, help='授权环境的人员别名 JSON')
     parser.add_argument('--require-quick-coverage', action='store_true', help='缺条目或缺原文段落映射则停止构建')
     args = parser.parse_args()
     tpl = open(os.path.join(SRC, 'template.html'), encoding='utf-8').read()
     css = open(os.path.join(SRC, 'style.css'), encoding='utf-8').read()
     js = '\n\n'.join(open(os.path.join(SRC, f), encoding='utf-8').read() for f in js_parts)
+    if args.person_aliases:
+        aliases = json.loads(args.person_aliases.read_text(encoding='utf-8'))
+        name_aliases = aliases.get('QA_NAME_ALIAS_EXTRA') if isinstance(aliases, dict) else None
+        person_aliases = aliases.get('QA_PERSON_EXTRA') if isinstance(aliases, dict) else None
+        def alias_text(value):
+            return isinstance(value, str) and 0 < len(value.strip()) <= 64
+        if (not isinstance(name_aliases, dict) or not all(alias_text(k) and alias_text(v) for k, v in name_aliases.items())
+                or not isinstance(person_aliases, dict) or not all(alias_text(k) and isinstance(v, list)
+                and all(alias_text(alias) for alias in v) for k, v in person_aliases.items())):
+            raise SystemExit('人员别名文件格式无效')
+        for name, mapping in [('QA_NAME_ALIAS_EXTRA', name_aliases), ('QA_PERSON_EXTRA', person_aliases)]:
+            marker = f'/*PRIVATE_{name}*/{{}}'
+            if js.count(marker) != 1:
+                raise SystemExit('人员别名构建占位符数量错误')
+            inline = json.dumps(mapping, ensure_ascii=True).replace('<', '\\u003c')
+            js = js.replace(marker, inline)
 
     data_path, is_sample = pick_data()
     if args.require_full and is_sample:

@@ -112,7 +112,11 @@ function buildIndex(force) {
   const df = new Map();
   docs.forEach(d => d.all.forEach(g => df.set(g, (df.get(g) || 0) + 1)));
   const phraseOwners = new Map();
-  for (const {item} of docs) {
+  const titles = new Map();
+  for (const doc of docs) {
+    const {item} = doc;
+    const title = searchPhraseKey(item.title);
+    titles.set(title, titles.has(title) ? null : doc);
     for (const phrasing of item.phrasings) {
       const key = searchPhraseKey(phrasing);
       if (!key) continue;
@@ -120,7 +124,7 @@ function buildIndex(force) {
       phraseOwners.get(key).add(item.id);
     }
   }
-  SIDX = { bank: BANK, docs, df, phraseOwners, N: docs.length };
+  SIDX = { bank: BANK, docs, df, phraseOwners, titles, N: docs.length };
   return SIDX;
 }
 
@@ -159,8 +163,9 @@ function searchPreferReviewedPhrasing(query, rows) {
 function exactRows(q, W, numeric = false) {
   const idx = buildIndex();
   const terms = searchTerms(q).map(t => t.toLowerCase());
+  const phone = numeric ? searchPhoneKey(q) : '';
   const number = numeric ? new RegExp(`(?:^|[^0-9])${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![0-9])`) : null;
-  const matches = (value, term) => number ? number.test(value.normalize('NFKC').replace(/[—–−]/g, '-'))
+  const matches = (value, term) => phone ? searchTextHasPhone(value, phone) : number ? number.test(value.normalize('NFKC').replace(/[—–−]/g, '-'))
     : value.toLowerCase().includes(term);
   const rows = [];
   idx.docs.forEach(d => {
@@ -284,7 +289,7 @@ const SEARCH_VIDEO = /监控|摄像头|摄像机|视频设备/u;
 const SEARCH_REPAIR = /报修|报障|故障|坏了|掉线|离线|黑屏|没(?:有)?画面|没(?:有)?信号|失灵|维修|不工作|用不了|不出(?:图|画面)/u;
 const SEARCH_CONTACT = /找谁|找哪个|找哪位|联系|谁负责|归谁|打.{0,4}电话|报给|报修|报障/u;
 const RECORDING_SCOPE = /(?:(?:学校|校内|校园)(?:里的|内的|的)?)?(?:(?:监控|摄像头|摄像机)(?:录像|视频)?|录像)/gu;
-const RECORDING_ACCESS = /调阅|调取|调看|查看|查阅|查|看|申请/u;
+const RECORDING_ACCESS = /调阅|调取|调看|查看|查阅|查|看|调|申请/u;
 const RECORDING_PROCEDURE = {
   recording: true,
   missing: '资料里没有找到校园监控录像的调阅申请流程。可以补充地点或用途后再查。',
@@ -301,8 +306,11 @@ function asksRecordingProcedure(text) {
   if (!RECORDING_ACCESS.test(text) || !/监控|摄像头|摄像机|校(?:园|内|的).{0,3}录像/u.test(text)) return false;
   // Keep incident-, location-, permission- and purpose-specific questions on their own path.
   const detail = text.replace(RECORDING_SCOPE, '')
-    .replace(/怎么|怎样|如何|需要|是否|是不是|要不要|必须|想要|想|要|请问|一下|先|应该|该|在(?:学校|校内|校园)|我|的|吗|呢|提交|填写|提供|手续|申请表|申请单|申请|流程|步骤|走|哪些|什么|调阅|调取|调看|查看|查阅|查|看|填|[^\p{L}\p{N}]/gu, '');
-  return !detail && /怎么|怎样|如何|什么|是否|是不是|要不要|必须|需要|流程|步骤|手续/u.test(text);
+    .replace(/怎么|怎样|如何|需要|是否|是不是|要不要|必须|想要|想|要|请问|一下|先|应该|该|在(?:学校|校内|校园)|我|的|吗|呢|提交|填写|提供|手续|申请表|申请单|申请|流程|步骤|走|哪些|什么|调阅|调取|调看|查看|查阅|查|看|填|调|[^\p{L}\p{N}]/gu, '');
+  if (!detail) return /怎么|怎样|如何|什么|是否|是不是|要不要|必须|需要|流程|步骤|手续/u.test(text);
+  // 「监控调阅」「如何调阅监控」「监控录像怎么调」只有对象和动作，也按调阅流程处理；
+  // 带材料、审批、地点等额外条件的问法仍走各自的判定。
+  return /^(?:校园|校内)?(?:监控|录像|摄像头|摄像机|监控录像)$/u.test(detail);
 }
 
 function recordingScopeRule(text) {
@@ -615,8 +623,115 @@ function clinicFocusedRule(text) {
   };
 }
 
+const SEARCH_ENGLISH = [
+  [/^(?:where (?:is|are|can i find) (?:the )?(?:aed(?:s)?|defibrillator(?:s)?)|(?:campus )?aed locations?)(?: on campus| in (?:the )?campus)?$/iu, '校内AED除颤仪在哪'],
+  [/^(?:(?:what is|what's) (?:the )?(?:parking )?garage height limit|height limit (?:for|of) (?:the )?(?:parking )?garage)$/iu, '校内车库限高是多少'],
+  [/^(?:how (?:do|can) i (?:replace|reissue) (?:a |my |the )?(?:lost )?(?:campus|student|nyu) card|(?:lost )?(?:campus|student|nyu) card replacement)(?:怎么做)?$/iu, '校园卡丢了怎么补办'],
+  [/^where (?:is|can i find) (?:the )?east gate(?: of (?:the )?campus)?$/iu, '前滩校区东门地址在哪里'],
+  [/^where (?:can|do|should) i park (?:my |a |the )?(?:bike|bicycle)(?: on campus)?$/iu, '自行车停放点在哪里'],
+  [/^(?:visitor registration怎么做|how (?:do|can) i (?:register|book) (?:a |for a )?(?:campus )?visitor|campus visitor registration)$/iu, '校外访客怎么预约'],
+  [/^(?:police station phone number|(?:what is|what's) (?:the )?police station phone number)$/iu, '派出所联系方式']
+];
+
+function searchPhoneKey(text) {
+  const value = text.normalize('NFKC').trim().replace(/[—–−]/gu, '-');
+  const number = /^(?:(?:\+86[\s-]*)?(?:\(0?21\)|0?21)[\s-]*)?([2-9]\d{3})[\s-]?(\d{4})$/u.exec(value);
+  return number ? number[1] + number[2] : '';
+}
+
+function searchTextHasPhone(text, phone) {
+  return [...text.normalize('NFKC').matchAll(/(?<!\d)(?:(?:\+86[\s-]*)?(?:\(0?21\)|0?21)[\s-]*)?[2-9]\d{3}[\s-]?\d{4}(?!\d)/gu)]
+    .some(match => searchPhoneKey(match[0]) === phone);
+}
+
+function searchQueryText(value) {
+  const text = String(value || '').normalize('NFKC').trim();
+  const plain = text.replace(/[?.！!。？]+$/u, '').replace(/\s+/gu, ' ');
+  return searchPhoneKey(plain) || SEARCH_ENGLISH.find(([test]) => test.test(plain))?.[1] || text;
+}
+
+function searchTitleOwner(query) {
+  return buildIndex().titles.get(searchPhraseKey(query)) || null;
+}
+
+function lookupAuditedFact(text) {
+  const garage = /车库|停车场/u.test(text);
+  if (garage && /限高|高度限制|\d+(?:\.\d+)?\s*(?:厘米|米)|[一二两三四五六七八九]米[一二两三四五六七八九]?/u.test(text)) {
+    const unconfirmedScope = /周边|附近|贵宾|所有|其他|外面|太古里|东方悦耀|雅辰/u.test(text);
+    const owners = buildIndex().phraseOwners.get(searchPhraseKey(text));
+    const ownerTitle = owners?.size === 1 ? itemById([...owners][0])?.title : '';
+    return {
+      bestOnly: true,
+      excerpt: true,
+      excerptNote: '以下仅核对车库限高。车辆入校资格和车位请另查。',
+      missing: '资料里没有找到这个停车场的限高规定。请补充停车场名称。',
+      clarify: unconfirmedScope ? '资料只确认了校内车库限高。请核对你问的具体车库。' : '',
+      rank(source, title) {
+        if (!/车库.{0,10}(?:管理|通行)|车库管理/u.test(title) || !/车库限高\s*\d+(?:\.\d+)?\s*米/u.test(source)) return 0;
+        if (title === ownerTitle) return 3;
+        return /车库管理/u.test(title) ? 2 : 1;
+      }
+    };
+  }
+  if (/AED|除颤仪/iu.test(text) && /在哪|哪里|哪儿|分布|点位|位置/u.test(text)
+    && !/以及|另(?:外|有)|，|,/u.test(text)) {
+    return entryFactRule(/AED.{0,8}(?:设备|分布)/iu, /(?:分布|点位|放置|位置|配置).{0,55}(?:楼|层|岗亭)|(?:楼|层).{0,55}(?:AED|除颤仪)/iu,
+      '资料里没有找到可核对的 AED 点位。');
+  }
+  if (/校园卡/u.test(text) && /(?:丢了|丢失|遗失).{0,8}(?:补办|补卡)/u.test(text)) {
+    return {
+      excerpt: true,
+      missing: '资料里没有找到校园卡遗失后的补办步骤。',
+      rank(source, title) {
+        if (!/校园卡.{0,8}(?:补办|补卡)/u.test(title)) return 0;
+        if (/线上.{0,8}(?:提交|申请).{0,8}(?:补办|补卡)|提交.{0,8}补卡申请/u.test(source)) return 2;
+        return /申请|提交|办理/u.test(source) ? 1 : 0;
+      }
+    };
+  }
+  if (/财务(?:部|处|办公室)|Bursar/iu.test(text) && /联系|电话|邮箱/u.test(text)
+    && !/退款|报销|外币|换汇|会计|工资/u.test(text)) {
+    const department = /财务部|Finance/iu.test(text) && !/Bursar|学费/iu.test(text);
+    const tuition = /Bursar|学费/iu.test(text);
+    const phone = /电话/u.test(text);
+    const source = department ? /Finance财务部|财务部综合事务/iu
+      : tuition ? /Bursar|学费事务/iu : /Bursar|Finance财务部/iu;
+    return {
+      excerpt: true,
+      missing: '资料里没有找到你问的财务联系方式。请区分学费办公室与财务部。',
+      clarify: phone && !department && !tuition ? '你要联系学费办公室还是财务部？两者的联系方式不同。' : '',
+      rank(passage, title) {
+        if (title !== '财务联系方式' || !source.test(passage)) return 0;
+        if (phone && (department || tuition) && !/电话[：:\s]*(?:\+?\d[\d ()-]{5,}\d)/u.test(passage)) return 0;
+        if (/邮箱/u.test(text) && !/\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b/iu.test(passage)) return 0;
+        return /@[^\s]+/u.test(passage) ? 2 : 1;
+      }
+    };
+  }
+  if (/什么话|哪(?:些|种)(?:话|措辞|话术)/u.test(text) && /激化|加剧.{0,4}矛盾/u.test(text)) {
+    return entryFactRule(/冲突降级.{0,6}自我控制/u, /沟通障碍|触发语言/u,
+      '资料里没有找到关于易激化矛盾的沟通方式。');
+  }
+  if (/东门/u.test(text) && /地址|在哪|哪里/u.test(text) && !/其他|西门|北门|南门/u.test(text)) {
+    return entryFactRule(/前滩校区地址.{0,8}岗亭/u, /东门.{0,14}(?:路|街)\d+号/u,
+      '资料里没有找到前滩校区东门的地址。');
+  }
+  if (/自行车|非机动车/u.test(text) && /(?:停放|停哪里|停哪).{0,6}(?:哪里|哪儿|在哪|点|位置)|(?:停哪里|停哪)/u.test(text)) {
+    const dorm = /宿舍|璟耀/u.test(text);
+    const campus = /校内|校园|前滩|教学楼/u.test(text);
+    return entryFactRule(dorm ? /宿舍非机动车/u : /教学楼非机动车/u,
+      dorm ? /停车|停放/u : /非机动车停车位置|地面指定停车/u,
+      '资料里没有找到这个位置的非机动车停放点。', {
+        clarify: dorm || campus ? '' : '请补充是校区还是宿舍。同一条停车规则不一定适用于两个地点。'
+      });
+  }
+  return null;
+}
+
 function searchFocusedRule(q) {
-  const text = String(q || '').normalize('NFKC');
+  const text = searchQueryText(q);
+  const fact = lookupAuditedFact(text);
+  if (fact) return fact;
   const clinic = clinicFocusedRule(text);
   if (clinic) return clinic;
   if (/活动/u.test(text) && SEARCH_MINOR.test(text)
@@ -658,10 +773,22 @@ function searchFocusRows(rule, rows) {
   return matched.slice(0, 20).map(match => match.row);
 }
 
-function searchRun(q, mode, aliases = searchAliases(q)) {
-  const query = String(q || '').trim().normalize('NFKC');
-  const exactId = buildIndex().docs.find(({ item }) => item.id.toLowerCase() === query.toLowerCase());
-  if (exactId) return [{ item: exactId.item, fields: exactId.fields, score: 100, best: { f: 'question' } }];
+function searchRun(q, mode, aliases) {
+  let query = searchQueryText(q);
+  const exact = buildIndex().docs.find(({ item }) => item.id.toLowerCase() === query.toLowerCase()) || searchTitleOwner(query);
+  if (exact) return [{ item: exact.item, fields: exact.fields, score: 100, best: { f: 'question' } }];
+  const links = typeof qaScopedLinkSources === 'function' ? qaScopedLinkSources(query) : null;
+  if (links?.length) {
+    const ids = new Set(links.map(link => link.itemId));
+    return buildIndex().docs.filter(({item}) => ids.has(item.id))
+      .map(({item, fields}) => ({ item, fields, score: 100, best: { f: 'answer' } }));
+  }
+  aliases ??= searchAliases(query);
+  if (typeof qaPersonMatch === 'function') {
+    const person = qaPersonMatch(query);
+    if (person && !query.includes(person.canonical)) query = `${query} ${person.canonical}`;
+  }
+  if (typeof qaRoleAliasQuery === 'function') query = qaRoleAliasQuery(query);
   const focused = searchFocusedRule(query);
   const original = searchLexical(query, mode);
   const finish = rows => focused ? searchFocusRows(focused, rows) : searchPreferReviewedPhrasing(query, rows);

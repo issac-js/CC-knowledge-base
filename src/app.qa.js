@@ -415,8 +415,10 @@ function qaMissingQueryClause(question, evidence, focused) {
   });
   if (parts.length < 2) return false;
   const asks = /(?:能|可|要|须|是否|怎么|如何|哪里|哪个|多少|多久|吗|么|几|流程|手续|步骤)/u;
+  const additional = parts.slice(1).some(part =>
+    /^(?:我|我们|这项|这次)?(?:还|也|同时)?(?:能否|能不能|是否|可不可以|可以|有无).{2,}/u.test(part));
   if (!parts.some(part => phraseOwners.has(searchPhraseKey(part))) &&
-      !(focused && parts.filter(part => asks.test(part)).length >= 2)) return false;
+      !(focused && parts.filter(part => asks.test(part)).length >= 2) && !additional) return false;
   const primaryId = evidence[0]?.itemId;
   const primary = evidence.filter(e => e.itemId === primaryId);
   return parts.some(part => {
@@ -433,8 +435,204 @@ function qaMissingQueryClause(question, evidence, focused) {
   });
 }
 
+// 名单里同时写「中文名English Name」，口语只会用其中一种，且常把英文名倒过来说。
+// 这里从题库原文自动抽取中英对照，再补几个已知别名，查询前统一换成中文名。
+const QA_NAME_ALIAS_EXTRA = /*PRIVATE_QA_NAME_ALIAS_EXTRA*/{};
+let qaAliasCache = null;
+const QA_NAME_STOPWORD = /^(?:经理|主管|老师|专员|助理|主任|负责人|总监|队长|组长|值班|前台|保安|维护|对接人|联系人|顾问|干事|员工|人员)$/u;
+function qaNameAliases() {
+  if (qaAliasCache && qaAliasCache.bank === BANK) return qaAliasCache.map;
+  const map = new Map(Object.entries(QA_NAME_ALIAS_EXTRA));
+  const add = (key, cn) => { if (!map.has(key)) map.set(key, cn); };
+  for (const item of BANK.items || []) {
+    for (const sec of ['answer', 'steps', 'special']) {
+      for (const p of item[sec] || []) {
+        const text = String((p && p.text) || '');
+        for (const m of text.matchAll(/([\u4e00-\u9fa5]{2,4})([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){1,2})/gu)) {
+          const cn = m[1], en = m[2];
+          if (QA_NAME_STOPWORD.test(cn)) continue;
+          add(en.toLowerCase(), cn);
+          const parts = en.split(/\s+/u);
+          if (parts.length === 2) add(`${parts[1]} ${parts[0]}`.toLowerCase(), cn);
+        }
+      }
+    }
+  }
+  qaAliasCache = { bank: BANK, map };
+  return map;
+}
+function qaRoleAliasQuery(text) {
+  let out = String(text || '');
+  if (!/负责什么|主管什么/u.test(out)) return out;
+  for (const [alias, cn] of qaNameAliases()) {
+    const body = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/gu, '\\s*');
+    if (new RegExp(`(?<![A-Za-z])${body}(?![A-Za-z])`, 'iu').test(out)) {
+      if (!out.includes(cn)) out = `${out} ${cn}`;
+      break;
+    }
+  }
+  return out;
+}
+
+// 人员实体索引：同一人分散在「组织架构」(FAQ-039) 与「联系方式」(FAQ-121) 两条，
+// 原文又中英混排、口语还叫「宋老师」。统一成一个实体后，任何写法命中都返回同一组原文行，
+// 不再依赖具体问法或模型，避免「中文查不到、英文查得到」。
+const QA_PERSON_EXTRA = /*PRIVATE_QA_PERSON_EXTRA*/{};
+const QA_PERSON_FILLER = /^(?:请问|帮我|帮忙|查一下|查询|问一下|想问|我想|想查|知道|一下|是|谁|负责|职责|主管|分管|什么|啥|电话|手机号|手机|邮箱|邮件|联系方式|怎么联系|在哪里|在哪|办公室|的|呢|啊|呀|吗|谢谢|[\s，,。.！!？?、：:；;（）()])*/u;
+let qaPersonCache = null;
+function qaPersonIndex() {
+  if (qaPersonCache && qaPersonCache.bank === BANK) return qaPersonCache;
+  const people = new Map();
+  const ensure = cn => {
+    if (!people.has(cn)) people.set(cn, { canonical: cn, aliases: new Set([cn]), contact: [], roles: [] });
+    return people.get(cn);
+  };
+  const contactItem = itemById('FAQ-121');
+  const roleItem = itemById('FAQ-039');
+  // 从名单段落抽「中文名English Name」
+  for (const p of (contactItem?.answer || [])) {
+    for (const seg of String(p.text || '').split(/[；;]/u)) {
+      const m = /(?<![\u4e00-\u9fa5])([\u4e00-\u9fa5]{2,4})([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)[（(]/u.exec(seg.trim());
+      if (!m) continue;
+      const person = ensure(m[1]);
+      const en = m[2];
+      person.aliases.add(en);
+      const parts = en.split(/\s+/u);
+      if (parts.length === 2) person.aliases.add(`${parts[1]} ${parts[0]}`);
+    }
+  }
+  for (const [cn, extra] of Object.entries(QA_PERSON_EXTRA)) {
+    if (!people.has(cn)) continue;
+    for (const alias of extra) people.get(cn).aliases.add(alias);
+  }
+  // 归属原文行：用解析后的段落对象，才有 itemId/sec/idx 可生成引用标识
+  for (const p of (typeof qaParagraphs === 'function' ? qaParagraphs() : [])) {
+    if (p.itemId !== 'FAQ-121' && p.itemId !== 'FAQ-039') continue;
+    const text = String(p.text || '');
+    for (const person of people.values()) {
+      if (![...person.aliases].some(a => a.length >= 2 && text.includes(a))) continue;
+      person[p.itemId === 'FAQ-121' ? 'contact' : 'roles'].push(p);
+    }
+  }
+  const aliases = [];
+  for (const person of people.values()) {
+    if (!person.contact.length && !person.roles.length) continue;
+    for (const alias of person.aliases) aliases.push({ alias, person });
+  }
+  aliases.sort((a, b) => b.alias.length - a.alias.length);
+  qaPersonCache = { bank: BANK, people, aliases };
+  return qaPersonCache;
+}
+function qaPersonMatch(text) {
+  const raw = String(text || '').normalize('NFKC').trim();
+  if (!raw || raw.length > 24) return null;
+  for (const { alias, person } of qaPersonIndex().aliases) {
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/gu, '\\s*');
+    const latin = /^[A-Za-z]/.test(alias);
+    const re = new RegExp(latin ? `(?<![A-Za-z])${escaped}(?![A-Za-z])` : escaped, 'iu');
+    const m = re.exec(raw);
+    if (!m) continue;
+    const residual = (raw.slice(0, m.index) + raw.slice(m.index + m[0].length))
+      .replace(QA_PERSON_FILLER, '').replace(QA_PERSON_FILLER, '').trim();
+    // 只认「就是问这个人」的问法；带其他业务内容的句子交回通用检索
+    if (residual.length > 1) continue;
+    return person;
+  }
+  return null;
+}
+function qaPersonAnswer(text) {
+  const person = qaPersonMatch(text);
+  if (!person) return null;
+  // 首条固定是联系方式段落，保证「XX电话」这类问法的首条命中稳定
+  const evidence = [...person.contact, ...person.roles];
+  if (!evidence.length) return null;
+  const lines = [...person.roles, ...person.contact].map(p => String(p.text || '').trim()).filter(Boolean);
+  return {
+    state: 'grounded', evidence, localOnly: true, ask: false,
+    answer: [...new Set(lines)].join('\n'),
+    citations: evidence.map(qaEvidenceKey)
+  };
+}
+
+function qaScopedLink(question) {
+  if (!/网址|链接|线上入口|登录入口/u.test(question)) return null;
+  if (/校友/u.test(question) && /福利|入校|预约/u.test(question)) {
+    return { title: /校友.{0,8}入校/u, label: /校友福利|校友登记/u };
+  }
+  if (/访客/u.test(question) && /预约|系统/u.test(question) && !/校友|大型活动/u.test(question)) {
+    return { title: /访客预约.{0,8}系统/u, label: /访客(?:申请|系统).{0,5}(?:网址|链接)/u };
+  }
+  if (/制卡/u.test(question) && /照片|card exchange/iu.test(question)) {
+    return { title: /card exchange.{0,8}制卡系统/iu, label: /照片上传/u };
+  }
+  if (/Lenel/iu.test(question)) {
+    return { title: /^Lenel.{0,10}登录/iu, label: /登录入口网址/u };
+  }
+  if (/记名卡/u.test(question) && /发卡/u.test(question)) {
+    return { title: /校园卡.{0,18}(?:平台|系统)|一卡通/iu, label: /网址[123]|记名卡.{0,8}网址/u };
+  }
+  return null;
+}
+
+function qaScopedLinkSources(question) {
+  const request = qaScopedLink(question);
+  if (!request) return null;
+  const rows = [];
+  for (const item of BANK.items) {
+    if (!request.title.test(item.title)) continue;
+    for (const link of knowledgeLinks(item)) {
+      if (!request.label.test(link.context || link.t)) continue;
+      const text = `${linkLabel(link)}：${link.u}`;
+      const pointId = link.pointId;
+      const entry = rows.find(row => row.itemId === item.id && row.pointId === pointId);
+      if (entry) { entry.text += '\n' + text; continue; }
+      rows.push({ itemId: item.id, title: item.title, pointId, text, score: 100, strong: true });
+    }
+  }
+  return rows.slice(0, QA_CFG.maxEvidence);
+}
+
+function qaExactTitleSources(question) {
+  const owner = searchTitleOwner(question);
+  if (!owner) return null;
+  const requestedContact = /(?:电话|联系方式)$/u.test(owner.item.title);
+  const sameEntry = qaParagraphs().filter(p => p.itemId === owner.item.id);
+  const primary = requestedContact
+    ? sameEntry.filter(p => /[^\s]+@[^\s]+|\d[\d -]{3,}\d/u.test(p.text))
+    : sameEntry;
+  return primary.slice(0, QA_CFG.maxEvidence).map(p => ({ ...p, score: 100, strong: true }));
+}
+
+function qaExcerpt(evidence, answer = evidence.map(p => p.text).join('\n')) {
+  return { state: 'grounded', evidence, localOnly: true, answer, citations: evidence.map(qaEvidenceKey) };
+}
+
+function qaPhoneSources(query) {
+  const phone = searchPhoneKey(query);
+  if (!phone) return null;
+  return qaParagraphs().filter(p => searchTextHasPhone(p.text, phone)).slice(0, QA_CFG.maxEvidence)
+    .map(p => ({ ...p, score: 100, strong: true }));
+}
+
+function qaUnverifiedQualifier(question) {
+  const mailbox = /(?:非学校|非校园|校外|个人|私人|任意|外部).{0,4}(?:邮箱|邮件)|non[- ]?(?:school|university) (?:email|mail)|personal (?:email|mail)/iu;
+  if (mailbox.test(question) && /登录|注册|认证|提交|上传|login|sign in/iu.test(question)) {
+    return '资料里有相关业务入口，但还无法确认你问的邮箱能否用于登录或提交。';
+  }
+  if (/保存照片|保存图像/u.test(question) && /公共电脑|公用电脑|共享电脑/u.test(question)) {
+    return '资料里没有说明能否在公共电脑上保存这些照片。';
+  }
+  if (/班车|接驳车|校车/u.test(question) && /实时.{0,12}(?:座|余位)|空座|余位|剩余座位|还(?:有|能).{0,8}(?:座|坐)|满(?:员|座|了)(?:吗|么|没有|没)?$/u.test(question)) {
+    return '知识库无法核对实时余座。请查当前班车服务信息。';
+  }
+  return '';
+}
+
+
 function qaEvidence(question, rewrittenTerms = []) {
-  const query = String(question || '').trim().normalize('NFKC');
+  const query = qaRoleAliasQuery(searchQueryText(question));
+  const direct = qaPhoneSources(query) ?? qaExactTitleSources(query) ?? qaScopedLinkSources(query);
+  if (direct) return direct;
   const purpose = qaEventPurpose(query);
   if (purpose === 'clarify') return [];
   const requirement = purpose === 'filing' ? QA_EVENT_FILING : purpose === 'entry' ? QA_VISITOR_ENTRY : null;
@@ -808,10 +1006,24 @@ async function qaPingApi() {
 // 短查询定向提升：strong 判据只认长词命中，以下两类问法的证据会被误判为资料不足。
 // 仅限窄模式，避免放宽通用阈值造成库外问题误判。
 function qaShortQueryBoost(q, evidence, focused) {
-  const name = /^(?:请问[，, ]*)?([\u4e00-\u9fa5]{2,4})(?:负责什么业务|负责什么|主管什么)[。？?！!\s]*$/u.exec(q)?.[1];
+  const roleAsk = /负责什么业务|负责什么|主管什么/u.test(q);
+  let name = /^(?:请问[，, ]*)?([\u4e00-\u9fa5]{2,4})(?:负责什么业务|负责什么|主管什么)[。？?！!\s]*$/u.exec(q)?.[1] || null;
+  // 英文名/昵称只在问职责时换成中文名，其他问法保持原样，避免误伤英文机构名
+  if (!name && roleAsk) {
+    const withName = qaRoleAliasQuery(q);
+    const extra = withName !== q ? withName.slice(q.length).trim() : '';
+    if (extra) name = extra;
+  }
   if (name) {
-    const hit = evidence.find(e => e.text.includes(name)) || null;
-    if (!hit) return null;
+    // 先把「胡老师」「Yufeng Song」这类称呼解析成名单里的正式姓名，再找依据；
+    // 否则会命中别的文档里顺带提到的旧称呼。
+    const canonical = qaNameAliases().get(name) || name;
+    let hit = evidence.find(e => e.text.includes(canonical)) || null;
+    if (hit) name = canonical;
+    else {
+      hit = evidence.find(e => e.text.includes(name)) || null;
+      if (!hit) return null;
+    }
     // 联系方式段落常把多人并列在同一段，只取含该姓名的那一句，避免把整份名单当答案
     const line = hit.text.split(/[；;\r\n]/u).map(s => s.trim()).find(s => s.includes(name)) || hit.text;
     return { evidence: [hit], answer: line, localOnly: true };
@@ -822,17 +1034,33 @@ function qaShortQueryBoost(q, evidence, focused) {
     const hit = evidence.find(e => e.itemId === 'FAQ-004' && /申请表|审批/u.test(e.text))
       || qaParagraphs().find(p => p.itemId === 'FAQ-004' && /申请表|审批/u.test(p.text));
     if (!hit) return null;
-    if (!/流程|步骤|手续|怎么走|如何走/u.test(q)) return { evidence: [hit], localOnly: false };
     const steps = qaParagraphs().filter(p => p.itemId === 'FAQ-004' && p.sec === 'steps');
     // 出处要指向真正给出步骤的段落，不能用“审批区分”顶替
     if (!steps.length) return null;
+    // 只要问到「调阅/调取监控」，就直接给步骤，不依赖模型；否则模型不可用时会只剩段落
     return { evidence: steps, answer: '监控调阅流程：' + steps.map((p, i) => `${i + 1}. ${p.text}`).join('\n'), localOnly: true };
   }
   return null;
 }
 
 function qaDecide(q, evidence) {
+  q = searchQueryText(q);
+  const unsupported = qaUnverifiedQualifier(q);
+  if (unsupported) return { state: 'need', evidence, clarify: unsupported };
+  if (searchPhoneKey(q)) return evidence.length
+    ? qaExcerpt(evidence) : { state: 'none', evidence: [] };
+  if (searchTitleOwner(q)) return evidence.length ? qaExcerpt(evidence) : {
+    state: 'need', evidence: [], clarify: '已找到对应条目，请补充具体要查的事项。'
+  };
+  if (qaScopedLink(q)) {
+    if (!evidence.length || qaMissingQueryClause(q, evidence, { parts: q.split(/[，,；;？！?！\n]|另外|顺便/u) })) {
+      return { state: 'need', evidence, clarify: '资料里没有找到可核对的链接，或缺少你问到的附加条件。' };
+    }
+    return qaExcerpt(evidence);
+  }
   if (qaEventPurpose(q) === 'clarify') return { state: 'need', evidence: [], clarify: QA_EVENT_CLARIFY };
+  const person = qaPersonAnswer(q);
+  if (person) return person;
   const focused = searchFocusedRule(q);
   if (focused && !evidence.some(e => focused.rank(e.text, e.title || ''))) {
     return { state: 'need', evidence: [], clarify: focused.missing };
@@ -850,19 +1078,29 @@ function qaDecide(q, evidence) {
   if (qaMissingQueryClause(q, evidence, focused)) return { state: 'need', evidence, clarify: '找到了相关资料，但还有条件缺少对应依据。请把那个条件单独提问，或打开原文核对。' };
   const clarify = qaMissingFact(q, evidence);
   if (clarify) return { state: 'need', evidence, clarify };
-  const top = evidence[0];
-  if (!top || top.score < 1.4) return { state: 'none', evidence: [] };
+  // 姓名直出和监控步骤不依赖段落覆盖率：名单段落人多、单词覆盖率低，先判会被分数门槛误杀
   const boost = qaShortQueryBoost(q, evidence, focused);
   if (boost) {
     const refs = boost.evidence.map(qaEvidenceKey);
     const boosted = [...boost.evidence, ...evidence.filter(e => !refs.includes(qaEvidenceKey(e)))];
     return { state: 'grounded', evidence: boosted, localOnly: boost.localOnly, answer: boost.answer || '', citations: boost.answer ? refs : [] };
   }
-  if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence.filter(e => !e.supporting))) return { state: 'need', evidence, ask: QA_CONDITION.test(q) };
+  const top = evidence[0];
+  if (!top || top.score < 1.4) return { state: 'none', evidence: [] };
+  if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence.filter(e => !e.supporting))) {
+    // 无人机是否可飞：口语变体多，命中 FAQ-032 时直接给空域判定原文，避免“明明有却查不出”
+    if (/无人机|黑飞|放飞/u.test(q) && /飞|放飞|飞行|报备|管制|空域/u.test(q)) {
+      const hits = evidence.filter(e => e.itemId === 'FAQ-032');
+      const core = hits.find(e => /管制空域|UOM/u.test(e.text));
+      if (core) return { state: 'grounded', evidence: hits, localOnly: true, answer: core.text, citations: [qaEvidenceKey(core)] };
+    }
+    return { state: 'need', evidence, ask: QA_CONDITION.test(q) };
+  }
   if (focused?.excerpt) {
     const sources = [...new Set(required || [top])];
     return { state: 'grounded', evidence, localOnly: true,
-      answer: sources.map(p => p.text).join('\n'), citations: sources.map(qaEvidenceKey) };
+      answer: [...(focused.excerptNote ? [focused.excerptNote] : []), ...sources.map(p => p.text)].join('\n'),
+      citations: sources.map(qaEvidenceKey) };
   }
   // 仅靠人工问法成立时，原文本身就是答案：交给模型反而会被判“资料不足”，直接展示原文
   if (top.phraseOnly) return { state: 'grounded', evidence, localOnly: true };
@@ -1146,6 +1384,18 @@ function qaRich(text) {
   return h;
 }
 
+function qaAnswerLinks(evidence) {
+  const unique = new Map();
+  for (const e of evidence) {
+    const item = itemById(e.itemId);
+    for (const link of item ? knowledgeLinks(item) : []) {
+      if (link.pointId === e.pointId && (e.sec || e.text.includes(link.u))) unique.set(link.u, link);
+    }
+  }
+  return unique.size ? `<ul class="link-list">${[...unique.values()].map(link =>
+    `<li><a href="${esc(link.u)}" target="_blank" rel="noopener">${esc(linkLabel(link))}</a></li>`).join('')}</ul>` : '';
+}
+
 function qaResultHTML(r) {
   const ev = r.evidence || [];
   const cite = new Set(r.citations || []);
@@ -1161,6 +1411,7 @@ function qaResultHTML(r) {
       ${r.answer && !r.local ? '<span class="chip sm">模型回答</span>' : ''}
     </div>
     ${r.answer ? `<div class="qa-answer">${qaRich(r.answer)}</div>` : ''}
+    ${r.answer && r.local ? qaAnswerLinks(ev.filter(e => cite.has(qaEvidenceKey(e)))) : ''}
     ${r.clarify ? `<p class="small" style="margin-top:10px">${esc(r.clarify)}</p>`
       : r.state === 'need' && r.ask ? '<p class="small" style="margin-top:10px">请补充与这件事有关的对象、条件或时间，再试一次。</p>' : ''}
     ${r.state === 'none' ? '<p class="small" style="margin-top:10px">资料里没有直接对应的规则。换个说法，或用下方普通检索按关键词查找。</p>' : ''}
@@ -1192,7 +1443,7 @@ function qaOpenRef(itemId, pointId, opener) {
   QA.openPoint = pointId || null;
   openSheet(itemId, opener);
   if (!pointId) return;
-  const node = document.querySelector(`#sheetBody [data-pt="${pointId}"]`);
+  const node = [...document.querySelectorAll('#sheetBody [data-pt]')].find(element => element.dataset.pt === pointId);
   if (node) {
     node.classList.add('qa-hit');
     node.scrollIntoView({ block: 'center', behavior: 'smooth' });
