@@ -628,6 +628,8 @@ const SEARCH_ENGLISH = [
   [/^(?:(?:what is|what's) (?:the )?(?:parking )?garage height limit|height limit (?:for|of) (?:the )?(?:parking )?garage)$/iu, '校内车库限高是多少'],
   [/^(?:how (?:do|can) i (?:replace|reissue) (?:a |my |the )?(?:lost )?(?:campus|student|nyu) card|(?:lost )?(?:campus|student|nyu) card replacement)(?:怎么做)?$/iu, '校园卡丢了怎么补办'],
   [/^how long (?:does|will) it take to (?:replace|reissue|receive|get) (?:a |my |the )?(?:replacement |new |lost )?(?:campus|student|nyu) card$/iu, '补办校园卡要多久'],
+  [/^(?:how long does (?:campus |student |nyu )?card replacement take|(?:campus |student |nyu )?card replacement time|how many (?:working |business )?days for (?:campus |student |nyu )?card replacement)$/iu, '补办校园卡要多久'],
+  [/^(?:how long to|how many (?:working |business )?days to) (?:replace|reissue|receive|get) (?:a |my |the )?(?:replacement |new |lost )?(?:campus|student|nyu) card$/iu, '补办校园卡要多久'],
   [/^where (?:is|can i find) (?:the )?east gate(?: of (?:the )?campus)?$/iu, '前滩校区东门地址在哪里'],
   [/^where (?:can|do|should) i park (?:my |a |the )?(?:bike|bicycle)(?: on campus)?$/iu, '自行车停放点在哪里'],
   [/^(?:visitor registration怎么做|how (?:do|can) i (?:register|book) (?:a |for a )?(?:campus )?visitor|campus visitor registration)$/iu, '校外访客怎么预约'],
@@ -667,9 +669,17 @@ const CARD_REPLACEMENT_DURATION = /(?:制卡|制作|补卡).{0,10}(?:要|需|用
 
 function cardReplacementTimingRule(text) {
   const replacement = /补卡|补办.{0,5}(?:校园卡|学生卡|学生证)|(?:校园卡|学生卡|学生证).{0,8}补办/u;
+  if (!replacement.test(text) || /社保卡|银行卡|门禁卡|身份证/u.test(text)) return null;
+  const completed = /(?:补卡|补办|制卡|制作).{0,8}(?:完成|完|做好|制好)后/u.test(text);
+  const pickup = /领(?:取|卡)|取卡|拿卡/u.test(text);
+  const deadline = /(?:几天|几日|多久|多长时间|几个工作日)内|领取期限|最迟.{0,12}(?:领取|领卡|取卡|拿卡)/u.test(text);
+  if (completed && pickup && deadline) {
+    return entryFactRule(CARD_REPLACEMENT_TITLE,
+      /\d+\s*(?:个)?(?:工作日|日|天)内.{0,22}柜台.{0,8}(?:领(?:取|卡)|取卡|拿卡)/u,
+      '资料里没有找到补卡完成后的柜台领取期限。');
+  }
   const timing = /多久|几天|多长时间|几个工作日|多少个工作日|什么时候能拿|何时能拿|办理时效|等几天/u;
-  if (!replacement.test(text) || !timing.test(text)
-    || /挂失后.{0,6}(?:必须|最迟)|最迟.{0,8}(?:补卡|补办)|(?:存放|保留).{0,6}(?:多久|几天)|(?:社保卡|银行卡|门禁卡|身份证)/u.test(text)) return null;
+  if (!timing.test(text) || /挂失后.{0,6}(?:必须|最迟)|最迟.{0,8}(?:补卡|补办)|(?:存放|保留).{0,6}(?:多久|几天)/u.test(text)) return null;
   return {
     excerpt: true,
     missing: '资料里没有找到符合所问条件的补卡办理时效。',

@@ -727,3 +727,37 @@ test('parking scope, replacement duration and shared-computer photo variants req
   c.run("BANK = makeBank(makeItem('SYN-C','校园卡补办指南','1月25日更新指南。挂失后72小时内必须补卡。新卡存放2天。'))");
   assert.equal(c.run("decide('补卡要多久').state"),'need');
 });
+
+test('English production-time queries and post-production pickup cite different facts', () => {
+  const c = searchApp();
+  const gate = JSON.parse(fs.readFileSync('release/retrieval-gate-v2.9.25.json', 'utf8'));
+  c.run(fs.readFileSync('src/app.views.js', 'utf8'));
+  c.run(`
+    const card = makeItem('FAQ-007','校园卡补办指南','办理时效：提交申请后2个工作日完成制卡。');
+    card.answer.unshift({text:'从服务台咨询补卡。'});
+    card.answer.push({text:'新卡制好后存放2至3天，再转自助服务机。'});
+    card.steps = [{text:'线上提交补卡申请。'},{text:'按提示上传材料。'},{text:'等待2个工作日制卡完成。'},
+      {text:'2天内前往服务台柜台领卡；超期至自助服务机取卡。'}];
+    const rival = makeItem('FAQ-108','Campus Card Other Services','Other card replacement time');
+    BANK = makeBank(card,rival);
+    const decide = q => qaDecide(q,qaEvidence(q));
+  `);
+  for (const { question, expectedState, requiredLocalCitations } of gate) {
+    const input = JSON.stringify(question);
+    const decision = c.run('decide(' + input + ')');
+    assert.equal(decision.state,expectedState,question);
+    if (expectedState === 'need') {
+      assert.ok(decision.clarify && !decision.answer,question);
+      continue;
+    }
+    const [ref] = requiredLocalCitations;
+    assert.ok(decision.localOnly,question);
+    assert.equal(decision.citations[0],ref,question);
+    assert.match(decision.answer, ref.endsWith('/steps:3') ? /2天内.{0,20}柜台领卡；超期.{0,20}自助服务机取卡/u : /提交申请后2个工作日完成制卡/u);
+  }
+  assert.equal(c.run("searchQueryText('credit card replacement time')"),'credit card replacement time');
+  assert.equal(c.run("searchQueryText('how many working days to replace a campus card by mail')"),
+    'how many working days to replace a campus card by mail');
+  c.run("BANK = makeBank(makeItem('FAQ-007','校园卡补办指南','提交申请后2个工作日完成制卡。'))");
+  assert.equal(c.run("decide('补卡完成后几天内要领取').state"),'need');
+});

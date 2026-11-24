@@ -1,12 +1,12 @@
-# WorkBuddy 发布提示词 · v2.9.24
+# WorkBuddy 发布提示词 · v2.9.25
 
-请拉取 `issac-js/CC-knowledge-base` 的 `fix/qa-index-release-blockers`，核对用户交付的完整提交 SHA，并读取该提交中的本文件。目标为原应用 `wbapp_c671AdRa9izmrmbo7R72eu`。基线为线上 v2.9.22，构建号 `77439c1f320aba30`，HTML 字节数 `1597878`，SHA-256 为 `74bd4b7c78215246197dcd41d32b5cf4e1101618e3862439693cac9e2bf9aa62`。如线上已经更新，先核对差异与回滚基线。
+请拉取 `issac-js/CC-knowledge-base` 的 `fix/card-replacement-timing`，核对用户交付的完整提交 SHA，并读取该提交中的本文件。目标为原应用 `wbapp_c671AdRa9izmrmbo7R72eu`。基线为线上 v2.9.24，构建号 `1c23176e864b048c`，HTML 字节数 `1612645`，SHA-256 为 `cde3d33392f048b1850c60b2d59064861c49f6cd43a4f6586967a855a42ba6c7`。如线上已经更新，先核对差异与回滚基线。
 
-新候选取代停发的 v2.9.23（`43a3e6bb658b8c01`）。正式构建预期为 v2.9.24，构建号 `1c23176e864b048c`，HTML 字节数 `1612645`，SHA-256 为 `cde3d33392f048b1850c60b2d59064861c49f6cd43a4f6586967a855a42ba6c7`。使用指定提交构建。旧本地补丁保留供对照。
+正式构建预期为 v2.9.25，构建号 `2821a99ff092bc4b`，HTML 字节数 `1613686`，SHA-256 为 `274956a2b08e08841eeb9f4fd76991f665792bc2381136710b41cd5496a12b8e`。使用指定提交构建。
 
 ## 备份和构建
 
-1. 原样保存基线的 `index.html`、`version.json` 到 `rollback/live-v2922/`。备份授权环境的正式库和已审侧车。保留并核对本地源码历史中的 v2.9.20–2.9.22 改动。GitHub 候选基于线上可核验产物同步了这段源码，目录里的人员别名用独立本地输入承载。
+1. 原样保存基线的 `index.html`、`version.json` 到 `rollback/live-v2924/`。备份授权环境的正式库和已审侧车。保留并核对本地源码历史中的 v2.9.20–2.9.22 改动。GitHub 候选基于线上可核验产物同步了这段源码，目录里的人员别名用独立本地输入承载。
 2. 若尚未有同一版本已核对的本地人员别名文件，直接从已验证的 v2.9.22 备份提取。工具会核对备份摘要，并拒绝覆盖已有文件。人员别名文件仅留在授权环境。
 
    ```bash
@@ -14,25 +14,32 @@
    python build.py --require-full --expected-count 168 --quick-bank build/quick.generated.json --rewrite-bank build/quick.rewrite.json --require-quick-coverage --require-practical-coverage --require-arena-ready --compress --person-aliases build/person-aliases.json
    ```
 
-3. 确认 **168 条、1635 段、5531 道来源绑定题**，解压内嵌题库逐字节等于 v2.9.22。运行 `python tools/check.py`、七套浏览器和隔离 `node tests/sync-sql.cjs`。确认样例 8 条独立生成，正式 HTML、版本文件和根目录产物检查前后摘要一致。运行两次严格构建，核对 HTML 的 SHA、构建号和字节数稳定。
+3. 确认 **168 条、1635 段、5531 道来源绑定题**，解压内嵌题库逐字节等于 v2.9.24。运行 `python tools/check.py`、七套浏览器和隔离 `node tests/sync-sql.cjs`。确认样例 8 条独立生成，正式 HTML、版本文件和根目录产物检查前后摘要一致。运行两次严格构建，核对 HTML 的 SHA、构建号和字节数稳定。
 
 ## 验收与发布
 
-1. 执行五份版本门禁和全库对照。第三个文件为保存的旧问法快照，用 v2.9.18 的原样 HTML 或当前授权环境的固定旧题集。保留现有 111/20/160/807 专项的原始题集与计分口径。
+1. 执行六份版本门禁和全库对照。第三个文件为保存的旧问法快照，用 v2.9.18 的原样 HTML 或当前授权环境的固定旧题集。保留现有 111/20/160/807 专项的原始题集与计分口径。
 
    ```bash
-   for gate in release/retrieval-gate-v2.9.{17,18,19,23,24}.json; do
-     node tools/eval_retrieval.cjs --strict --no-regression "$gate" rollback/live-v2922/index.html dist/index.html || exit 1
+   for gate in release/retrieval-gate-v2.9.{17,18,19,23,24,25}.json; do
+     node tools/eval_retrieval.cjs --strict --no-regression "$gate" rollback/live-v2924/index.html dist/index.html || exit 1
    done
-   node tools/audit_retrieval.cjs rollback/live-v2922/index.html dist/index.html rollback/live-v2918/index.html
+   node tools/audit_retrieval.cjs rollback/live-v2924/index.html dist/index.html rollback/live-v2918/index.html
    ```
 
 2. 验证完整标题在两个普通方向和 AI 问答命中本条。保留「非工作时间怎么开门」的澄清行为。对同一个完整号码的裸号、`021-`、`+86 21`、括号、分组空格和全角写法，对照结果与出处。测试不完整号码和无关数字。用已批准的名单查询保留 v2.9.22 已有中文姓名、倒序英文名、负责人职责查找，并核对各自的出处。
 3. 从授权界面验证班车实时余座、校外停车限高、非学校邮箱登录和公共电脑保存照片缺依据时显示提示，且业务模型请求为零。校内车库尺寸题引用真实限高段，车辆准入需另查。覆盖中英文 AED 点位、车高、补卡、东门和自行车位置。校友预约、访客系统、制卡照片、Lenel、记名卡入口逐条核对链接及出处高亮，确认链接可点击且绑定正确业务。冷启动验收用原始问题、独立改写，以及更换对象、时态或办理条件的反例。
 4. 停发问题专项必须用授权界面冷启动复测。
    - 「校外停车场限高多少」「校外停车场有无限高」「商场停车场限高多少」及「不在校园里」、酒店、写字楼、公共停车场等变体均提示资料不足。确认无校内车库引用、无模型业务请求。校内校区题仍引用校内限高段。
-   - 「补卡要多久」「补办校园卡要几天」及英文变体须本地直出「提交申请后 2 个工作日完成制卡」，点击出处高亮 `FAQ-007/answer:1`。更新日期、存放时间和挂失后的办理期限分别核对。周末、加急等缺依据条件须明确提示。
+   - 「补卡要多久」「补办校园卡要几天」及以下 6 条英文变体，自 v2.9.25 起均为发布必需项。必须本地直出「提交申请后 2 个工作日完成制卡」，点击出处高亮 `FAQ-007/answer:1`，并记录零次模型业务请求。若首证落到 `FAQ-108`，该项失败。
+     - `How long does it take to replace a campus card?`
+     - `How long does card replacement take?`
+     - `card replacement time`
+     - `how many days for card replacement`
+     - `how long to get a new campus card`
+     - `how many working days to replace a campus card`
+   - 「补卡完成后几天内要领取」须引用 `FAQ-007/steps:3`，回答 2 天内到 S103 柜台领取，超期到 S103 门口自助服务机取卡。周末、加急等缺依据条件须明确提示。
    - 「能用公共电脑保存的照片上传吗」及公用计算机、共享电脑变体均提示当前资料不足，无模型业务请求。普通上传链接仍可点击。
 
 5. 复验完整题库 `file://`、窄屏横屏和深浅色、授权 HTTPS 模型、备份及隔离账号同步。核对模型回复声称的收费金额和条件，即使用户未直接问钱，也不能因为引用编号正确就放行。分别记录模拟与真实验证。
-6. 所有必需项通过后，把同次构建的 `index.html` 和 `version.json` 配套发布到原应用。沿用现有域名、账号、名单、SQL。发布后核对线上两文件摘要和构建号，再从授权界面抽查。任一门禁失败则停在待发布，先修订源码并提交再重跑。线上核心回归用 `rollback/live-v2922/` 两份配套文件回滚。私有题库、侧车、人员别名、学习数据和生产产物留在授权环境。
+6. 所有必需项通过后，把同次构建的 `index.html` 和 `version.json` 配套发布到原应用。沿用现有域名、账号、名单、SQL。发布后核对线上两文件摘要和构建号，再从授权界面抽查。任一门禁失败则停在待发布，先修订源码并提交再重跑。线上核心回归用 `rollback/live-v2924/` 两份配套文件回滚。私有题库、侧车、人员别名、学习数据和生产产物留在授权环境。

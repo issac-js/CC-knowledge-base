@@ -1,0 +1,154 @@
+[
+  {
+    "question": "How long does it take to replace a campus card?",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "How long does card replacement take?",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "card replacement time",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "how many days for card replacement",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "how long to get a new campus card",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "how many working days to replace a campus card",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "补卡要多久",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/answer:1"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/answer:1"
+    ]
+  },
+  {
+    "question": "补卡完成后几天内要领取",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/steps:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/steps:3"
+    ]
+  },
+  {
+    "question": "补办校园卡做好后多久内要领卡",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/steps:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/steps:3"
+    ]
+  },
+  {
+    "question": "补卡完成后最迟什么时候取卡",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/steps:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/steps:3"
+    ]
+  },
+  {
+    "question": "周末补卡要多久",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "校园卡补办加急最快多久",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  }
+]
