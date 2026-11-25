@@ -547,7 +547,7 @@ function qaPersonIndex() {
       person.facts.get('roles').push({ source, text: part });
     }
   }
-  qaPersonCache = { bank: BANK, aliases };
+  qaPersonCache = { bank: BANK, aliases, people };
   return qaPersonCache;
 }
 
@@ -670,11 +670,30 @@ function qaExcerpt(evidence, answer = evidence.map(p => p.text).join('\n')) {
   return { state: 'grounded', evidence, localOnly: true, answer, citations: evidence.map(qaEvidenceKey) };
 }
 
+function qaEvidenceFragment({ itemId, pointId, title, score = 100, strong = true }, text) {
+  return { itemId, pointId, title, score, strong, text };
+}
+
 function qaPhoneSources(query) {
   const phone = searchPhoneKey(query);
   if (!phone) return null;
+  const people = [...qaPersonIndex().people.values()].filter(person =>
+    person.facts.get('phone')?.some(({text}) => searchTextHasPhone(text, phone)));
+  if (people.length) {
+    const matches = new Map();
+    for (const person of people) {
+      for (const {source, text} of person.facts.get('phone')) {
+        if (!searchTextHasPhone(text, phone)) continue;
+        const key = qaEvidenceKey(source);
+        const line = person.canonical + ' · 匹配号码：' + phone;
+        const previous = matches.get(key);
+        matches.set(key, qaEvidenceFragment(source, previous ? previous.text + '\n' + line : line));
+      }
+    }
+    return [...matches.values()].slice(0, QA_CFG.maxEvidence);
+  }
   return qaParagraphs().filter(p => searchTextHasPhone(p.text, phone)).slice(0, QA_CFG.maxEvidence)
-    .map(p => ({ ...p, score: 100, strong: true }));
+    .map(p => qaEvidenceFragment(p, p.title + ' · 匹配号码：' + phone));
 }
 
 function qaUnverifiedQualifier(question) {
@@ -1138,11 +1157,12 @@ function qaDecide(q, evidence) {
   }
   if (focused?.excerpt) {
     const sources = [...new Set(required || [top])];
-    return { state: 'grounded', evidence, localOnly: true,
-      answer: [...(focused.excerptNote ? [focused.excerptNote] : []), ...sources.map(p => p.text)].join('\n'),
-      citations: sources.map(qaEvidenceKey) };
+    const excerpts = focused.excerptFormat ? sources.map(source => qaEvidenceFragment(source, focused.excerptFormat(source.text))) : sources;
+    const answer = [focused.excerptNote, ...excerpts.map(source => source.text)].filter(Boolean).join('\n');
+    const scoped = new Map(excerpts.map(source => [qaEvidenceKey(source), source]));
+    return { ...qaExcerpt(excerpts, answer), evidence: evidence.map(source => scoped.get(qaEvidenceKey(source)) || source) };
   }
-  // 仅靠人工问法成立时，原文本身就是答案：交给模型反而会被判“资料不足”，直接展示原文
+  // 人工问法可以引导到条目，未核对的段落仅供查阅。
   if (top.phraseOnly) return { state: 'grounded', evidence, localOnly: true };
   return { state: 'grounded', evidence };
 }
@@ -1303,7 +1323,7 @@ async function qaAnswerQuestion(question, seq, signal) {
 
   const showLocal = () => {
     QA.mode = 'local';
-    QA.result = { ...decided, answer: decided.answer || '', citations: decided.citations || [], local: true };
+    QA.result = qaLocalResult(decided);
   };
   if (!modelReady || decided.state !== 'grounded' || decided.localOnly) {
     showLocal();
@@ -1316,7 +1336,7 @@ async function qaAnswerQuestion(question, seq, signal) {
     const parsed = qaParseModelAnswer(raw, decided.evidence);
     if (!parsed) {
       showLocal();
-      QA.error = '本次模型答复未通过资料核对。请查看下方可以核对的原文。';
+      QA.error = '本次模型答复未通过核对。请查看下方原文。';
     } else {
       const cited = new Set(parsed.citations);
       QA.result = { ...parsed, evidence: decided.evidence.filter(e => cited.has(qaEvidenceKey(e))), local: false };
@@ -1332,6 +1352,13 @@ async function qaAnswerQuestion(question, seq, signal) {
       QA.error = e?.name === 'TimeoutError' ? '模型回答超时，以下为本地检索参考。' : '模型调用失败，以下为本地检索参考。';
     }
   }
+}
+
+function qaLocalResult(decided) {
+  const answer = decided.answer || '';
+  const citations = answer ? (decided.citations || []) : [];
+  const evidence = answer ? decided.evidence.filter(source => citations.includes(qaEvidenceKey(source))) : decided.evidence;
+  return { ...decided, evidence, answer, citations, local: true };
 }
 
 function qaStopRequest() {
@@ -1439,9 +1466,9 @@ function qaAnswerLinks(evidence) {
 function qaResultHTML(r) {
   const ev = r.evidence || [];
   const cite = new Set(r.citations || []);
-  if (r.local && r.answer && ev[0]) cite.add(qaEvidenceKey(ev[0]));   // 本地直出：标注答案出处
+  const hasAnswer = r.state === 'grounded' && Boolean(r.answer);
   const showState = r.local || r.state !== 'grounded';
-  const stateLabel = r.local && r.state === 'grounded' ? (r.answer ? '原文摘录' : '找到相关段落')
+  const stateLabel = r.local && r.state === 'grounded' ? (hasAnswer ? '原文摘录' : '找到相关原文，暂无可核对的直接答案')
     : r.state === 'need' && !r.ask && !r.clarify ? '资料不足' : qaStateLabel(r.state);
   return `
   <div class="qa-result">
@@ -1457,7 +1484,7 @@ function qaResultHTML(r) {
     ${r.state === 'none' ? '<p class="small" style="margin-top:10px">资料里没有直接对应的规则。换个说法，或用下方普通检索按关键词查找。</p>' : ''}
     ${ev.length ? `
     <div class="qa-ev">
-      <div class="block-h">${r.state === 'grounded' ? '依据段落' : '待核对段落'} <span class="sub">共 ${ev.length} 段 · 点击打开原文并定位</span></div>
+      <div class="block-h">${hasAnswer ? '依据段落' : '待核对段落'} <span class="sub">共 ${ev.length} 段 · 点击打开原文并定位</span></div>
       <ul class="qa-ev-list">
         ${ev.map(e => `<li class="${cite.has(qaEvidenceKey(e)) ? 'cited' : ''}">
           <button class="qa-ev-btn" data-act="qaOpenRef" data-id="${esc(e.itemId)}" data-pt="${esc(e.pointId)}">

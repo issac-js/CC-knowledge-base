@@ -185,7 +185,9 @@ function exactRows(q, W, numeric = false) {
     });
     if (!hit) return;
     if (matches(d.fields.title, terms[0])) score += 10;
-    rows.push({ item: d.item, score, best: { f: bestField || 'answer', idx: matchAt }, fields: d.fields });
+    const best = { f: bestField || 'answer', idx: matchAt };
+    if (phone) best.text = '匹配号码：' + phone;
+    rows.push({ item: d.item, score, best, fields: d.fields });
   });
   rows.sort((a, b) => b.score - a.score);
   return rows.slice(0, 20);
@@ -521,21 +523,37 @@ function practicalLookupRule(text) {
   return null;
 }
 const MONITOR_REPAIR = {
+  excerpt: true,
+  bestOnly: true,
   missing: '资料里没有找到监控故障的报修联系方式。可以补充设备或故障情况再查。',
   rank(text, title) {
-    if (/报修.{0,12}联系人|维修.{0,12}联系人/u.test(title) && SEARCH_VIDEO.test(text)) return 2;
+    if (/报修.{0,12}联系人|维修.{0,12}联系人/u.test(title)
+      && /^(?:监控|摄像头|摄像机)[：:]/u.test(text)
+      && /联系|(?<!\d)\d{8,11}(?!\d)/u.test(text)) return 2;
     return text.split(/[。！？；\n]/u).some(sentence => SEARCH_VIDEO.test(sentence)
       && /报修|联系.{0,10}(?:部门|负责人|值班)/u.test(sentence)) ? 1 : 0;
   }
 };
-const VISITOR_GUARDIANSHIP = {
-  missing: '资料里没有找到未成年访客的监护要求。可以补充是个人访客还是活动来宾。',
-  rank(text, title) {
-    if (!SEARCH_VISIT.test(title) && !SEARCH_VISIT.test(text)) return 0;
-    return text.split(/[。！？；\n]/u).some(sentence => SEARCH_MINOR.test(sentence)
-      && /监护|成年.{0,8}陪同/u.test(sentence)) ? 1 : 0;
-  }
-};
+function visitorGuardianshipRule(question) {
+  const asksStudent = /学生.{0,8}(?:监护人|担任监护)/u.test(question);
+  const studentRestriction = /学生.{0,12}(?:不得|不能).{0,14}监护人/u;
+  const adultRequirement = /(?:必须|须|需要).{0,14}(?:成年监护人|成年人).{0,6}陪同/u;
+  return {
+    excerpt: true,
+    bestOnly: true,
+    missing: '资料里没有找到未成年访客的监护要求。可以补充是个人访客还是活动来宾。',
+    rank(text, title) {
+      if (!SEARCH_VISIT.test(title) && !SEARCH_VISIT.test(text)) return 0;
+      const scoped = this.excerptFormat(text);
+      if (asksStudent) return studentRestriction.test(scoped) ? (adultRequirement.test(scoped) ? 1 : 2) : 0;
+      return adultRequirement.test(scoped) ? 1 : 0;
+    },
+    excerptFormat(text) {
+      return text.split(/(?<=[。！？；])|\n/u).filter(sentence => SEARCH_MINOR.test(sentence)
+        && (asksStudent ? studentRestriction : adultRequirement).test(sentence)).join('').trim();
+    }
+  };
+}
 
 const MISSING_CARD = /未带|没带|忘(?:了)?带/u;
 const COUNTED_FEES = /收费|扣费/u;
@@ -602,8 +620,14 @@ function clinicFocusedRule(text) {
     : '';
   const emergency = !injury && /急诊|国际(?:生|学生)|GeoBlue/iu.test(text);
   const phone = /电话|联系方式|怎么联系/u.test(text);
+  const timings = /几点|开放|营业|服务时间|24小时/u.test(text);
+  const phoneField = /(?:电话|联系方式)[：:\s]*(\+?\d[\d ()-]{6,}\d)/u;
+  const phoneOnly = phone && !/地址|在哪|哪里|哪儿|去哪|到哪|以及|还有/u.test(text) && !timings;
+  const supportedLookup = injury && !/今天|明天|现在|节假日|预约|排队|收费|费用|携带|医保|报销|理赔|线上/u.test(text);
   return {
     bestOnly: true,
+    excerpt: supportedLookup,
+    excerptFormat: phoneOnly ? source => '门诊电话：' + source.match(phoneField)[1] : undefined,
     clarify: injury && !district && !addresses.length && !institution ? '资料中找到可核对的点位。你想查哪个区？' : '',
     missing: vaccine ? '资料里没有确认这个范围内的狂犬疫苗接种点。可补充区名或完整地址再查。'
       : '资料里没有找到与你问的地区、地址及门诊类型相符的记录。可补充区名或完整地址再查。',
@@ -613,7 +637,8 @@ function clinicFocusedRule(text) {
       const points = clinicAddresses(source);
       if (addresses.length && !addresses.every(address => points.includes(address))) return 0;
       if (district && !clinicAreaText(source, points).includes(district)) return 0;
-      if (phone && !/(?:电话|联系方式)[：:\s]*(?:\+?\d[\d ()-]{6,}\d)/u.test(source)) return 0;
+      if (phone && !phoneField.test(source)) return 0;
+      if (timings && !/服务时间|开放时间|营业时间/u.test(source)) return 0;
       if (vaccine && (!/狂犬(?:病)?疫苗.{0,10}接种|接种.{0,10}狂犬(?:病)?疫苗/u.test(source)
         || /(?:(?:不|未)(?:提供|开展|接种)|没有|无法).{0,8}(?:接种|疫苗)/u.test(source))) return 0;
       if (injury && !vaccine && !/犬伤.{0,8}门诊|动物(?:致伤|咬伤).{0,8}(?:处置|门诊)/u.test(source)) return 0;
@@ -638,12 +663,17 @@ const SEARCH_ENGLISH = [
 
 function searchPhoneKey(text) {
   const value = text.normalize('NFKC').trim().replace(/[—–−]/gu, '-');
+  const mobile = /^(?:\+86[\s-]*)?(1[3-9]\d)\s*-?\s*(\d{4})\s*-?\s*(\d{4})$/u.exec(value);
+  if (mobile) return mobile.slice(1).join('');
   const number = /^(?:(?:\+86[\s-]*)?(?:\(0?21\)|0?21)[\s-]*)?([2-9]\d{3})[\s-]?(\d{4})$/u.exec(value);
   return number ? number[1] + number[2] : '';
 }
 
 function searchTextHasPhone(text, phone) {
-  return [...text.normalize('NFKC').matchAll(/(?<!\d)(?:(?:\+86[\s-]*)?(?:\(0?21\)|0?21)[\s-]*)?[2-9]\d{3}[\s-]?\d{4}(?!\d)/gu)]
+  const pattern = phone.length === 11
+    ? /(?<!\d)(?:\+86[\s-]*)?1[3-9]\d[\s-]*\d{4}[\s-]*\d{4}(?!\d)/gu
+    : /(?<!\d)(?:(?:\+86[\s-]*)?(?:\(0?21\)|0?21)[\s-]*)?[2-9]\d{3}[\s-]?\d{4}(?!\d)/gu;
+  return [...text.normalize('NFKC').matchAll(pattern)]
     .some(match => searchPhoneKey(match[0]) === phone);
 }
 
@@ -695,11 +725,11 @@ function cardReplacementTimingRule(text) {
 function dronePermissionRule(text) {
   const aircraft = /无人机|无人驾驶航空器|航拍/u.test(text);
   const airspace = /管制空域|适飞空域|什么空域/u.test(text);
-  const permission = /(?:是否|能不能|可不可以|能否|可否|允许|可以|能|可).{0,16}(?:飞|起飞|放飞|航拍)|(?:飞行|起飞|放飞|航拍|飞).{0,8}(?:可以吗|行不行)|(?:是否|需要|要不要).{0,8}审批/u.test(text);
+  const permission = /(?:是否|能不能|可不可以|能否|可否|允许|可以|能|可).{0,16}(?:飞|起飞|放飞|航拍)|(?:飞行|起飞|放飞|航拍|飞).{0,8}(?:可以吗|行不行)|(?:是否|需要|要不要).{0,8}(?:审批|申请)/u.test(text);
   if ((!aircraft && !airspace) || (!permission && !airspace)) return null;
   if (/罚款|处罚|罚(?:多少|钱|金)|法律责任|黑飞|未实名|(?:怎么|如何).{0,5}(?:申请|报备|登记)|流程|步骤|电话/u.test(text)) return null;
 
-  const core = searchPhraseKey(text).replace(/上海纽约大学|上纽大|前滩校区|前滩|学校规定|校园内|校园|学校|校内|校区|管制空域|适飞空域|什么空域|无人驾驶航空器|无人机|未经审批|没有审批|没审批|无需审批|不用审批|不审批|不用申请|不申请|没有报备|不报备|不属于|微型|轻型|小型|是否|能不能|可不可以|能否|可否|允许|可以|直接|行不行|要不要|需要|飞行|起飞|放飞|航拍|审批|飞|可|能|请问|想问|用|吗|么|呢|在|里|属于|是不是|是|的|[^\p{L}\p{N}]/gu, '');
+  const core = searchPhraseKey(text).replace(/上海纽约大学|上纽大|前滩校区|前滩|学校规定|校园内|校园|学校|校内|校区|管制空域|适飞空域|什么空域|无人驾驶航空器|无人机|未经审批|没有审批|没审批|无需审批|不用审批|不审批|不用申请|不申请|没有报备|不报备|不属于|微型|轻型|小型|是否|能不能|可不可以|能否|可否|允许|可以|直接|行不行|要不要|需要|飞行|起飞|放飞|航拍|审批|申请|飞|可|能|请问|想问|用|吗|么|呢|在|里|属于|是不是|是|的|[^\p{L}\p{N}]/gu, '');
   const campus = /前滩|校园|学校|校内|上纽大|上海纽约大学/u.test(text);
   if (!campus || core) {
     return {
@@ -801,9 +831,39 @@ function lookupAuditedFact(text) {
   return null;
 }
 
+function busScheduleRule(text) {
+  if (!/班车|接驳车|校车/u.test(text)
+    || /失物|遗失|洗衣|洗车|预约|预订/u.test(text)
+    || !/末班|最后一班|几点.{0,6}(?:发车|结束|停运|有车|收车|出发)|(?:发车|停运|结束|收车|开到|出发).{0,5}几点|哪天.{0,6}(?:停运|停开)|临时.{0,4}(?:停运|停开)/u.test(text)) return null;
+  const clarify = '资料里没有可核对的发车、末班或临时停运时间。请到学校官网或企业微信 Shuttle 栏目查看最新时刻表和通知。';
+  return entryFactRule(/班车.{0,8}(?:服务|时刻)/u,
+    /(?:官网|企业微信).{0,24}(?:查看|查询).{0,15}班车时刻表/u, clarify, { clarify });
+}
+
+function cardDelegationRule(text) {
+  if (!/校园卡|补卡/u.test(text)) return null;
+  const pickupOnly = /^(?:请问)?(?:授权人员|别人|家长|他人)(?:可以|能否|能不能|能)(?:代为|代)?(?:领取|领|取)(?:补办的?|补发的?)?(?:校园卡|补办的卡|补卡)[吗么呢？?。]*$/u;
+  if (pickupOnly.test(text)) {
+    return entryFactRule(CARD_REPLACEMENT_TITLE, /本人或授权人员.{0,32}领取/u,
+      '资料里没有找到授权他人领取补办校园卡的规定。');
+  }
+  if (!/代办|代理办理|代为(?:申请|补办)|替.{0,5}(?:申请|补办)|(?:家长|他人|别人|同学).{0,3}(?:身份证|证件)/u.test(text)) return null;
+  return { missing: '资料没有说明能否由他人代办补卡，或使用他人的证件提交申请。请向校园卡服务中心核对。', rank: () => 0 };
+}
+
+function aedReportingRule(text) {
+  if (!/AED|除颤仪/iu.test(text) || !/使用后|用完|使用过后|急救结束后|用过之后|使用(?:AED|除颤仪)(?:之)?后/iu.test(text)
+    || !/上报|报告|登记|报备/u.test(text)
+    || /多久|多长时间|多少小时|限时|提前|线上|表格|入口|罚款|以及|另外/u.test(text)) return null;
+  return entryFactRule(/AED.{0,8}(?:设备|分布)/iu,
+    /^(?:急救结束后联系公共安全部登记AED使用记录|使用后必须上报公共安全部.{0,10}登记使用记录)/iu,
+    '资料里没有找到 AED 使用后的报告或登记规定。');
+}
+
 function searchFocusedRule(q) {
   const text = searchQueryText(q);
-  const fact = lookupAuditedFact(text) || dronePermissionRule(text);
+  const fact = cardDelegationRule(text) || busScheduleRule(text) || aedReportingRule(text)
+    || lookupAuditedFact(text) || dronePermissionRule(text);
   if (fact) return fact;
   const clinic = clinicFocusedRule(text);
   if (clinic) return clinic;
@@ -813,8 +873,9 @@ function searchFocusedRule(q) {
       '资料里没有找到未成年人参加活动需要签署的文件。');
   }
   if (SEARCH_MINOR.test(text) && SEARCH_VISIT.test(text)
-    && /监护|陪同|大人|成年人|自己.{0,6}(?:进|来)|一个人|(?:如何|能否|能不能|可以).{0,5}(?:进校|入校|来校|参观)/u.test(text)) return VISITOR_GUARDIANSHIP;
-  if (SEARCH_VIDEO.test(text) && SEARCH_REPAIR.test(text) && SEARCH_CONTACT.test(text)
+    && /监护|陪同|大人|成年人|自己.{0,6}(?:进|来)|一个人|(?:如何|能否|能不能|可以).{0,5}(?:进校|入校|来校|参观)/u.test(text)) return visitorGuardianshipRule(text);
+  if (SEARCH_VIDEO.test(text) && SEARCH_REPAIR.test(text)
+    && (SEARCH_CONTACT.test(text) || /(?:哪位|哪个)(?:同事|人|部门).{0,3}负责/u.test(text))
     && !/调阅|调取|回放/u.test(text)) return MONITOR_REPAIR;
   const scoped = recordingScopeRule(text);
   if (scoped) return scoped;

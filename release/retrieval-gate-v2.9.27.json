@@ -1,0 +1,122 @@
+[
+  {
+    "question": "AED使用后要报告吗？",
+    "expectedItems": ["FAQ-016"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["FAQ-016/steps:4"],
+    "requiredLocalCitations": ["FAQ-016/steps:4"],
+    "requiredVisible": ["登记AED使用记录"]
+  },
+  {
+    "question": "监控坏了找谁",
+    "expectedItems": ["OPS-32"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["OPS-32/answer:6"],
+    "requiredLocalCitations": ["OPS-32/answer:6"],
+    "forbiddenVisible": ["调阅申请", "电梯", "道闸"]
+  },
+  {
+    "question": "哪位同事负责维修监控",
+    "expectedItems": ["OPS-32"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["OPS-32/answer:6"],
+    "requiredLocalCitations": ["OPS-32/answer:6"]
+  },
+  {
+    "question": "前滩校区的无人机需要申请吗",
+    "expectedItems": ["FAQ-032"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["FAQ-032/answer:0"],
+    "requiredLocalCitations": ["FAQ-032/answer:0"],
+    "requiredVisible": ["未经审批，不能直接飞", "UOM"],
+    "forbiddenVisible": ["罚款", "未通过核对"]
+  },
+  {
+    "question": "班车几点结束",
+    "expectedItems": ["FAQ-012"],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredRefs": ["FAQ-012/steps:0"],
+    "requireTop3": true,
+    "requiredVisible": ["Shuttle"],
+    "forbiddenVisible": ["洗车"]
+  },
+  {
+    "question": "前滩至宿舍的班车末班几点",
+    "expectedItems": ["FAQ-012"],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredRefs": ["FAQ-012/steps:0"],
+    "requireTop3": true,
+    "forbiddenVisible": ["最后运营日"]
+  },
+  {
+    "question": "这周校园班车哪天临时停运",
+    "expectedItems": ["FAQ-012"],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredRefs": ["FAQ-012/steps:0"],
+    "requireTop3": true
+  },
+  {
+    "question": "校园卡补办可以用家长的身份证代办吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["证件"],
+    "forbiddenVisible": ["授权人员至S103"]
+  },
+  {
+    "question": "授权人员能领取补办校园卡吗",
+    "expectedItems": ["FAQ-007"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["FAQ-007/answer:1"],
+    "requiredLocalCitations": ["FAQ-007/answer:1"]
+  },
+  {
+    "question": "未满18岁访客需要监护人吗",
+    "expectedItems": ["FAQ-136"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["FAQ-136/answer:4"],
+    "requiredLocalCitations": ["FAQ-136/answer:4"],
+    "requiredVisible": ["成年监护人"],
+    "forbiddenVisible": ["参观期间全程陪同"]
+  },
+  {
+    "question": "未满18岁访客需要监护人吗，家长能线上签字吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "黄浦被狗咬了去哪个门诊",
+    "expectedItems": ["FAQ-117"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["FAQ-117/answer:11"],
+    "requiredLocalCitations": ["FAQ-117/answer:11"],
+    "requiredVisible": ["犬伤处置门诊"]
+  },
+  {
+    "question": "黄浦犬伤门诊电话是多少",
+    "expectedItems": ["FAQ-117"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["FAQ-117/answer:11"],
+    "requiredLocalCitations": ["FAQ-117/answer:11"],
+    "requiredVisible": ["门诊电话"],
+    "forbiddenVisible": ["服务时间", "地址"]
+  },
+  {
+    "question": "黄浦狂犬疫苗在哪接种",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  }
+]

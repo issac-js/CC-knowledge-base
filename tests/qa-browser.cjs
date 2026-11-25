@@ -593,7 +593,8 @@ const path = require('node:path');
       const originalFetch = window.fetch;
       const originalAllowlist = QA_CFG.allowlistRequired;
       const base = { ...BANK.items[0], phrasings: [], keywords: [], steps: [], special: [] };
-      const question = (id, title, answer) => ({ ...base, id, title, question: title, answer });
+      const question = (id, title, answer, steps = []) => ({ ...base, id, title, question: title,
+        answer: answer.map(text => ({ text })), steps: steps.map(text => ({ text })) });
       let requests = 0;
       const ask = async q => {
         QA.lastAt = 0;
@@ -601,19 +602,27 @@ const path = require('node:path');
         return {
           mode: QA.mode, error: QA.error, answer: QA.result?.answer,
           visible: document.querySelector('.qa-result')?.textContent,
-          cited: QA.result?.citations
+          cited: QA.result?.citations, state: QA.result?.state,
+          points: [...document.querySelectorAll('.qa-ev-btn')].map(ref => ref.dataset.pt)
         };
       };
       try {
         BANK = { ...BANK, items: [
-          question('FAQ-039', '示例组织岗位职责', [{ text: 'Jia Sample负责演练；Yi Sample负责排班。' }]),
-          question('FAQ-121', '示例人员联系', [{
-            text: '示例甲Jia Sample（Coordinator，20000001，jia@example.invalid）；示例乙Yi Sample（Advisor，20000002，yi@example.invalid）。'
-          }]),
+          question('FAQ-039', '示例组织岗位职责', ['Jia Sample负责演练；Yi Sample负责排班。']),
+          question('FAQ-121', '示例人员联系', [
+            '示例甲Jia Sample（Coordinator，13000000000 / 20000001，jia@example.invalid）；示例乙Yi Sample（Advisor，20000002，yi@example.invalid）。'
+          ]),
           question('FAQ-032', '无人机校园飞行合规管理', [
-            { text: '前滩校区属于管制空域，飞行前必须提交审批，按规定完成起飞和降落报备。' },
-            { text: '未实名登记飞行可处200元以下罚款。' }
-          ])
+            '前滩校区属于管制空域，飞行前必须提交审批，按规定完成起飞和降落报备。',
+            '未实名登记飞行可处200元以下罚款。'
+          ]),
+          question('FAQ-012', '校园班车服务', ['洗车服务16:00结束。', '模拟班车此前曾临时停运。'],
+            ['每学期在官网或企业微信Shuttle栏目查看最新班车时刻表。']),
+          question('FAQ-016', 'AED设备分布与应急操作', ['AED可以在急救时使用。'],
+            ['急救结束后联系公共安全部登记AED使用记录。']),
+          question('OPS-32', '技防报修紧急联系人', ['监控：联系模拟值班组。', '电梯：联系物业。']),
+          question('FAQ-007', '校园卡补办补卡指南', ['可本人或授权人员至服务中心领取。']),
+          question('FAQ-108', '校园卡线上服务', ['校园卡可在服务网站提交补办申请。'])
         ] };
         qaReset();
         QA_CFG.allowlistRequired = false;
@@ -621,7 +630,30 @@ const path = require('node:path');
         window.fetch = async () => { requests++; throw new Error('unexpected model request'); };
         const person = await ask('示例甲负责什么？');
         const flight = await ask('前滩校区无人机可以飞吗');
-        return { person, flight, requests };
+        const apply = await ask('前滩校区的无人机需要申请吗');
+        const phone = await ask('+86 (21) 2000 0001');
+        document.querySelector('.qa-ev-list .cited .qa-ev-btn')?.click();
+        const highlight = document.querySelector('#sheetBody .qa-hit')?.dataset.pt;
+        closeSheet();
+        const mobile = await ask('+86 130 0000 0000');
+        const aed = await ask('AED使用后要报告吗？');
+        const repair = await ask('监控坏了找谁');
+        const timetable = await ask('班车几点结束');
+        const suspension = await ask('这周校园班车哪天临时停运');
+        const delegate = await ask('校园卡补办可以用家长的身份证代办吗');
+        const pickup = await ask('授权人员能领取补办校园卡吗');
+        const routedRequests = requests;
+
+        window.fetch = async () => {
+          requests++;
+          const content = '模拟模型答复。\n引用：MISSING/answer:0';
+          return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`);
+        };
+        const invalid = await ask('FAQ-108');
+        qaClearApiKey();
+        const offline = await ask('FAQ-108');
+        return { person, flight, apply, phone, highlight, mobile, aed, repair, timetable, suspension, delegate,
+          pickup, routedRequests, invalid, offline, requests };
       } finally {
         BANK = originalBank;
         qaReset();
@@ -630,7 +662,7 @@ const path = require('node:path');
         qaClearApiKey();
       }
     });
-    assert.equal(scoped.requests, 0);
+    assert.equal(scoped.routedRequests, 0);
     assert.equal(scoped.person.mode, 'local');
     assert.match(scoped.person.answer, /演练/);
     assert.deepEqual(scoped.person.cited, ['FAQ-039/answer:0']);
@@ -641,6 +673,45 @@ const path = require('node:path');
     assert.deepEqual(scoped.flight.cited, ['FAQ-032/answer:0']);
     assert.doesNotMatch(scoped.flight.visible, /罚款|200元/u);
     ok('personnel and flight-permission answers show only scoped evidence without model requests');
+
+    for (const [result, ref, text] of [
+      [scoped.apply, 'FAQ-032/answer:0', /飞行前必须提交审批/u],
+      [scoped.phone, 'FAQ-121/answer:0', /示例甲.*20000001/u],
+      [scoped.mobile, 'FAQ-121/answer:0', /示例甲.*13000000000/u],
+      [scoped.aed, 'FAQ-016/steps:0', /登记AED使用记录/u],
+      [scoped.repair, 'OPS-32/answer:0', /联系模拟值班组/u],
+      [scoped.pickup, 'FAQ-007/answer:0', /授权人员.*领取/u]
+    ]) {
+      assert.equal(result.mode, 'local');
+      assert.match(result.answer, text);
+      assert.match(result.visible, text);
+      assert.deepEqual(result.cited, [ref]);
+      assert.deepEqual(result.points, [ref.split('/')[1]]);
+    }
+    assert.equal(scoped.highlight, 'answer:0');
+    assert.doesNotMatch(scoped.phone.visible, /示例乙|20000002|13000000000|@/u);
+    assert.doesNotMatch(scoped.mobile.visible, /示例乙|20000002|20000001|@/u);
+    assert.doesNotMatch(scoped.repair.visible, /电梯|物业/u);
+    ok('fact answers show the requested field and only the cited passage, including reverse phone lookups');
+
+    for (const result of [scoped.timetable, scoped.suspension, scoped.delegate]) {
+      assert.equal(result.state, 'need');
+      assert.equal(result.answer, '');
+      assert.deepEqual(result.cited, []);
+      assert.doesNotMatch(result.visible, /16:00|此前曾临时停运|提交补办申请/u);
+    }
+    assert.match(scoped.timetable.visible, /Shuttle/u);
+    assert.match(scoped.delegate.visible, /证件/u);
+    ok('operating hours and proxy identity require matching evidence and make no model requests on a miss');
+
+    assert.equal(scoped.requests, 1);
+    assert.match(scoped.invalid.error, /未通过核对/u);
+    for (const result of [scoped.invalid, scoped.offline]) {
+      assert.equal(result.answer, '');
+      assert.match(result.visible, /暂无可核对的直接答案.*待核对段落/su);
+      assert.deepEqual(result.cited, []);
+    }
+    ok('failed model and no-model paths present related text as references without marking it as a cited answer');
 
     assert.deepEqual(errors, []);
     ok('no uncaught page errors');

@@ -1,6 +1,8 @@
-# WorkBuddy 交接 · v2.9.26
+# WorkBuddy 交接 · v2.9.27
 
-当前候选分支为 `fix/scoped-person-and-drone-answers`，以线上 v2.9.25 的可核验运行代码和题库为基线。人员别名从授权回滚文件提取到隔离本地输入。以 [发布提示词](WORKBUDDY_PROMPT.md) 和 [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md) 为准。以下为历史记录。
+当前候选分支为 `fix/qa-evidence-contract`，包含 v2.9.26 的人员职责与飞行许可修复。线上及回滚基线为 v2.9.25。正式题库和人员别名由平台使用授权本地输入构建。[发布提示词](WORKBUDDY_PROMPT.md) · [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md)
+
+以下为历史记录。
 
 # WorkBuddy 交接（AI 问答候选 · 2026-11-20）
 
