@@ -692,6 +692,35 @@ function cardReplacementTimingRule(text) {
   };
 }
 
+function dronePermissionRule(text) {
+  const aircraft = /无人机|无人驾驶航空器|航拍/u.test(text);
+  const airspace = /管制空域|适飞空域|什么空域/u.test(text);
+  const permission = /(?:是否|能不能|可不可以|能否|可否|允许|可以|能|可).{0,16}(?:飞|起飞|放飞|航拍)|(?:飞行|起飞|放飞|航拍|飞).{0,8}(?:可以吗|行不行)|(?:是否|需要|要不要).{0,8}审批/u.test(text);
+  if ((!aircraft && !airspace) || (!permission && !airspace)) return null;
+  if (/罚款|处罚|罚(?:多少|钱|金)|法律责任|黑飞|未实名|(?:怎么|如何).{0,5}(?:申请|报备|登记)|流程|步骤|电话/u.test(text)) return null;
+
+  const core = searchPhraseKey(text).replace(/上海纽约大学|上纽大|前滩校区|前滩|学校规定|校园内|校园|学校|校内|校区|管制空域|适飞空域|什么空域|无人驾驶航空器|无人机|未经审批|没有审批|没审批|无需审批|不用审批|不审批|不用申请|不申请|没有报备|不报备|不属于|微型|轻型|小型|是否|能不能|可不可以|能否|可否|允许|可以|直接|行不行|要不要|需要|飞行|起飞|放飞|航拍|审批|飞|可|能|请问|想问|用|吗|么|呢|在|里|属于|是不是|是|的|[^\p{L}\p{N}]/gu, '');
+  const campus = /前滩|校园|学校|校内|上纽大|上海纽约大学/u.test(text);
+  if (!campus || core) {
+    return {
+      missing: '资料只确认了前滩校区的无人机飞行审批规则。请核对具体地点、时段或飞行条件。',
+      rank: () => 0
+    };
+  }
+
+  const required = /前滩校区\s*(?:属于|位于|是)\s*管制空域.{0,60}(?:飞行|起飞)前(?:必须|须|需).{0,55}(?:提交审批|申请审批|办理审批)/u;
+  const modelSpecific = /微型|轻型|小型/u.test(text);
+  return {
+    excerpt: true,
+    excerptNote: permission ? '未经审批，不能直接飞。' : '',
+    missing: '资料里没有找到适用于所问条件的前滩校区飞行审批规则。',
+    rank(source, title) {
+      if (!/无人机.{0,10}飞行/u.test(title) || !required.test(source)) return 0;
+      return !modelSpecific || /(?:无论|不论)机型(?:大小)?|所有机型/u.test(source) ? 1 : 0;
+    }
+  };
+}
+
 function lookupAuditedFact(text) {
   const garage = /车库|停车场/u.test(text);
   if (garage && /限高|高度限制|多高|\d+(?:\.\d+)?\s*(?:厘米|米)|[一二两三四五六七八九]米[一二两三四五六七八九]?/u.test(text)) {
@@ -774,7 +803,7 @@ function lookupAuditedFact(text) {
 
 function searchFocusedRule(q) {
   const text = searchQueryText(q);
-  const fact = lookupAuditedFact(text);
+  const fact = lookupAuditedFact(text) || dronePermissionRule(text);
   if (fact) return fact;
   const clinic = clinicFocusedRule(text);
   if (clinic) return clinic;

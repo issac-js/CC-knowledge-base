@@ -1,0 +1,124 @@
+[
+  {
+    "question": "前滩校区无人机可以飞吗",
+    "expectedItems": [
+      "FAQ-032"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-032/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-032/answer:0"
+    ]
+  },
+  {
+    "question": "学校能飞无人机吗？",
+    "expectedItems": [
+      "FAQ-032"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-032/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-032/answer:0"
+    ]
+  },
+  {
+    "question": "在前滩校区可以用无人机飞行吗",
+    "expectedItems": [
+      "FAQ-032"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-032/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-032/answer:0"
+    ]
+  },
+  {
+    "question": "学校规定是否能用无人机航拍？",
+    "expectedItems": [
+      "FAQ-032"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-032/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-032/answer:0"
+    ]
+  },
+  {
+    "question": "前滩校区轻型无人机不用审批能飞吗",
+    "expectedItems": [
+      "FAQ-032"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-032/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-032/answer:0"
+    ]
+  },
+  {
+    "question": "前滩是管制空域吗？",
+    "expectedItems": [
+      "FAQ-032"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-032/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-032/answer:0"
+    ]
+  },
+  {
+    "question": "前滩校区是什么空域",
+    "expectedItems": [
+      "FAQ-032"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-032/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-032/answer:0"
+    ]
+  },
+  {
+    "question": "前滩校区附近公园能飞无人机吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "世纪大道校区无人机可以飞吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "今天前滩校区无人机可以飞吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  },
+  {
+    "question": "无人机能飞吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true
+  }
+]

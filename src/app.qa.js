@@ -474,84 +474,147 @@ function qaRoleAliasQuery(text) {
   return out;
 }
 
-// 人员实体索引：同一人分散在「组织架构」(FAQ-039) 与「联系方式」(FAQ-121) 两条，
-// 原文又中英混排、口语还叫「宋老师」。统一成一个实体后，任何写法命中都返回同一组原文行，
-// 不再依赖具体问法或模型，避免「中文查不到、英文查得到」。
+// Keep one person's record and one fact type at a time. The excerpt and its
+// citation share the original paragraph ID even when a paragraph is a roster.
 const QA_PERSON_EXTRA = /*PRIVATE_QA_PERSON_EXTRA*/{};
-const QA_PERSON_FILLER = /^(?:请问|帮我|帮忙|查一下|查询|问一下|想问|我想|想查|知道|一下|是|谁|负责|职责|主管|分管|什么|啥|电话|手机号|手机|邮箱|邮件|联系方式|怎么联系|在哪里|在哪|办公室|的|呢|啊|呀|吗|谢谢|[\s，,。.！!？?、：:；;（）()])*/u;
+const QA_PERSON_CARD = /(?<![\p{Script=Han}])([\p{Script=Han}]{2,4})[ \t]*([A-Z][A-Za-z]+(?:[ \t]+[A-Z][A-Za-z]+){0,2})\s*[（(]([^（）()]+)[）)]/gu;
+const QA_PERSON_MAIL = /[\w.+%-]+@[\w.-]+\.[a-z]{2,}/giu;
+const QA_PERSON_PHONE = /(?<![A-Za-z0-9])(?:\+?86[-\s]?)?(?:1[3-9]\d{9}|(?:021[-\s]?)?[2-9]\d{7})(?!\d)/gu;
+const QA_PERSON_OFFICE = /(?:^|[，,])\s*([A-Z]{1,3}\d{2,4}[A-Z]?)\s*$/u;
+const QA_PERSON_FIELDS = [
+  ['roles', /岗位职责|工作职责|职责|负责|分管|主管|管什么|管哪些|工作内容|\b(?:responsibilities|responsible for|in charge of|does\s+do)\b/giu],
+  ['title', /职位|岗位|职务|头衔|\b(?:title|position|role)\b/giu],
+  ['mobile', /手机号码|手机号|手机|\bmobile(?: phone)?\b/giu],
+  ['landline', /座机号码|座机|分机|\blandline\b/giu],
+  ['phone', /电话号码|电话|\b(?:phone numbers?|telephone)\b/giu],
+  ['email', /电子邮件|邮箱|邮件|\b(?:e-?mail)\b/giu],
+  ['office', /办公室|办公地点|办公位置|\boffice\b/giu],
+  ['contact', /联系方式|联系人|怎么联系|如何联系|联系|\bcontact\b/giu],
+];
+const QA_PERSON_FILLER = /请问|帮我|帮忙|查一下|查询|问一下|想问|我想|想查|知道|一下|工作|内容|业务|事项|分别|什么|哪些|哪[些块个类]|啥|在哪里|在哪儿|哪里|哪儿|在哪|多少|几号|这个人|他(?:的)?|她(?:的)?|以及|还有|和|与|及|是|谁|哪位|的|呢|啊|呀|吗|谢谢|\b(?:what|who|is|are|does|do|how|can|i|the|of|for|and|please|thank you|find|number|where)\b|[\s，,。.！!？?、：:；;（）()]/giu;
+
+function qaPersonAliasPattern(alias) {
+  const body = alias.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&').replace(/\s+/gu, '\\s*');
+  return new RegExp(/^[A-Za-z]/u.test(alias) ? '(?<![A-Za-z])' + body + '(?![A-Za-z])' : body, 'iu');
+}
+
 let qaPersonCache = null;
 function qaPersonIndex() {
-  if (qaPersonCache && qaPersonCache.bank === BANK) return qaPersonCache;
+  if (qaPersonCache?.bank === BANK) return qaPersonCache;
   const people = new Map();
-  const ensure = cn => {
-    if (!people.has(cn)) people.set(cn, { canonical: cn, aliases: new Set([cn]), contact: [], roles: [] });
-    return people.get(cn);
-  };
-  const contactItem = itemById('FAQ-121');
-  const roleItem = itemById('FAQ-039');
-  // 从名单段落抽「中文名English Name」
-  for (const p of (contactItem?.answer || [])) {
-    for (const seg of String(p.text || '').split(/[；;]/u)) {
-      const m = /(?<![\u4e00-\u9fa5])([\u4e00-\u9fa5]{2,4})([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)[（(]/u.exec(seg.trim());
-      if (!m) continue;
-      const person = ensure(m[1]);
-      const en = m[2];
+  const index = qaParagraphs();
+  for (const source of index.filter(p => p.itemId === 'FAQ-121' && p.sec === 'answer')) {
+    for (const [, cn, en, detail] of source.text.matchAll(QA_PERSON_CARD)) {
+      if (!people.has(cn)) people.set(cn, { canonical: cn, aliases: new Set([cn]), facts: new Map() });
+      const person = people.get(cn);
+      const words = en.split(/\s+/u);
       person.aliases.add(en);
-      const parts = en.split(/\s+/u);
-      if (parts.length === 2) person.aliases.add(`${parts[1]} ${parts[0]}`);
+      if (words.length === 2) person.aliases.add(words.slice().reverse().join(' '));
+      const phones = [...detail.matchAll(QA_PERSON_PHONE)];
+      const emails = [...detail.matchAll(QA_PERSON_MAIL)];
+      const office = detail.match(QA_PERSON_OFFICE);
+      const phone = phones.map(m => m[0]);
+      const mobileNumber = /^(?:\+?86[-\s]?)?1[3-9]\d{9}$/u;
+      const contactFields = new Map([
+        ['phone', phone],
+        ['mobile', phone.filter(value => mobileNumber.test(value))],
+        ['landline', phone.filter(value => !mobileNumber.test(value))],
+        ['email', emails.map(m => m[0])],
+        ['office', office ? [office[1]] : []]
+      ]);
+      const firstContact = [phones[0], emails[0], office].filter(Boolean).map(match => match.index);
+      const title = detail.slice(0, firstContact.length ? Math.min(...firstContact) : detail.length).replace(/[，,\s]+$/u, '');
+      contactFields.set('title', title ? [title] : []);
+      for (const [field, values] of contactFields) {
+        if (!values.length || person.facts.has(field)) continue;
+        person.facts.set(field, [{ source, text: values.join(' / ') }]);
+      }
     }
   }
-  for (const [cn, extra] of Object.entries(QA_PERSON_EXTRA)) {
-    if (!people.has(cn)) continue;
-    for (const alias of extra) people.get(cn).aliases.add(alias);
+  for (const [cn, names] of Object.entries(QA_PERSON_EXTRA)) {
+    const person = people.get(cn);
+    if (person) for (const alias of names) person.aliases.add(alias);
   }
-  // 归属原文行：用解析后的段落对象，才有 itemId/sec/idx 可生成引用标识
-  for (const p of (typeof qaParagraphs === 'function' ? qaParagraphs() : [])) {
-    if (p.itemId !== 'FAQ-121' && p.itemId !== 'FAQ-039') continue;
-    const text = String(p.text || '');
-    for (const person of people.values()) {
-      if (![...person.aliases].some(a => a.length >= 2 && text.includes(a))) continue;
-      person[p.itemId === 'FAQ-121' ? 'contact' : 'roles'].push(p);
-    }
-  }
-  const aliases = [];
-  for (const person of people.values()) {
-    if (!person.contact.length && !person.roles.length) continue;
-    for (const alias of person.aliases) aliases.push({ alias, person });
-  }
+  const aliases = [...people.values()].flatMap(person =>
+    [...person.aliases].map(alias => ({ alias, person, pattern: qaPersonAliasPattern(alias) })));
   aliases.sort((a, b) => b.alias.length - a.alias.length);
-  qaPersonCache = { bank: BANK, people, aliases };
+  for (const source of index.filter(p => p.itemId === 'FAQ-039')) {
+    for (const part of source.text.split(/[。！？；;\r\n]+/u).map(s => s.trim()).filter(Boolean)) {
+      const owners = new Set(aliases.filter(({pattern}) => pattern.test(part)).map(({person}) => person));
+      if (owners.size !== 1 || part.match(QA_PERSON_MAIL) || part.match(QA_PERSON_PHONE)) continue;
+      const person = [...owners][0];
+      if (!person.facts.has('roles')) person.facts.set('roles', []);
+      person.facts.get('roles').push({ source, text: part });
+    }
+  }
+  qaPersonCache = { bank: BANK, aliases };
   return qaPersonCache;
 }
-function qaPersonMatch(text) {
+
+function qaPersonRequest(text) {
   const raw = String(text || '').normalize('NFKC').trim();
-  if (!raw || raw.length > 24) return null;
-  for (const { alias, person } of qaPersonIndex().aliases) {
-    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/gu, '\\s*');
-    const latin = /^[A-Za-z]/.test(alias);
-    const re = new RegExp(latin ? `(?<![A-Za-z])${escaped}(?![A-Za-z])` : escaped, 'iu');
-    const m = re.exec(raw);
-    if (!m) continue;
-    const residual = (raw.slice(0, m.index) + raw.slice(m.index + m[0].length))
-      .replace(QA_PERSON_FILLER, '').replace(QA_PERSON_FILLER, '').trim();
-    // 只认「就是问这个人」的问法；带其他业务内容的句子交回通用检索
-    if (residual.length > 1) continue;
-    return person;
+  if (!raw) return null;
+  const { aliases } = qaPersonIndex();
+  const first = aliases.find(({pattern}) => pattern.test(raw));
+  if (!first) return null;
+  const {person} = first;
+  const sameName = aliases.some(entry => entry.person !== person
+    && entry.alias.toLowerCase() === first.alias.toLowerCase());
+  if (sameName) return { clarify: '这个称呼对应多位人员。请给出要查询的全名。' };
+  let rest = raw;
+  // Remove only the identified person's names. A second person or an extra
+  // qualification must not widen the record or be passed to a model.
+  for (const alias of aliases.filter(e => e.person === person)) rest = rest.replace(new RegExp(alias.pattern.source, 'giu'), ' ');
+  const fields = [];
+  for (const [field, pattern] of QA_PERSON_FIELDS) {
+    const next = rest.replace(pattern, ' ');
+    if (next !== rest) fields.push(field);
+    rest = next;
   }
-  return null;
+  if (rest.replace(QA_PERSON_FILLER, '').trim()) return fields.length
+    ? { person, clarify: '请单独说明要查询哪位人员，以及需要的职责或联系方式。' }
+    : null;
+  if (!fields.length) {
+    return { person, fields: ['roles','title'].filter(field => person.facts.has(field)) };
+  }
+  if (fields.includes('contact')) {
+    const specific = fields.some(field => ['phone','mobile','landline','email','office'].includes(field));
+    const available = ['phone','email'].filter(field => person.facts.has(field));
+    if (!specific && !available.length) return { person, clarify: '知识库没有找到该人员的联系方式。' };
+    fields.splice(fields.indexOf('contact'), 1, ...(specific ? [] : available));
+  }
+  return { person, fields };
 }
-function qaPersonAnswer(text) {
-  const person = qaPersonMatch(text);
-  if (!person) return null;
-  // 首条固定是联系方式段落，保证「XX电话」这类问法的首条命中稳定
-  const evidence = [...person.contact, ...person.roles];
-  if (!evidence.length) return null;
-  const lines = [...person.roles, ...person.contact].map(p => String(p.text || '').trim()).filter(Boolean);
-  return {
-    state: 'grounded', evidence, localOnly: true, ask: false,
-    answer: [...new Set(lines)].join('\n'),
-    citations: evidence.map(qaEvidenceKey)
-  };
+
+function qaPersonMatch(text) {
+  return qaPersonRequest(text)?.person || null;
+}
+
+function qaPersonAnswer(question) {
+  const request = qaPersonRequest(question);
+  if (!request) return null;
+  const labels = { roles: '职责', title: '岗位', phone: '电话', mobile: '手机', landline: '座机', email: '邮箱', office: '办公室' };
+  const { person, fields = [], clarify } = request;
+  if (clarify) return { state: 'need', evidence: [], clarify };
+  const missing = fields.filter(field => !person.facts.has(field));
+  if (!fields.length || missing.length) {
+    const name = missing.map(field => labels[field]).join('、') || '职责';
+    return { state: 'need', evidence: [], clarify: '知识库没有找到该人员的' + name + '记录。' };
+  }
+  const sources = new Map();
+  for (const field of fields) {
+    for (const {source, text} of person.facts.get(field)) {
+      const key = qaEvidenceKey(source);
+      if (!sources.has(key)) {
+        const {itemId, pointId, title} = source;
+        sources.set(key, { itemId, pointId, title, text: '', score: 100, strong: true });
+      }
+      const entry = sources.get(key);
+      const line = field === 'roles' ? text : person.canonical + ' · ' + labels[field] + '：' + text;
+      entry.text = [entry.text, line].filter(Boolean).join('\n');
+    }
+  }
+  return qaExcerpt([...sources.values()]);
 }
 
 function qaScopedLink(question) {
@@ -633,11 +696,14 @@ function qaUnverifiedQualifier(question) {
 
 
 function qaEvidence(question, rewrittenTerms = []) {
-  const query = qaRoleAliasQuery(searchQueryText(question));
-  const direct = qaPhoneSources(query) ?? qaExactTitleSources(query) ?? qaScopedLinkSources(query);
+  const normalized = searchQueryText(question);
+  const direct = qaPhoneSources(normalized) ?? qaExactTitleSources(normalized) ?? qaScopedLinkSources(normalized);
   if (direct) return direct;
-  const purpose = qaEventPurpose(query);
+  const purpose = qaEventPurpose(normalized);
   if (purpose === 'clarify') return [];
+  const person = qaPersonAnswer(normalized);
+  if (person) return person.evidence;
+  const query = qaRoleAliasQuery(normalized);
   const requirement = purpose === 'filing' ? QA_EVENT_FILING : purpose === 'entry' ? QA_VISITOR_ENTRY : null;
   const focused = searchFocusedRule(query);
   const explicitId = BANK.items.find(item => query.toLowerCase().split(/[^a-z0-9_-]+/).includes(item.id.toLowerCase()))?.id;
@@ -1006,31 +1072,8 @@ async function qaPingApi() {
 }
 
 /* ---------- 三态判定 ---------- */
-// 短查询定向提升：strong 判据只认长词命中，以下两类问法的证据会被误判为资料不足。
-// 仅限窄模式，避免放宽通用阈值造成库外问题误判。
+// 原文有可定位的调阅步骤时直接引用。
 function qaShortQueryBoost(q, evidence, focused) {
-  const roleAsk = /负责什么业务|负责什么|主管什么/u.test(q);
-  let name = /^(?:请问[，, ]*)?([\u4e00-\u9fa5]{2,4})(?:负责什么业务|负责什么|主管什么)[。？?！!\s]*$/u.exec(q)?.[1] || null;
-  // 英文名/昵称只在问职责时换成中文名，其他问法保持原样，避免误伤英文机构名
-  if (!name && roleAsk) {
-    const withName = qaRoleAliasQuery(q);
-    const extra = withName !== q ? withName.slice(q.length).trim() : '';
-    if (extra) name = extra;
-  }
-  if (name) {
-    // 先把「胡老师」「Yufeng Song」这类称呼解析成名单里的正式姓名，再找依据；
-    // 否则会命中别的文档里顺带提到的旧称呼。
-    const canonical = qaNameAliases().get(name) || name;
-    let hit = evidence.find(e => e.text.includes(canonical)) || null;
-    if (hit) name = canonical;
-    else {
-      hit = evidence.find(e => e.text.includes(name)) || null;
-      if (!hit) return null;
-    }
-    // 联系方式段落常把多人并列在同一段，只取含该姓名的那一句，避免把整份名单当答案
-    const line = hit.text.split(/[；;\r\n]/u).map(s => s.trim()).find(s => s.includes(name)) || hit.text;
-    return { evidence: [hit], answer: line, localOnly: true };
-  }
   // 只认明确说“调阅/调取”的问法：光提“看监控”“查监控”不在此列，避免把无关问题判成有依据
   const monitor = focused?.recording || (!focused && /^(?:校园|校内|学校)?(?:监控(?:录像)?(?:调阅|调取)|(?:调阅|调取)监控(?:录像)?)$/u.test(searchPhraseKey(q)));
   if (monitor) {
@@ -1081,7 +1124,7 @@ function qaDecide(q, evidence) {
   if (qaMissingQueryClause(q, evidence, focused)) return { state: 'need', evidence, clarify: '找到了相关资料，但还有条件缺少对应依据。请把那个条件单独提问，或打开原文核对。' };
   const clarify = qaMissingFact(q, evidence);
   if (clarify) return { state: 'need', evidence, clarify };
-  // 姓名直出和监控步骤不依赖段落覆盖率：名单段落人多、单词覆盖率低，先判会被分数门槛误杀
+  // 已核对的调阅原文步骤不依赖段落覆盖率。
   const boost = qaShortQueryBoost(q, evidence, focused);
   if (boost) {
     const refs = boost.evidence.map(qaEvidenceKey);
@@ -1091,12 +1134,6 @@ function qaDecide(q, evidence) {
   const top = evidence[0];
   if (!top || top.score < 1.4) return { state: 'none', evidence: [] };
   if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence.filter(e => !e.supporting))) {
-    // 无人机是否可飞：口语变体多，命中 FAQ-032 时直接给空域判定原文，避免“明明有却查不出”
-    if (/无人机|黑飞|放飞/u.test(q) && /飞|放飞|飞行|报备|管制|空域/u.test(q)) {
-      const hits = evidence.filter(e => e.itemId === 'FAQ-032');
-      const core = hits.find(e => /管制空域|UOM/u.test(e.text));
-      if (core) return { state: 'grounded', evidence: hits, localOnly: true, answer: core.text, citations: [qaEvidenceKey(core)] };
-    }
     return { state: 'need', evidence, ask: QA_CONDITION.test(q) };
   }
   if (focused?.excerpt) {
@@ -1279,7 +1316,7 @@ async function qaAnswerQuestion(question, seq, signal) {
     const parsed = qaParseModelAnswer(raw, decided.evidence);
     if (!parsed) {
       showLocal();
-      QA.error = '模型回复的引用、金额或收费条件无法核对，以下为本地检索参考。';
+      QA.error = '本次模型答复未通过资料核对。请查看下方可以核对的原文。';
     } else {
       const cited = new Set(parsed.citations);
       QA.result = { ...parsed, evidence: decided.evidence.filter(e => cited.has(qaEvidenceKey(e))), local: false };

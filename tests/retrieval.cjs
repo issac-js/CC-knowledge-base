@@ -761,3 +761,77 @@ test('English production-time queries and post-production pickup cite different 
   c.run("BANK = makeBank(makeItem('FAQ-007','校园卡补办指南','提交申请后2个工作日完成制卡。'))");
   assert.equal(c.run("decide('补卡完成后几天内要领取').state"),'need');
 });
+
+test('person answers scope both the answer and evidence preview to the requested fields', () => {
+  const c = searchApp();
+  c.run(`
+    const org = makeItem('FAQ-039','示例组织岗位职责','资深值班员 Jia Sample：负责演练协调。');
+    org.steps = [{text:'培训对接甲老师；排班对接乙老师。'}];
+    const roster = makeItem('FAQ-121','示例人员联系',
+      '工作人员：示例甲Jia Sample（Coordinator，13000000000 / 20000001，jia@example.invalid，A101）；示例乙Yi Sample（Advisor，20000002，yi@example.invalid，A102）；示例丙Bing Sample（Observer，20000003，bing@example.invalid，A103）。');
+    QA_PERSON_EXTRA['示例甲'] = ['甲老师','示例顾问'];
+    QA_PERSON_EXTRA['示例乙'] = ['乙老师','示例顾问'];
+    BANK = makeBank(org,roster);
+    const lookup = q => qaDecide(q,qaEvidence(q));
+  `);
+  for (const q of ['示例甲负责什么？', 'Sample Jia 的职责是什么？', '甲老师负责哪块业务？']) {
+    const result = c.run('lookup(' + JSON.stringify(q) + ')');
+    assert.ok(result.localOnly);
+    assert.match(result.answer, /演练协调/);
+    assert.match(result.answer, /培训对接甲老师/);
+    assert.doesNotMatch(result.answer, /排班|示例乙|乙老师|2000000|@|A10/);
+    assert.deepEqual(Array.from(result.citations), ['FAQ-039/answer:0','FAQ-039/steps:0']);
+    assert.ok(result.evidence.every(e => !/排班|示例乙|乙老师|2000000|@|A10/.test(e.text)));
+  }
+  const phone = c.run("lookup('甲老师电话多少？')");
+  assert.match(phone.answer,/13000000000.+20000001/);
+  assert.doesNotMatch(phone.answer,/20000002|@|A10|演练/);
+  assert.deepEqual(Array.from(phone.citations), ['FAQ-121/answer:0']);
+  assert.doesNotMatch(phone.evidence[0].text,/示例乙|20000002|@|A10/);
+  const office = c.run("lookup('示例甲办公室在哪里？')");
+  assert.match(office.answer,/A101/);
+  assert.doesNotMatch(office.answer,/@|20000001|A102|演练/);
+  const mobile = c.run("lookup('示例甲手机号和邮箱是什么？')");
+  assert.match(mobile.answer,/13000000000/);
+  assert.match(mobile.answer,/jia@example\.invalid/);
+  assert.doesNotMatch(mobile.answer,/2000000|yi@|A10/);
+  for (const q of ['示例丙负责什么？','示例顾问的电话？','示例甲和示例乙的电话分别是什么？','示例甲的私人邮箱是什么？']) {
+    const result = c.run('lookup(' + JSON.stringify(q) + ')');
+    assert.equal(result.state,'need',q);
+    assert.ok(result.clarify,q);
+    assert.equal(result.evidence.length,0,q);
+  }
+});
+
+test('a scoped flight-permission question has a local answer from the approval paragraph', () => {
+  const c = searchApp();
+  c.run(`
+    const policy = makeItem('FAQ-032','无人机校园飞行合规管理',
+      '空域判定：前滩校区属于管制空域，无论机型大小，飞行前必须提交审批，按规定完成起飞和降落报备。');
+    policy.answer.push({text:'未实名登记飞行可处200元以下罚款。'});
+    BANK = makeBank(policy);
+    const lookup = q => qaDecide(q,qaEvidence(q));
+  `);
+  for (const q of ['前滩校区无人机可以飞吗','学校能飞无人机吗','请问，前滩是管制空域吗，谢谢','前滩校区轻型无人机不用审批能飞吗','前滩校区是什么空域']) {
+    const result = c.run('lookup(' + JSON.stringify(q) + ')');
+    assert.equal(result.state,'grounded',q);
+    assert.ok(result.localOnly,q);
+    assert.match(result.answer,/管制空域.*审批/u,q);
+    assert.doesNotMatch(result.answer,/罚款|200元/u,q);
+    assert.deepEqual(Array.from(result.citations),['FAQ-032/answer:0'],q);
+    assert.equal(result.evidence.length,1,q);
+  }
+  assert.match(c.run("lookup('前滩校区无人机可以飞吗').answer"),/^未经审批，不能直接飞/u);
+  for (const q of ['前滩校区附近公园能飞无人机吗','世纪大道校区无人机可以飞吗','今天前滩校区无人机可以飞吗']) {
+    const result = c.run('lookup(' + JSON.stringify(q) + ')');
+    assert.equal(result.state,'need',q);
+    assert.ok(result.clarify,q);
+    assert.equal(result.evidence.length,0,q);
+  }
+  const fine = c.run("qaEvidence('无人机未实名登记会罚多少钱？')");
+  assert.ok(fine.some(e => e.pointId === 'answer:1' && /罚款/.test(e.text)));
+  c.run("BANK = makeBank(makeItem('FAQ-032','无人机校园飞行合规管理','无人机飞行前请查看天气。'))");
+  assert.equal(c.run("lookup('前滩校区无人机可以飞吗').state"),'need');
+  c.run("BANK = makeBank(makeItem('FAQ-032','无人机校园飞行合规管理','前滩校区不属于管制空域；大型无人机飞行前必须提交审批。'))");
+  assert.equal(c.run("lookup('前滩校区无人机可以飞吗').state"),'need');
+});

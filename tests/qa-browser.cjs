@@ -587,6 +587,61 @@ const path = require('node:path');
     assert.deepEqual(supplement, { mode: 'model', inContext: true, cited: 'SYN-021', highlight: 'special:0' });
     ok('supplement reaches the model and opens to its exact cited paragraph');
 
+    await p.keyboard.press('Escape');
+    const scoped = await p.evaluate(async () => {
+      const originalBank = BANK;
+      const originalFetch = window.fetch;
+      const originalAllowlist = QA_CFG.allowlistRequired;
+      const base = { ...BANK.items[0], phrasings: [], keywords: [], steps: [], special: [] };
+      const question = (id, title, answer) => ({ ...base, id, title, question: title, answer });
+      let requests = 0;
+      const ask = async q => {
+        QA.lastAt = 0;
+        await qaAsk(q);
+        return {
+          mode: QA.mode, error: QA.error, answer: QA.result?.answer,
+          visible: document.querySelector('.qa-result')?.textContent,
+          cited: QA.result?.citations
+        };
+      };
+      try {
+        BANK = { ...BANK, items: [
+          question('FAQ-039', '示例组织岗位职责', [{ text: 'Jia Sample负责演练；Yi Sample负责排班。' }]),
+          question('FAQ-121', '示例人员联系', [{
+            text: '示例甲Jia Sample（Coordinator，20000001，jia@example.invalid）；示例乙Yi Sample（Advisor，20000002，yi@example.invalid）。'
+          }]),
+          question('FAQ-032', '无人机校园飞行合规管理', [
+            { text: '前滩校区属于管制空域，飞行前必须提交审批，按规定完成起飞和降落报备。' },
+            { text: '未实名登记飞行可处200元以下罚款。' }
+          ])
+        ] };
+        qaReset();
+        QA_CFG.allowlistRequired = false;
+        qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://example.invalid' });
+        window.fetch = async () => { requests++; throw new Error('unexpected model request'); };
+        const person = await ask('示例甲负责什么？');
+        const flight = await ask('前滩校区无人机可以飞吗');
+        return { person, flight, requests };
+      } finally {
+        BANK = originalBank;
+        qaReset();
+        window.fetch = originalFetch;
+        QA_CFG.allowlistRequired = originalAllowlist;
+        qaClearApiKey();
+      }
+    });
+    assert.equal(scoped.requests, 0);
+    assert.equal(scoped.person.mode, 'local');
+    assert.match(scoped.person.answer, /演练/);
+    assert.deepEqual(scoped.person.cited, ['FAQ-039/answer:0']);
+    assert.doesNotMatch(scoped.person.visible, /排班|示例乙|@\w|2000000/u);
+    assert.equal(scoped.flight.mode, 'local');
+    assert.equal(scoped.flight.error, '');
+    assert.match(scoped.flight.answer, /未经审批，不能直接飞/u);
+    assert.deepEqual(scoped.flight.cited, ['FAQ-032/answer:0']);
+    assert.doesNotMatch(scoped.flight.visible, /罚款|200元/u);
+    ok('personnel and flight-permission answers show only scoped evidence without model requests');
+
     assert.deepEqual(errors, []);
     ok('no uncaught page errors');
     fs.mkdirSync('/tmp/cc-acceptance', { recursive: true });
