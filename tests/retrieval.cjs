@@ -795,7 +795,10 @@ test('person answers scope both the answer and evidence preview to the requested
   assert.match(mobile.answer,/13000000000/);
   assert.match(mobile.answer,/jia@example\.invalid/);
   assert.doesNotMatch(mobile.answer,/2000000|yi@|A10/);
-  for (const q of ['示例丙负责什么？','示例顾问的电话？','示例甲和示例乙的电话分别是什么？','示例甲的私人邮箱是什么？']) {
+  for (const q of ['示例丙负责什么？','示例顾问的电话？','示例甲和示例乙的电话分别是什么？','示例甲的私人邮箱是什么？',
+    '示例甲的微信号？','What is Sample Jia’s WhatsApp?','甲老师的生日？','示例甲的微信号和邮箱？',
+    '示例甲的微信号，顺便问校友预约入校网址在哪？']) {
+    assert.equal(c.run('qaEvidence(' + JSON.stringify(q) + ').length'),0,q);
     const result = c.run('lookup(' + JSON.stringify(q) + ')');
     assert.equal(result.state,'need',q);
     assert.ok(result.clarify,q);

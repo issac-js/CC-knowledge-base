@@ -573,7 +573,7 @@ function qaPersonRequest(text) {
   }
   if (rest.replace(QA_PERSON_FILLER, '').trim()) return fields.length
     ? { person, clarify: '请单独说明要查询哪位人员，以及需要的职责或联系方式。' }
-    : null;
+    : { clarify: '资料里没有找到所问的个人字段。可改查这位人员的职责、工作联系方式或办公室。' };
   if (!fields.length) {
     return { person, fields: ['roles','title'].filter(field => person.facts.has(field)) };
   }
@@ -716,12 +716,14 @@ function qaUnverifiedQualifier(question) {
 
 function qaEvidence(question, rewrittenTerms = []) {
   const normalized = searchQueryText(question);
-  const direct = qaPhoneSources(normalized) ?? qaExactTitleSources(normalized) ?? qaScopedLinkSources(normalized);
+  const direct = qaPhoneSources(normalized) ?? qaExactTitleSources(normalized);
   if (direct) return direct;
-  const purpose = qaEventPurpose(normalized);
-  if (purpose === 'clarify') return [];
   const person = qaPersonAnswer(normalized);
   if (person) return person.evidence;
+  const links = qaScopedLinkSources(normalized);
+  if (links) return links;
+  const purpose = qaEventPurpose(normalized);
+  if (purpose === 'clarify') return [];
   const query = qaRoleAliasQuery(normalized);
   const requirement = purpose === 'filing' ? QA_EVENT_FILING : purpose === 'entry' ? QA_VISITOR_ENTRY : null;
   const focused = searchFocusedRule(query);
@@ -1117,6 +1119,8 @@ function qaDecide(q, evidence) {
   if (searchTitleOwner(q)) return evidence.length ? qaExcerpt(evidence) : {
     state: 'need', evidence: [], clarify: '已找到对应条目，请补充具体要查的事项。'
   };
+  const person = qaPersonAnswer(q);
+  if (person) return person;
   if (qaScopedLink(q)) {
     if (!evidence.length || qaMissingQueryClause(q, evidence, { parts: q.split(/[，,；;？！?！\n]|另外|顺便/u) })) {
       return { state: 'need', evidence, clarify: '资料里没有找到可核对的链接，或缺少你问到的附加条件。' };
@@ -1124,8 +1128,6 @@ function qaDecide(q, evidence) {
     return qaExcerpt(evidence);
   }
   if (qaEventPurpose(q) === 'clarify') return { state: 'need', evidence: [], clarify: QA_EVENT_CLARIFY };
-  const person = qaPersonAnswer(q);
-  if (person) return person;
   const focused = searchFocusedRule(q);
   if (focused && !evidence.some(e => focused.rank(e.text, e.title || ''))) {
     return { state: 'need', evidence: [], clarify: focused.missing };

@@ -629,6 +629,11 @@ const path = require('node:path');
         qaSaveApiConfig({ mode: 'custom', key: 'sk-test-only', base: 'https://example.invalid' });
         window.fetch = async () => { requests++; throw new Error('unexpected model request'); };
         const person = await ask('示例甲负责什么？');
+        const unsupportedFields = [];
+        for (const q of ['示例甲的微信号是什么？', 'What is Sample Jia’s WhatsApp?', '示例甲的生日？',
+          '示例甲的微信号和邮箱？', '示例甲的微信号，顺便问校友预约入校网址在哪？']) {
+          unsupportedFields.push(await ask(q));
+        }
         const flight = await ask('前滩校区无人机可以飞吗');
         const apply = await ask('前滩校区的无人机需要申请吗');
         const phone = await ask('+86 (21) 2000 0001');
@@ -653,7 +658,7 @@ const path = require('node:path');
         qaClearApiKey();
         const offline = await ask('FAQ-108');
         return { person, flight, apply, phone, highlight, mobile, aed, repair, timetable, suspension, delegate,
-          pickup, routedRequests, invalid, offline, requests };
+          pickup, unsupportedFields, routedRequests, invalid, offline, requests };
       } finally {
         BANK = originalBank;
         qaReset();
@@ -667,6 +672,16 @@ const path = require('node:path');
     assert.match(scoped.person.answer, /演练/);
     assert.deepEqual(scoped.person.cited, ['FAQ-039/answer:0']);
     assert.doesNotMatch(scoped.person.visible, /排班|示例乙|@\w|2000000/u);
+    for (const result of scoped.unsupportedFields) {
+      assert.equal(result.mode, 'local');
+      assert.equal(result.state, 'need');
+      assert.equal(result.answer, '');
+      assert.deepEqual(result.cited, []);
+      assert.deepEqual(result.points, []);
+      assert.match(result.visible, /没有找到所问的个人字段|请单独说明/u);
+      assert.doesNotMatch(result.visible, /示例乙|排班|@|2000000/u);
+    }
+    ok('unsupported personnel fields clarify without showing roster previews or calling the model');
     assert.equal(scoped.flight.mode, 'local');
     assert.equal(scoped.flight.error, '');
     assert.match(scoped.flight.answer, /未经审批，不能直接飞/u);

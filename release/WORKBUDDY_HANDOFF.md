@@ -1,6 +1,6 @@
-# WorkBuddy 交接 · v2.9.27
+# WorkBuddy 交接 · v2.9.28
 
-当前候选分支为 `fix/qa-evidence-contract`，包含 v2.9.26 的人员职责与飞行许可修复。线上及回滚基线为 v2.9.25。正式题库和人员别名由平台使用授权本地输入构建。[发布提示词](WORKBUDDY_PROMPT.md) · [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md)
+当前候选分支为 `fix/qa-person-unsupported-fields`。线上及回滚基线为 v2.9.27。识别到人员后，查询资料无法核对的字段会在问答中就地提示，预览和引用均为空。正式题库和人员别名由平台使用授权本地输入构建。[发布提示词](WORKBUDDY_PROMPT.md) · [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md)
 
 以下为历史记录。
 
