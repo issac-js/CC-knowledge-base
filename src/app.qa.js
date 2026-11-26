@@ -655,8 +655,7 @@ function qaScopedLinkSources(question) {
   return rows.slice(0, QA_CFG.maxEvidence);
 }
 
-function qaExactTitleSources(question) {
-  const owner = searchTitleOwner(question);
+function qaExactTitleSources(owner) {
   if (!owner) return null;
   const requestedContact = /(?:电话|联系方式)$/u.test(owner.item.title);
   const sameEntry = qaParagraphs().filter(p => p.itemId === owner.item.id);
@@ -716,7 +715,9 @@ function qaUnverifiedQualifier(question) {
 
 function qaEvidence(question, rewrittenTerms = []) {
   const normalized = searchQueryText(question);
-  const direct = qaPhoneSources(normalized) ?? qaExactTitleSources(normalized);
+  const owner = searchTitleOwner(normalized);
+  const overview = owner && searchFocusedRule(owner.item.title);
+  const direct = qaPhoneSources(normalized) ?? (overview?.overview ? null : qaExactTitleSources(owner));
   if (direct) return direct;
   const person = qaPersonAnswer(normalized);
   if (person) return person.evidence;
@@ -726,7 +727,7 @@ function qaEvidence(question, rewrittenTerms = []) {
   if (purpose === 'clarify') return [];
   const query = qaRoleAliasQuery(normalized);
   const requirement = purpose === 'filing' ? QA_EVENT_FILING : purpose === 'entry' ? QA_VISITOR_ENTRY : null;
-  const focused = searchFocusedRule(query);
+  const focused = owner ? overview : searchFocusedRule(query);
   const explicitId = BANK.items.find(item => query.toLowerCase().split(/[^a-z0-9_-]+/).includes(item.id.toLowerCase()))?.id;
   const onlyId = explicitId && query.toLowerCase() === explicitId.toLowerCase();
   const terms = qaQueryTerms(explicitId ? query.toLowerCase().replace(explicitId.toLowerCase(), '') : query);
@@ -785,6 +786,7 @@ function qaEvidence(question, rewrittenTerms = []) {
   const scored = [];
   for (const paragraph of qaParagraphs()) {
     const { itemId, matchText, matchTitle } = paragraph;
+    if (owner && itemId !== owner.item.id) continue;
     if (explicitId && itemId !== explicitId) continue;
     if (preferred && itemId !== preferred) continue;
     if (requirement && !paragraph.text.split(/[。！？；\n]/).some(sentence => requirement.test(sentence))) continue;
@@ -1117,9 +1119,12 @@ function qaDecide(q, evidence) {
   if (unsupported) return { state: 'need', evidence, clarify: unsupported };
   if (searchPhoneKey(q)) return evidence.length
     ? qaExcerpt(evidence) : { state: 'none', evidence: [] };
-  if (searchTitleOwner(q)) return evidence.length ? qaExcerpt(evidence) : {
-    state: 'need', evidence: [], clarify: '已找到对应条目，请补充具体要查的事项。'
-  };
+  const owner = searchTitleOwner(q);
+  const focused = searchFocusedRule(owner?.item.title || q);
+  if (owner && !focused?.overview) {
+    if (!evidence.length) return { state: 'need', evidence: [], clarify: '已找到对应条目，请补充具体要查的事项。' };
+    return qaExcerpt(evidence, ['以下是条目摘录。点击出处可查看完整条目。', ...evidence.map(source => source.text)].join('\n'));
+  }
   const person = qaPersonAnswer(q);
   if (person) return person;
   if (qaScopedLink(q)) {
@@ -1129,7 +1134,6 @@ function qaDecide(q, evidence) {
     return qaExcerpt(evidence);
   }
   if (qaEventPurpose(q) === 'clarify') return { state: 'need', evidence: [], clarify: QA_EVENT_CLARIFY };
-  const focused = searchFocusedRule(q);
   if (focused && !evidence.some(e => focused.rank(e.text, e.title || ''))) {
     return { state: 'need', evidence: [], clarify: focused.missing };
   }
@@ -1337,9 +1341,9 @@ async function qaAnswerQuestion(question, seq, signal) {
     const raw = await qaRunRequest(requestSignal => qaAskModel(question, decided.evidence, requestSignal), signal);
     if (seq !== QA.seq) return;
     const parsed = qaParseModelAnswer(raw, decided.evidence);
-    if (!parsed) {
+    if (!parsed || parsed.state === 'none') {
       showLocal();
-      QA.error = '本次模型答复未通过核对。请查看下方原文。';
+      QA.error = parsed ? '模型未能根据资料作答，已保留相关原文供核对。' : '本次模型答复未通过核对。请查看下方原文。';
     } else {
       const cited = new Set(parsed.citations);
       QA.result = { ...parsed, evidence: decided.evidence.filter(e => cited.has(qaEvidenceKey(e))), local: false };

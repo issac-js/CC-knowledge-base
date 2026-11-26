@@ -60,6 +60,25 @@ class BuildGuards(unittest.TestCase):
         self.assertEqual(bank['items'][0]['related'], ['OTHER'])
         self.assertEqual(path.read_text(encoding='utf-8'), source_text)
 
+    def test_reviewed_question_is_reassigned_without_editing_local_sources(self):
+        import re
+        (self.stage/'src/reviewed-phrase-owners.json').write_text(json.dumps([
+            {'from':'SYN', 'to':'OTHER', 'phrase':'样例怎么查？', 'reason':'完整信息在另一条'}
+        ]), encoding='utf-8')
+        prior = self.synthetic['items'][0]
+        prior['phrasings'] = ['样例怎么查？', '其他问法']
+        self.synthetic['items'].append({**prior, 'id':'OTHER', 'phrasings':[]})
+        path = self.stage/'build/data.json'
+        original = json.dumps(self.synthetic, ensure_ascii=False)
+        path.write_text(original, encoding='utf-8')
+        p = self.run_build('--require-full')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        html = (self.stage/'dist/index.html').read_text(encoding='utf-8')
+        bank = json.loads(re.search(r'<script id="bank-data"[^>]*>(.*?)</script>', html)[1])
+        self.assertEqual([item['phrasings'] for item in bank['items']], [['其他问法'], ['样例怎么查？']])
+        self.assertEqual([item['answer'] for item in bank['items']], [item['answer'] for item in self.synthetic['items']])
+        self.assertEqual(path.read_text(encoding='utf-8'), original)
+
     def test_offline_check_builds_browser_fixture_without_replacing_candidate_outputs(self):
         (self.stage/'build/data.json').write_text('private inputs are not read by the fixture build',encoding='utf-8')
         (self.stage/'dist').mkdir()

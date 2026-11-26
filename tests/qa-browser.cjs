@@ -244,6 +244,9 @@ const path = require('node:path');
         const ambiguous = await reply('一段合成回复\n引用：answer:0');
         const declined = await reply(`根据现有资料，暂未找到明确答案。建议联系服务台。\n引用：${key}`);
         const showsDeclinedAnswer = !!document.querySelector('.qa-answer');
+        const declinePreserved = [...document.querySelectorAll('.qa-ev-btn')].some(ref =>
+          ref.dataset.id + '/' + ref.dataset.pt === key);
+        const declineMessage = document.querySelector('.qa-result')?.textContent;
         const unsupportedAmount = await reply(`此项收费987654321元。\n引用：${key}`);
         const valid = await reply(`一段合成回复\n引用：${key}`);
         const candidateCount = qaEvidence(q).length;
@@ -259,7 +262,7 @@ const path = require('node:path');
         const wrongCondition = await reply(`第1次每次收费20元。\n引用：${q}/answer:0`);
         const wrongChineseAmount = await reply(`第7次每次收费九十九元。\n引用：${q}/answer:0`);
         const accurateFee = await reply(`前6次免费；第7次每次收费20元。\n引用：${q}/answer:0`);
-        return { unsupported, ambiguous, declined, showsDeclinedAnswer, unsupportedAmount, valid, key,
+        return { unsupported, ambiguous, declined, showsDeclinedAnswer, declinePreserved, declineMessage, unsupportedAmount, valid, key,
           candidateCount, visibleCites, visibleEvidence, wrongCondition, wrongChineseAmount, accurateFee };
       } finally {
         BANK = originalBank;
@@ -273,8 +276,10 @@ const path = require('node:path');
     assert.equal(model.unsupported.mode, 'local');
     assert.equal(model.unsupported.answer, '');
     assert.equal(model.ambiguous.mode, 'local');
-    assert.deepEqual(model.declined, { mode: 'model', state: 'none', answer: '', cited: [] });
+    assert.deepEqual(model.declined, { mode: 'local', state: 'grounded', answer: '', cited: [] });
     assert.equal(model.showsDeclinedAnswer, false);
+    assert.ok(model.declinePreserved);
+    assert.match(model.declineMessage, /待核对段落/u);
     assert.equal(model.unsupportedAmount.mode, 'local');
     assert.equal(model.unsupportedAmount.answer, '');
     assert.equal(model.wrongCondition.mode, 'local');
@@ -289,7 +294,7 @@ const path = require('node:path');
     assert.ok(model.candidateCount > 1);
     assert.equal(model.visibleCites, 1);
     assert.equal(model.visibleEvidence, 1);
-    ok('invalid references and unsupported amounts fall back to local evidence; valid citations locate one paragraph');
+    ok('model refusals, invalid references and unsupported amounts preserve local evidence; valid citations locate one paragraph');
 
     const attribution = await p.evaluate(() => {
       const main = { itemId: 'DEMO-001', text: '红色展厅需要现场登记。', score: 6, strong: true };

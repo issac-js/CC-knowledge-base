@@ -1,6 +1,6 @@
-# WorkBuddy 交接 · v2.9.29
+# WorkBuddy 交接 · v2.9.30
 
-当前候选分支为 `fix/qa-short-policy-queries`。线上及回滚基线为 v2.9.28。新增宿舍访客、前滩校区无人机及内外露台的短问法本地答复。正式题库和人员别名由平台使用授权本地输入构建。[发布提示词](WORKBUDDY_PROMPT.md) · [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md)
+当前候选分支为 `fix/qa-answerability-contract`，包含 v2.9.29 短问法修复。本次线上核验及回滚基线为 v2.9.28。统一准确标题的口语入口，按审核过的原文段落回答，模型拒答时保留可核对的参考。正式题库仍在授权环境构建。[发布提示词](WORKBUDDY_PROMPT.md) · [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md)
 
 以下为历史记录。
 

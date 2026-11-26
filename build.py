@@ -52,6 +52,31 @@ def ensure_sdk():
             raise SystemExit('第三方文件摘要不匹配：' + name)
     return open(os.path.join(SRC, 'lib', 'workbuddy-cloud-sdk.js'), encoding='utf-8').read()
 
+def search_phrase_key(phrase):
+    text = unicodedata.normalize('NFKC', phrase).lower()
+    text = re.sub(r'^(?:你好[，, ]*|请问[，, ]*)+', '', text)
+    text = re.sub(r'[。？！?!\s]*谢谢[。？！?!\s]*$', '', text)
+    return re.sub(r'''[\s，。；：、！？,.;:!?（）()「」“”"'\-—…·/\\\[\]{}<>《》|]''', '', text)
+
+
+def apply_reviewed_phrase_owners(data):
+    items = {item.get('id'): item for item in data.get('items', [])}
+    corrections = json.loads((Path(SRC) / 'reviewed-phrase-owners.json').read_text(encoding='utf-8'))
+    for correction in corrections:
+        prior, owner = items.get(correction['from']), items.get(correction['to'])
+        if prior is None or owner is None:
+            continue
+        key = search_phrase_key(correction['phrase'])
+        prior_phrases = prior.get('phrasings') or []
+        moved = [p for p in prior_phrases if isinstance(p, str) and search_phrase_key(p) == key]
+        if not moved:
+            continue
+        prior['phrasings'] = [p for p in prior_phrases if p not in moved]
+        existing = owner.get('phrasings') or []
+        if not any(isinstance(p, str) and search_phrase_key(p) == key for p in existing):
+            owner['phrasings'] = [*existing, moved[0]]
+
+
 def audit_search_index(data):
     items = data.get('items', [])
     ids = {item.get('id') for item in items}
@@ -65,10 +90,7 @@ def audit_search_index(data):
         for phrase in item.get('phrasings') or []:
             if not isinstance(phrase, str):
                 continue
-            text = unicodedata.normalize('NFKC', phrase).lower()
-            text = re.sub(r'^(?:你好[，, ]*|请问[，, ]*)+', '', text)
-            text = re.sub(r'[。？！?!\s]*谢谢[。？！?!\s]*$', '', text)
-            key = re.sub(r'''[\s，。；：、！？,.;:!?（）()「」“”"'\-—…·/\\\[\]{}<>《》|]''', '', text)
+            key = search_phrase_key(phrase)
             if key:
                 phrase_owners.setdefault(key, set()).add(item.get('id'))
     shared = sum(len(owners) > 1 for owners in phrase_owners.values())
@@ -127,6 +149,7 @@ def main():
         missing=[r['id'] for r in quick_report['rows'] if not r['recallQuestions']]
         if missing:
             raise SystemExit('练习场缺少可独立回忆的已审核题：'+', '.join(missing))
+    apply_reviewed_phrase_owners(data)
     audit_search_index(data)
     ver_m = re.search(r"APP_VERSION\s*=\s*'([^']+)'", js)
     app_version = ver_m.group(1) if ver_m else '0.0.0'

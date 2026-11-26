@@ -1,0 +1,314 @@
+[
+  {
+    "question": "我想了解财务联系方式",
+    "expectedItems": [
+      "FAQ-126"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-126/answer:0",
+      "FAQ-126/answer:1",
+      "FAQ-126/answer:2"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-126/answer:0",
+      "FAQ-126/answer:1",
+      "FAQ-126/answer:2"
+    ],
+    "requiredVisible": [
+      "条目摘录"
+    ],
+    "forbiddenVisible": [
+      "班车"
+    ]
+  },
+  {
+    "question": "能介绍一下财务联系方式吗",
+    "expectedItems": [
+      "FAQ-126"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-126/answer:0",
+      "FAQ-126/answer:1",
+      "FAQ-126/answer:2"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-126/answer:0",
+      "FAQ-126/answer:1",
+      "FAQ-126/answer:2"
+    ],
+    "requiredVisible": [
+      "条目摘录"
+    ],
+    "forbiddenVisible": [
+      "班车"
+    ]
+  },
+  {
+    "question": "宿舍访客管理",
+    "expectedItems": [
+      "FAQ-002"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredVisible": [
+      "现场登记",
+      "全程",
+      "23:00"
+    ],
+    "forbiddenVisible": []
+  },
+  {
+    "question": "我想了解宿舍访客管理",
+    "expectedItems": [
+      "FAQ-002"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredVisible": [
+      "现场登记",
+      "全程",
+      "23:00"
+    ],
+    "forbiddenVisible": []
+  },
+  {
+    "question": "宿舍访客最晚几点走",
+    "expectedItems": [
+      "FAQ-002"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-002/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-002/answer:3"
+    ],
+    "requiredVisible": [
+      "23:00"
+    ],
+    "forbiddenVisible": [
+      "预约渠道"
+    ]
+  },
+  {
+    "question": "学校吊顶漏水怎么办",
+    "expectedItems": [
+      "FAQ-036"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-036/answer:0",
+      "FAQ-036/answer:1",
+      "FAQ-036/special:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-036/answer:0",
+      "FAQ-036/answer:1",
+      "FAQ-036/special:0"
+    ],
+    "requiredVisible": [
+      "隔离",
+      "工单",
+      "电源"
+    ],
+    "forbiddenVisible": []
+  },
+  {
+    "question": "学校能抽烟吗",
+    "expectedItems": [
+      "FAQ-021"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-021/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-021/answer:0"
+    ],
+    "requiredVisible": [
+      "指定室外吸烟点"
+    ],
+    "forbiddenVisible": [
+      "罚款"
+    ]
+  },
+  {
+    "question": "大型活动日历怎么用？",
+    "expectedItems": [
+      "FAQ-046"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-046/steps:0",
+      "FAQ-046/answer:1",
+      "FAQ-046/steps:1",
+      "FAQ-046/special:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-046/steps:0",
+      "FAQ-046/answer:1",
+      "FAQ-046/steps:1",
+      "FAQ-046/special:0"
+    ],
+    "requiredVisible": [
+      "审批通过后",
+      "主办方",
+      "邮件日志",
+      "变更"
+    ],
+    "forbiddenVisible": []
+  },
+  {
+    "question": "活动日历怎么用？",
+    "expectedItems": [
+      "FAQ-046"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-046/steps:0",
+      "FAQ-046/answer:1",
+      "FAQ-046/steps:1",
+      "FAQ-046/special:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-046/steps:0",
+      "FAQ-046/answer:1",
+      "FAQ-046/steps:1",
+      "FAQ-046/special:0"
+    ],
+    "requiredVisible": [
+      "邮件日志",
+      "变更"
+    ],
+    "forbiddenVisible": []
+  },
+  {
+    "question": "物品出门单怎么用",
+    "expectedItems": [
+      "FAQ-015"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-015/answer:0",
+      "FAQ-015/steps:0",
+      "FAQ-015/answer:1",
+      "FAQ-015/answer:2",
+      "FAQ-015/special:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-015/answer:0",
+      "FAQ-015/steps:0",
+      "FAQ-015/answer:1",
+      "FAQ-015/answer:2",
+      "FAQ-015/special:0"
+    ],
+    "requiredVisible": [
+      "三方签字",
+      "出门单",
+      "施工单位"
+    ],
+    "forbiddenVisible": []
+  },
+  {
+    "question": "体育馆闸机什么时候开",
+    "expectedItems": [
+      "FAQ-080"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-080/answer:1",
+      "FAQ-080/special:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-080/answer:1",
+      "FAQ-080/special:0"
+    ],
+    "requiredVisible": [
+      "学生权限时段",
+      "体育部通知"
+    ],
+    "forbiddenVisible": []
+  },
+  {
+    "question": "校园卡补办后去哪领",
+    "expectedItems": [
+      "FAQ-007"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-007/steps:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-007/steps:3"
+    ],
+    "requiredVisible": [
+      "柜台",
+      "超期",
+      "自助"
+    ],
+    "forbiddenVisible": []
+  },
+  {
+    "question": "体育馆参观时间",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": [
+      "具体参观时间"
+    ]
+  },
+  {
+    "question": "新办好的校园卡超期去哪里领取",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": [
+      "首次领卡还是补办"
+    ]
+  },
+  {
+    "question": "登记访客能否用其他人的校园卡",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": [
+      "使用他人校园卡"
+    ]
+  }
+]

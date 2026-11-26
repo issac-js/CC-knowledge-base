@@ -859,6 +859,9 @@ test('short visitor and terrace policy queries select the relevant rules and the
   `);
   for (const [question,id,points] of [
     ['学生访客进校宿舍','SYN-D',[0,1,2,3]],
+    ['我想了解宿舍访客管理','SYN-D',[0,1,2,3]],
+    ['能介绍一下宿舍访客管理吗','SYN-D',[0,1,2,3]],
+    ['宿舍访客最晚几点走','SYN-D',[3]],
     ['学生访客进宿舍规定','SYN-D',[0,1,2,3]],
     ['访客进宿舍规定','SYN-D',[0,1,2,3]],
     ['外露台进出规则','SYN-T',[0]],
@@ -876,6 +879,7 @@ test('short visitor and terrace policy queries select the relevant rules and the
   for (const q of ['学生访客进校','外露台进出规则，保洁员工能开门吗','宿舍访客能留宿吗']) {
     assert.equal(c.run(`searchFocusedRule(${JSON.stringify(q)})`),null,q);
   }
+  assert.equal(c.run("searchTitleOwner('我想了解宿舍访客管理，能留宿吗')"), null);
   c.run('BANK = makeBank(campus,{...dorm,answer:dorm.answer.slice(0,3)});');
   assert.equal(c.run("lookup('学生访客进宿舍规定').state"),'need');
   assert.equal(c.run("lookup('外露台进出规则').state"),'need');

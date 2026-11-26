@@ -343,6 +343,11 @@ function entryFactRule(titlePattern, sourcePattern, missing, extra = {}) {
   };
 }
 
+function reviewedEntryRule(title, required, missing, extra = {}) {
+  return entryFactRule(title, new RegExp(required.map(source => source.source).join('|'), 'u'), missing,
+    { required, requiredMissing: missing, ...extra });
+}
+
 const DORM_SCOPE = /宿舍|寝室/u;
 const OMITTED_CARD = /(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带).{0,4}卡|卡(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带)|(?:门禁|进).{0,4}没卡|没卡.{0,4}怎么进/u;
 const DORM_FEE_REQUEST = /收费|扣费|缴费|交费|罚款|免费|费用|多少钱|(?:要|交|付|收|扣|花)钱/u;
@@ -684,7 +689,14 @@ function searchQueryText(value) {
 }
 
 function searchTitleOwner(query) {
-  return buildIndex().titles.get(searchPhraseKey(query)) || null;
+  const titles = buildIndex().titles;
+  const key = searchPhraseKey(query);
+  const direct = titles.get(key);
+  if (direct) return direct;
+  const topic = /^(?:我想了解|我想查(?:一下)?|想了解|请(?:帮我)?(?:查一下|介绍一下)|帮我查(?:一下)?|能介绍一下|可以介绍一下|介绍一下|了解一下|查一下)(.+)$/u.exec(key)?.[1];
+  if (!topic) return null;
+  // Any additional conditions stay in the query. Only a complete existing title is accepted.
+  return titles.get(topic) || (topic.endsWith('吗') && titles.get(topic.slice(0, -1))) || null;
 }
 
 function asksCampusGarageHeight(text) {
@@ -703,7 +715,8 @@ function cardReplacementTimingRule(text) {
   const completed = /(?:补卡|补办|制卡|制作).{0,8}(?:完成|完|做好|制好)后/u.test(text);
   const pickup = /领(?:取|卡)|取卡|拿卡/u.test(text);
   const deadline = /(?:几天|几日|多久|多长时间|几个工作日)内|领取期限|最迟.{0,12}(?:领取|领卡|取卡|拿卡)/u.test(text);
-  if (completed && pickup && deadline) {
+  const pickupLocation = /^(?:(?:校园卡|学生卡)?补(?:办|卡)(?:完成|做好|制好)?后|补办的(?:校园卡|学生卡)(?:超期|过期)?)(?:去)?(?:哪(?:里|儿)?)(?:取|领|拿)(?:取|卡)?(?:吗|呢)?$/u;
+  if ((completed && pickup && deadline) || pickupLocation.test(searchPhraseKey(text))) {
     return entryFactRule(CARD_REPLACEMENT_TITLE,
       /\d+\s*(?:个)?(?:工作日|日|天)内.{0,22}柜台.{0,8}(?:领(?:取|卡)|取卡|拿卡)/u,
       '资料里没有找到补卡完成后的柜台领取期限。');
@@ -757,19 +770,18 @@ function dronePermissionRule(text) {
 function dormVisitorOverviewRule(text) {
   const key = searchPhraseKey(text);
   const overview = /^(?:(?:学生(?:的|带)?)?访客(?:(?:进|入)校(?:后)?)?(?:可以|能否|能不能|能)?(?:进入|进|入)?(?:宿舍|寝室)|(?:璟耀)?(?:宿舍|寝室)访客)(?:的)?(?:进出|出入|入楼|门禁)?(?:的)?(?:规定|规则|要求|管理)?(?:吗|么|呢)?$/u;
-  if (!overview.test(key)) return null;
+  const departure = /^(?:(?:璟耀)?(?:宿舍|寝室)访客|(?:学生)?访客(?:进|进入)(?:宿舍|寝室))(?:的)?(?:最晚几点(?:走|离开|离场)|几点(?:必须)?(?:走|离开|离场)|离场时限|什么时候(?:必须)?(?:离开|离场))(?:吗|么|呢)?$/u.test(key);
+  if (!departure && !overview.test(key)) return null;
+  const departureSource = /^离场时限.{0,36}\d{1,2}[:：]\d{2}.{0,12}离开/u;
   const required = [
     /^预约前提.{0,32}在册.{0,16}住宿权限/u,
     /^预约渠道.{0,32}线上预约.{0,32}现场登记/u,
     /^陪同要求.{0,40}全程.{0,12}陪同/u,
-    /^离场时限.{0,36}\d{1,2}[:：]\d{2}.{0,12}离开/u
+    departureSource
   ];
-  return entryFactRule(/^(?:璟耀)?宿舍访客管理/u, new RegExp(required.map(source => source.source).join('|'), 'u'),
-    '资料里没有找到可核对的宿舍访客规定。', {
-      required,
-      requiredMissing: '找到了宿舍访客条目，但预约、陪同或离场规定还缺少部分依据。请打开原文核对。',
-      excerptNote: '以下是宿舍访客规定。'
-    });
+  return reviewedEntryRule(/^(?:璟耀)?宿舍访客管理/u, departure ? [departureSource] : required,
+    departure ? '资料里没有找到可核对的宿舍访客离场时限。' : '宿舍访客的预约、陪同或离场规定缺少部分依据。请打开原文核对。',
+    { overview: !departure, excerptNote: departure ? '' : '以下是宿舍访客规定。' });
 }
 
 function terraceAccessRule(text) {
@@ -789,9 +801,62 @@ function terraceAccessRule(text) {
     if (!hours) required.push(inner);
     required.push(timetable);
   }
-  return entryFactRule(/外露台.{0,6}内露台.{0,6}门禁|内露台.{0,6}外露台.{0,6}门禁/u,
-    new RegExp(required.map(source => source.source).join('|'), 'u'),
-    '资料里没有找到与所问露台对应的门禁规定。', { required });
+  return reviewedEntryRule(/外露台.{0,6}内露台.{0,6}门禁|内露台.{0,6}外露台.{0,6}门禁/u, required,
+    '资料里没有找到与所问露台对应的门禁规定。', { overview: !hours });
+}
+
+const REVIEWED_POLICY_LOOKUPS = [
+  {
+    query: /^(?:校园禁烟(?:政策|规定|规则)?|学校(?:里)?能(?:不能)?抽烟(?:吗)?|学校可以抽烟吗)$/u,
+    title: /^校园禁烟政策$/u,
+    required: [/^禁烟范围.{0,65}(?:禁止|禁烟).{0,65}指定室外吸烟点/u],
+    missing: '资料里没有找到可核对的校园禁烟范围和指定吸烟点规则。'
+  },
+  {
+    query: /^(?:(?:学校|校园|校内|教学楼)的?)?吊顶漏水(?:应急处置(?:流程)?|怎么办|怎么处理|如何处置|处置流程)?$/u,
+    title: /^吊顶漏水应急处置流程$/u,
+    required: [/^现场处置.{0,28}隔离漏水/u, /^上报路径.{0,52}工单.{0,35}通知/u,
+      /大面积漏水.{0,20}电路受潮.{0,25}切断.{0,12}电源/u],
+    missing: '资料里没有找到完整的吊顶漏水处置、上报和电气风险说明。'
+  },
+  {
+    query: /^(?:(?:校内)?(?:大型)?活动(?:专用|共享)?日历(?:管理|怎么用|怎么录入|如何使用|规则|规定)?|活动信息(?:怎么|如何)录入日历)$/u,
+    title: /^大型活动专用日历管理$/u,
+    required: [/^活动审批通过后.{0,45}录入.{0,20}日历/u, /^活动信息包括.{0,50}主办方.{0,20}人数/u,
+      /^同步发送邮件日志/u, /临时(?:增加|新增).{0,25}(?:变更|更改).{0,25}更新日历/u],
+    missing: '资料里没有找到完整的活动日历录入、记录和变更要求。'
+  },
+  {
+    query: /^(?:学校)?物品出门单(?:制度|怎么用|怎么开|如何办理|流程|规则)?$/u,
+    title: /^物品出门单制度$/u,
+    required: [/^适用范围.{0,55}学校资产.{0,65}出门单/u, /^提前.{0,25}申领物品出门单模板/u,
+      /^审批签字三要素.{0,70}三方签字/u, /^离校查验.{0,65}出示出门单/u,
+      /施工单位.{0,50}仅允许.{0,20}东校门/u],
+    missing: '资料里没有找到完整的物品出门单适用范围、办理及放行要求。'
+  }
+];
+
+function reviewedPolicyLookup(text) {
+  const key = searchPhraseKey(text);
+  if (/访客/u.test(key) && /预约|登记/u.test(key) && /(?:他人|其他人|别人|同学)的?校园卡/u.test(key)) {
+    return { rank: () => 0, missing: '资料里没有说明能否使用他人校园卡预约或登记访客，请向访客服务窗口核对。' };
+  }
+  const match = REVIEWED_POLICY_LOOKUPS.find(rule => rule.query.test(key));
+  if (match) return reviewedEntryRule(match.title, match.required, match.missing, { overview: true });
+  if (/^体育馆(?:参观与闸机时段|(?:前台)?闸机(?:时段|什么时候开|几点开))$/u.test(key)) {
+    const overview = key === '体育馆参观与闸机时段';
+    const hours = [/^体育部前台闸机学生权限时段.{0,65}\d{1,2}[:：]\d{2}/u, /^时段调整以体育部通知为准/u];
+    const required = overview ? [/^参观路线调整/u, ...hours, /^其他教职员工权限不变/u] : hours;
+    return reviewedEntryRule(/^体育馆参观与闸机时段$/u, required,
+      '资料里没有找到可核对的体育馆参观路线或前台闸机时段。', { overview });
+  }
+  if (/^体育馆(?:的)?参观(?:时间|时段|几点开)$/u.test(key)) {
+    return { rank: () => 0, missing: '资料里没有可核对的体育馆参观时段。具体参观时间请向体育部核对。' };
+  }
+  if (/^新办(?:好的)?校园卡(?:超期|过期)(?:去)?哪(?:里|儿)?(?:领|取)(?:取|卡)?(?:吗|呢)?$/u.test(key)) {
+    return { rank: () => 0, missing: '请确认是首次领卡还是补办后领卡，两种流程需要分开核对。' };
+  }
+  return null;
 }
 
 function lookupAuditedFact(text) {
@@ -906,7 +971,8 @@ function aedReportingRule(text) {
 function searchFocusedRule(q) {
   const text = searchQueryText(q);
   const fact = cardDelegationRule(text) || busScheduleRule(text) || aedReportingRule(text)
-    || lookupAuditedFact(text) || dronePermissionRule(text) || dormVisitorOverviewRule(text) || terraceAccessRule(text);
+    || lookupAuditedFact(text) || dronePermissionRule(text) || dormVisitorOverviewRule(text) || terraceAccessRule(text)
+    || reviewedPolicyLookup(text);
   if (fact) return fact;
   const clinic = clinicFocusedRule(text);
   if (clinic) return clinic;
