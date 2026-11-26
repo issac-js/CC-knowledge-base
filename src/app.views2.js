@@ -726,12 +726,15 @@ function dronePermissionRule(text) {
   const aircraft = /无人机|无人驾驶航空器|航拍/u.test(text);
   const airspace = /管制空域|适飞空域|什么空域/u.test(text);
   const permission = /(?:是否|能不能|可不可以|能否|可否|允许|可以|能|可).{0,16}(?:飞|起飞|放飞|航拍)|(?:飞行|起飞|放飞|航拍|飞).{0,8}(?:可以吗|行不行)|(?:是否|需要|要不要).{0,8}(?:审批|申请)/u.test(text);
-  if ((!aircraft && !airspace) || (!permission && !airspace)) return null;
+  if (!aircraft && !airspace) return null;
   if (/罚款|处罚|罚(?:多少|钱|金)|法律责任|黑飞|未实名|(?:怎么|如何).{0,5}(?:申请|报备|登记)|流程|步骤|电话/u.test(text)) return null;
 
-  const core = searchPhraseKey(text).replace(/上海纽约大学|上纽大|前滩校区|前滩|学校规定|校园内|校园|学校|校内|校区|管制空域|适飞空域|什么空域|无人驾驶航空器|无人机|未经审批|没有审批|没审批|无需审批|不用审批|不审批|不用申请|不申请|没有报备|不报备|不属于|微型|轻型|小型|是否|能不能|可不可以|能否|可否|允许|可以|直接|行不行|要不要|需要|飞行|起飞|放飞|航拍|审批|申请|飞|可|能|请问|想问|用|吗|么|呢|在|里|属于|是不是|是|的|[^\p{L}\p{N}]/gu, '');
+  const key = searchPhraseKey(text);
+  const overview = /^(?:上海纽约大学|上纽大)?前滩(?:校区|校园)?(?:的)?(?:无人机|无人驾驶航空器)(?:飞行)?(?:管理规定|合规规则|规定|规则)?$/u.test(key);
+  if (!permission && !airspace && !overview) return null;
+  const core = key.replace(/上海纽约大学|上纽大|前滩校区|前滩|学校规定|校园内|校园|学校|校内|校区|管制空域|适飞空域|什么空域|无人驾驶航空器|无人机|未经审批|没有审批|没审批|无需审批|不用审批|不审批|不用申请|不申请|没有报备|不报备|不属于|微型|轻型|小型|是否|能不能|可不可以|能否|可否|允许|可以|直接|行不行|要不要|需要|飞行|起飞|放飞|航拍|审批|申请|飞|可|能|请问|想问|用|吗|么|呢|在|里|属于|是不是|是|的|[^\p{L}\p{N}]/gu, '');
   const campus = /前滩|校园|学校|校内|上纽大|上海纽约大学/u.test(text);
-  if (!campus || core) {
+  if (!overview && (!campus || core)) {
     return {
       missing: '资料只确认了前滩校区的无人机飞行审批规则。请核对具体地点、时段或飞行条件。',
       rank: () => 0
@@ -742,13 +745,53 @@ function dronePermissionRule(text) {
   const modelSpecific = /微型|轻型|小型/u.test(text);
   return {
     excerpt: true,
-    excerptNote: permission ? '未经审批，不能直接飞。' : '',
+    excerptNote: permission || overview ? '未经审批，不能直接飞。' : '',
     missing: '资料里没有找到适用于所问条件的前滩校区飞行审批规则。',
     rank(source, title) {
       if (!/无人机.{0,10}飞行/u.test(title) || !required.test(source)) return 0;
       return !modelSpecific || /(?:无论|不论)机型(?:大小)?|所有机型/u.test(source) ? 1 : 0;
     }
   };
+}
+
+function dormVisitorOverviewRule(text) {
+  const key = searchPhraseKey(text);
+  const overview = /^(?:(?:学生(?:的|带)?)?访客(?:(?:进|入)校(?:后)?)?(?:可以|能否|能不能|能)?(?:进入|进|入)?(?:宿舍|寝室)|(?:璟耀)?(?:宿舍|寝室)访客)(?:的)?(?:进出|出入|入楼|门禁)?(?:的)?(?:规定|规则|要求|管理)?(?:吗|么|呢)?$/u;
+  if (!overview.test(key)) return null;
+  const required = [
+    /^预约前提.{0,32}在册.{0,16}住宿权限/u,
+    /^预约渠道.{0,32}线上预约.{0,32}现场登记/u,
+    /^陪同要求.{0,40}全程.{0,12}陪同/u,
+    /^离场时限.{0,36}\d{1,2}[:：]\d{2}.{0,12}离开/u
+  ];
+  return entryFactRule(/^(?:璟耀)?宿舍访客管理/u, new RegExp(required.map(source => source.source).join('|'), 'u'),
+    '资料里没有找到可核对的宿舍访客规定。', {
+      required,
+      requiredMissing: '找到了宿舍访客条目，但预约、陪同或离场规定还缺少部分依据。请打开原文核对。',
+      excerptNote: '以下是宿舍访客规定。'
+    });
+}
+
+function terraceAccessRule(text) {
+  const key = searchPhraseKey(text);
+  const area = /^(内(?:外)?露台|外露台|露台)(?:(?:与|和|及)?(内露台|外露台))?/u.exec(key);
+  if (!area) return null;
+  const request = key.slice(area[0].length).replace(/^的/u, '');
+  const hours = /^(?:锁闭时段|几点锁门|什么时候锁门|何时锁闭)(?:吗|呢)?$/u.test(request);
+  if (!hours && !/^(?:(?:门禁|进出|出入|进入|通行|开放)(?:规定|规则|要求|管理|权限)?|规定|规则|要求|管理|权限|(?:能|可以)进去?吗)?$/u.test(request)) return null;
+  const outer = /^外露台[：:].{0,90}全天.{0,10}(?:上锁|锁闭).{0,32}授权/u;
+  const inner = /^内露台[：:].{0,90}教职工.{0,16}学生/u;
+  const timetable = /^内露台锁闭时段[：:].{0,140}\d{1,2}[:：]\d{2}/u;
+  const both = (area[2] && area[2] !== area[1]) || area[1] === '内外露台' || area[1] === '露台';
+  const required = [];
+  if (both || area[1] === '外露台') required.push(outer);
+  if (both || area[1] === '内露台') {
+    if (!hours) required.push(inner);
+    required.push(timetable);
+  }
+  return entryFactRule(/外露台.{0,6}内露台.{0,6}门禁|内露台.{0,6}外露台.{0,6}门禁/u,
+    new RegExp(required.map(source => source.source).join('|'), 'u'),
+    '资料里没有找到与所问露台对应的门禁规定。', { required });
 }
 
 function lookupAuditedFact(text) {
@@ -863,7 +906,7 @@ function aedReportingRule(text) {
 function searchFocusedRule(q) {
   const text = searchQueryText(q);
   const fact = cardDelegationRule(text) || busScheduleRule(text) || aedReportingRule(text)
-    || lookupAuditedFact(text) || dronePermissionRule(text);
+    || lookupAuditedFact(text) || dronePermissionRule(text) || dormVisitorOverviewRule(text) || terraceAccessRule(text);
   if (fact) return fact;
   const clinic = clinicFocusedRule(text);
   if (clinic) return clinic;

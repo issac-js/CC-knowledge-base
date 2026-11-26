@@ -815,7 +815,8 @@ test('a scoped flight-permission question has a local answer from the approval p
     BANK = makeBank(policy);
     const lookup = q => qaDecide(q,qaEvidence(q));
   `);
-  for (const q of ['前滩校区无人机可以飞吗','学校能飞无人机吗','请问，前滩是管制空域吗，谢谢','前滩校区轻型无人机不用审批能飞吗','前滩校区是什么空域']) {
+  for (const q of ['前滩校区无人机可以飞吗','学校能飞无人机吗','请问，前滩是管制空域吗，谢谢','前滩校区轻型无人机不用审批能飞吗','前滩校区是什么空域',
+    '前滩校园无人机','前滩校区无人机飞行规则']) {
     const result = c.run('lookup(' + JSON.stringify(q) + ')');
     assert.equal(result.state,'grounded',q);
     assert.ok(result.localOnly,q);
@@ -837,4 +838,45 @@ test('a scoped flight-permission question has a local answer from the approval p
   assert.equal(c.run("lookup('前滩校区无人机可以飞吗').state"),'need');
   c.run("BANK = makeBank(makeItem('FAQ-032','无人机校园飞行合规管理','前滩校区不属于管制空域；大型无人机飞行前必须提交审批。'))");
   assert.equal(c.run("lookup('前滩校区无人机可以飞吗').state"),'need');
+});
+
+test('short visitor and terrace policy queries select the relevant rules and their complete sources', () => {
+  const c = searchApp();
+  c.run(`
+    const campus = makeItem('SYN-C','访客预约','学生访客预约进校，登记后走模拟入口。');
+    const dorm = makeItem('SYN-D','宿舍访客管理','预约前提：被访人为在册住宿学生，须有住宿权限。');
+    dorm.answer.push(
+      {text:'预约渠道：访客可线上预约，也可到岗现场登记。'},
+      {text:'陪同要求：住户必须全程现场陪同。'},
+      {text:'离场时限：访客须在23:00前离开。'},
+      {text:'女生楼层的特殊规定详见其他条款。'});
+    const terrace = makeItem('SYN-T','外露台与内露台门禁','外露台：全天上锁，仅工程等授权人员可进入。');
+    terrace.answer.push(
+      {text:'内露台：开放时段教职工可以刷卡，学生无权限。'},
+      {text:'内露台锁闭时段：模拟点位22:00至07:00。'});
+    BANK = makeBank(campus,dorm,terrace);
+    const lookup = q => qaDecide(q,qaEvidence(q));
+  `);
+  for (const [question,id,points] of [
+    ['学生访客进校宿舍','SYN-D',[0,1,2,3]],
+    ['学生访客进宿舍规定','SYN-D',[0,1,2,3]],
+    ['访客进宿舍规定','SYN-D',[0,1,2,3]],
+    ['外露台进出规则','SYN-T',[0]],
+    ['内露台门禁规则','SYN-T',[1,2]],
+    ['内外露台规则','SYN-T',[0,1,2]],
+    ['内露台什么时候锁门','SYN-T',[2]]
+  ]) {
+    const q = JSON.stringify(question);
+    const answer = c.run(`lookup(${q})`);
+    assert.equal(answer.state,'grounded',question);
+    assert.ok(answer.localOnly && answer.answer,question);
+    assert.deepEqual(Array.from(answer.citations),points.map(index => `${id}/answer:${index}`),question);
+    for (const direction of ['fwd','rev']) assert.equal(c.run(`searchRun(${q},'${direction}')[0]?.item.id`),id,question);
+  }
+  for (const q of ['学生访客进校','外露台进出规则，保洁员工能开门吗','宿舍访客能留宿吗']) {
+    assert.equal(c.run(`searchFocusedRule(${JSON.stringify(q)})`),null,q);
+  }
+  c.run('BANK = makeBank(campus,{...dorm,answer:dorm.answer.slice(0,3)});');
+  assert.equal(c.run("lookup('学生访客进宿舍规定').state"),'need');
+  assert.equal(c.run("lookup('外露台进出规则').state"),'need');
 });

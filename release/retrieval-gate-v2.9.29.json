@@ -1,0 +1,274 @@
+[
+  {
+    "question": "学生访客进校宿舍",
+    "expectedItems": [
+      "FAQ-002"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredVisible": [
+      "在册住宿学生",
+      "线上预约",
+      "现场登记",
+      "全程",
+      "23:00"
+    ],
+    "forbiddenVisible": [
+      "50单",
+      "走西门"
+    ]
+  },
+  {
+    "question": "学生访客进宿舍规定",
+    "expectedItems": [
+      "FAQ-002"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredVisible": [
+      "在册住宿学生",
+      "线上预约",
+      "现场登记",
+      "全程",
+      "23:00"
+    ],
+    "forbiddenVisible": [
+      "50单",
+      "走西门"
+    ]
+  },
+  {
+    "question": "访客进宿舍规定",
+    "expectedItems": [
+      "FAQ-002"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredVisible": [
+      "在册住宿学生",
+      "线上预约",
+      "现场登记",
+      "全程",
+      "23:00"
+    ],
+    "forbiddenVisible": [
+      "50单",
+      "走西门"
+    ]
+  },
+  {
+    "question": "学生的访客能进宿舍吗",
+    "expectedItems": [
+      "FAQ-002"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-002/answer:0",
+      "FAQ-002/answer:1",
+      "FAQ-002/answer:2",
+      "FAQ-002/answer:3"
+    ],
+    "requiredVisible": [
+      "在册住宿学生",
+      "线上预约",
+      "现场登记",
+      "全程",
+      "23:00"
+    ],
+    "forbiddenVisible": [
+      "50单",
+      "走西门"
+    ]
+  },
+  {
+    "question": "前滩校园无人机",
+    "expectedItems": [
+      "FAQ-032"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-032/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-032/answer:0"
+    ],
+    "requiredVisible": [
+      "管制空域",
+      "UOM",
+      "未经审批，不能直接飞"
+    ],
+    "forbiddenVisible": [
+      "罚款"
+    ]
+  },
+  {
+    "question": "前滩校区无人机飞行规则",
+    "expectedItems": [
+      "FAQ-032"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-032/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-032/answer:0"
+    ],
+    "requiredVisible": [
+      "管制空域",
+      "UOM",
+      "未经审批，不能直接飞"
+    ],
+    "forbiddenVisible": [
+      "罚款"
+    ]
+  },
+  {
+    "question": "内外露台规则",
+    "expectedItems": [
+      "FAQ-081"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-081/answer:0",
+      "FAQ-081/answer:1",
+      "FAQ-081/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-081/answer:0",
+      "FAQ-081/answer:1",
+      "FAQ-081/answer:3"
+    ],
+    "requiredVisible": [
+      "外露台",
+      "内露台",
+      "授权人员",
+      "教职工",
+      "锁闭时段"
+    ],
+    "forbiddenVisible": []
+  },
+  {
+    "question": "外露台进出规则",
+    "expectedItems": [
+      "FAQ-081"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-081/answer:0"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-081/answer:0"
+    ],
+    "requiredVisible": [
+      "全天门禁上锁",
+      "授权人员"
+    ],
+    "forbiddenVisible": [
+      "内露台：",
+      "锁闭时段"
+    ]
+  },
+  {
+    "question": "内露台规则",
+    "expectedItems": [
+      "FAQ-081"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-081/answer:1",
+      "FAQ-081/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-081/answer:1",
+      "FAQ-081/answer:3"
+    ],
+    "requiredVisible": [
+      "教职工",
+      "学生无权限",
+      "锁闭时段"
+    ],
+    "forbiddenVisible": [
+      "外露台："
+    ]
+  },
+  {
+    "question": "内露台什么时候锁门",
+    "expectedItems": [
+      "FAQ-081"
+    ],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": [
+      "FAQ-081/answer:3"
+    ],
+    "requiredLocalCitations": [
+      "FAQ-081/answer:3"
+    ],
+    "requiredVisible": [
+      "22:00",
+      "19:00",
+      "07:00"
+    ],
+    "forbiddenVisible": [
+      "外露台",
+      "教职工"
+    ]
+  },
+  {
+    "question": "前滩校园附近公园无人机能飞吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "forbiddenVisible": [
+      "未经审批，不能直接飞"
+    ]
+  }
+]

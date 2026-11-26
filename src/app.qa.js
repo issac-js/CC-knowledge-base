@@ -843,9 +843,10 @@ function qaEvidence(question, rewrittenTerms = []) {
   if (focused) {
     const eligible = focused.bestOnly ? scored.filter(p => p.focusRank === scored[0]?.focusRank) : scored;
     if (!focused.required) return qaPickEvidence(eligible, query);
-    const sources = qaFocusedSources(focused, eligible);
-    const included = new Set(sources.filter(Boolean).map(qaEvidenceKey));
-    return [...sources.filter(Boolean), ...qaPickEvidence(eligible, query).filter(p => !included.has(qaEvidenceKey(p)))].slice(0, QA_CFG.maxEvidence);
+    const sources = qaFocusedSources(focused, eligible).filter(Boolean);
+    const included = new Set(sources.map(qaEvidenceKey));
+    return [...sources, ...qaPickEvidence(eligible, query).filter(p => !included.has(qaEvidenceKey(p)))]
+      .slice(0, Math.max(QA_CFG.maxEvidence, included.size));
   }
   if (!explicitId) qaFollowReference(scored);
   return qaSupplementEvidence(qaPickEvidence(scored, query), terms, query, purpose);
