@@ -194,8 +194,8 @@ svg{width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; s
 /* 触摸设备按 Apple HIG 保证 44px 目标；桌面鼠标保持紧凑。用 pointer:coarse 而非宽度断点，
    横屏 iPhone 宽度超过 700px 时同样生效。 */
 @media (pointer: coarse){
-  .chip-btn{min-height:44px; padding-top:0; padding-bottom:0}
-  .chip-btn.sm{min-height:44px; padding-top:0; padding-bottom:0; font-size:12px}
+  .chip-btn{min-width:44px; min-height:44px; padding-top:0; padding-bottom:0}
+  .chip-btn.sm{min-width:44px; min-height:44px; padding-top:0; padding-bottom:0; font-size:12px}
 }
 .chip-btn[aria-pressed="true"]{background:var(--brand); color:#fff; border-color:var(--brand)}
 .chips{display:flex; gap:7px; flex-wrap:wrap}
