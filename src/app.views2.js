@@ -348,6 +348,12 @@ function reviewedEntryRule(title, required, missing, extra = {}) {
     { required, requiredMissing: missing, ...extra });
 }
 
+const OUTSIDE_CAMPUS = /校外(?!人员|访客|来宾)|外校|海外校区|(?:其他|别的|另一所)(?:学校|校区|校园)|商场|小区/u;
+
+function unsupportedScope(missing) {
+  return { missing, rank: () => 0 };
+}
+
 const DORM_SCOPE = /宿舍|寝室/u;
 const OMITTED_CARD = /(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带).{0,4}卡|卡(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带)|(?:门禁|进).{0,4}没卡|没卡.{0,4}怎么进/u;
 const DORM_FEE_REQUEST = /收费|扣费|缴费|交费|罚款|免费|费用|多少钱|(?:要|交|付|收|扣|花)钱/u;
@@ -540,6 +546,12 @@ const MONITOR_REPAIR = {
   }
 };
 function visitorGuardianshipRule(question) {
+  if (OUTSIDE_CAMPUS.test(question)) {
+    return unsupportedScope('资料里没有找到适用于你所问学校或地点的未成年访客监护规定。');
+  }
+  if (/宿舍|寝室|住宿楼/u.test(question)) {
+    return unsupportedScope('这份资料无法核对未成年访客进宿舍的监护条件，请向宿舍管理方确认。');
+  }
   const asksStudent = /学生.{0,8}(?:监护人|担任监护)/u.test(question);
   const studentRestriction = /学生.{0,12}(?:不得|不能).{0,14}监护人/u;
   const adultRequirement = /(?:必须|须|需要).{0,14}(?:成年监护人|成年人).{0,6}陪同/u;
@@ -616,6 +628,9 @@ function clinicFocusedRule(text) {
   const international = /国际生|国际学生|GeoBlue/iu.test(text) && CLINIC_LOCATION.test(text)
     && /就医|急诊|首选|哪儿|哪里|哪家|地址/u.test(text) && !/报销|理赔|保险费/u.test(text);
   if (!injury && !international && !(addresses.length && CLINIC_LOCATION.test(text))) return null;
+  if (/(?:有(?:没有|无)?|还剩|能挂到|还能挂|是否有)(?:空|剩余)?(?:号源|号|名额)|排队.{0,8}(?:多久|多少|几人)/u.test(text)) {
+    return unsupportedScope('知识库的门诊资料无法核对实时号源或排队时间，请查看门诊当前挂号信息。');
+  }
   const namedHospital = injury && text.trim().replace(/^(?:请问|我想问|在|去|到)\s*/u, '')
     .match(/^([\p{Script=Han}]{2,12}?医院)/u)?.[1];
   const institution = namedHospital && !/哪|什么|这家|那家|某家/u.test(namedHospital) ? namedHospital : '';
@@ -807,7 +822,7 @@ function terraceAccessRule(text) {
 
 const REVIEWED_POLICY_LOOKUPS = [
   {
-    query: /^(?:校园禁烟(?:政策|规定|规则)?|学校(?:里)?能(?:不能)?抽烟(?:吗)?|学校可以抽烟吗)$/u,
+    query: /^(?:校园禁烟(?:政策|规定|规则)?|学校(?:里)?能(?:不能)?抽(?:电子)?烟(?:吗)?|学校可以抽(?:电子)?烟吗)$/u,
     title: /^校园禁烟政策$/u,
     required: [/^禁烟范围.{0,65}(?:禁止|禁烟).{0,65}指定室外吸烟点/u],
     missing: '资料里没有找到可核对的校园禁烟范围和指定吸烟点规则。'
@@ -842,7 +857,11 @@ function reviewedPolicyLookup(text) {
     return { rank: () => 0, missing: '资料里没有说明能否使用他人校园卡预约或登记访客，请向访客服务窗口核对。' };
   }
   const match = REVIEWED_POLICY_LOOKUPS.find(rule => rule.query.test(key));
-  if (match) return reviewedEntryRule(match.title, match.required, match.missing, { overview: true });
+  if (match) {
+    const required = /电子烟/u.test(key)
+      ? match.required.map(rule => new RegExp('(?=.*电子烟)' + rule.source, 'u')) : match.required;
+    return reviewedEntryRule(match.title, required, match.missing, { overview: true });
+  }
   if (/^体育馆(?:参观与闸机时段|(?:前台)?闸机(?:时段|什么时候开|几点开))$/u.test(key)) {
     const overview = key === '体育馆参观与闸机时段';
     const hours = [/^体育部前台闸机学生权限时段.{0,65}\d{1,2}[:：]\d{2}/u, /^时段调整以体育部通知为准/u];
@@ -960,17 +979,79 @@ function cardDelegationRule(text) {
 }
 
 function aedReportingRule(text) {
-  if (!/AED|除颤仪/iu.test(text) || !/使用后|用完|使用过后|急救结束后|用过之后|使用(?:AED|除颤仪)(?:之)?后/iu.test(text)
-    || !/上报|报告|登记|报备/u.test(text)
-    || /多久|多长时间|多少小时|限时|提前|线上|表格|入口|罚款|以及|另外/u.test(text)) return null;
+  if (!/AED|除颤仪/iu.test(text) || !/上报|报告|登记|报备/u.test(text)) return null;
+  if (OUTSIDE_CAMPUS.test(text)) {
+    return unsupportedScope('资料里没有适用于所问地点的 AED 报告或登记口径。');
+  }
+  const core = searchPhraseKey(text).replace(/校园内|校内|校园|学校|使用了|使用过|使用|用完|用过|用|急救结束|之后|后|AED|除颤仪|上报|报告|登记|报备|(?:要不要|需不需要|需要|是否|要|须|必须|还|怎么|如何|向谁|给谁|找谁)|吗|么|呢|的|在/giu, '');
+  if (core || !/使用后|用完|使用过后|急救结束后|用过之后|使用\s*(?:AED|除颤仪)(?:之)?后/iu.test(text)) {
+    return unsupportedScope('资料里没有核对报告渠道、时限或未使用 AED 时的登记要求。请单独核对你问的条件。');
+  }
   return entryFactRule(/AED.{0,8}(?:设备|分布)/iu,
     /^(?:急救结束后联系公共安全部登记AED使用记录|使用后必须上报公共安全部.{0,10}登记使用记录)/iu,
     '资料里没有找到 AED 使用后的报告或登记规定。');
 }
 
+const EQUIPMENT_HANDOFF = /^(?:怎么(?:办|处理|上交|弄)|如何(?:处理|上交)|交给谁|交谁|找谁处理|处理)?$/u;
+const EQUIPMENT_ACTIONS = {
+  found: /^(?:怎么登记|如何登记|(?:要不要|需不需要|需要|是否)登记(?:吗)?|要登记吗|不登记吗)$/u,
+  unclaimed: /^(?:怎么回收|如何回收|多久回收|几天后回收|回收)$/u
+};
+
+function equipmentActionMatches(kind, action) {
+  return EQUIPMENT_HANDOFF.test(action) || Boolean(EQUIPMENT_ACTIONS[kind]?.test(action));
+}
+
+function equipmentDisposalIntent(part, previous) {
+  const text = searchPhraseKey(part).replace(/^(?:我|我们)?(?:(?:在)?(?:校内|校园|学校|宿舍)(?:里|内)?)?/u, '');
+  if (previous && text && equipmentActionMatches(previous, text)) return previous;
+  const found = /^(?:(?:捡到|拾到|拾获|捡了)了?的?(?:一(?:个|只|件))?(?:充电宝|移动电源)|(?:充电宝|移动电源)(?:被)?(?:捡到|拾到|拾获)了?)/u;
+  const unclaimed = /^(?:(?:拾获的|捡到的)?(?:充电宝|移动电源)(?:长期|一个月后|满一个月)?(?:还|仍)?(?:无(?:人|人来)认领|没人(?:来)?认领|未被认领)|(?:无人认领|没人认领)的(?:充电宝|移动电源))/u;
+  const nonstandard = /^(?:非国标|不符合(?:国家标准|国标)|不合国标)的?(?:拖线板|插线板|排插)/u;
+  for (const [kind, prefix] of [['found', found], ['unclaimed', unclaimed], ['strip', nonstandard]]) {
+    const matched = prefix.exec(text);
+    if (matched && equipmentActionMatches(kind, text.slice(matched[0].length))) return kind;
+  }
+  return '';
+}
+
+function equipmentDisposalRule(text) {
+  if (!/充电宝|移动电源|拖线板|插线板|排插/u.test(text)
+    || !/处理|回收|认领|登记|交|捡|拾|怎么办|怎么弄|被盗|被偷|起火|冒烟|带上飞机/u.test(text)) return null;
+  const parts = text.split(/[，,；;。！？!?\n]|另外|顺便/u).filter(part => searchPhraseKey(part));
+  const kinds = [];
+  for (const part of parts) kinds.push(equipmentDisposalIntent(part, kinds.at(-1)));
+  if (kinds.some(kind => !kind)) {
+    if (/起火|冒烟|燃烧/u.test(text)) {
+      return unsupportedScope('你问的是现场消防情况。这份交接资料无法核对现场处置，请按现行消防应急口径核对。');
+    }
+    if (/飞机|航班|航空/u.test(text)) return unsupportedScope('资料里没有可以核对的航空携带规则，请查看承运方当前规定。');
+    return unsupportedScope('请确认是在查拾获或无人认领的充电宝，还是明确为非国标的拖线板。其他情形需要另查。');
+  }
+  const clauses = {
+    found: /拾获充电宝不登记[，,]\s*直接交[^。！？；;\r\n]+/u,
+    unclaimed: /充电宝[^。！？；;\r\n]*一个月后[^。！？；;\r\n]*无人认领[^。！？；;\r\n]*回收处理[^。！？；;\r\n]*/u,
+    strip: /非国标拖线板[^。！？；;\r\n]*直接交[^。！？；;\r\n]*处理[^。！？；;\r\n]*/u
+  };
+  const checks = [...new Set(kinds)].map(kind => clauses[kind]);
+  const asked = new Map(parts.map((part, index) => [searchPhraseKey(part), kinds[index]]));
+  const excerptFormat = source => checks.map(check => check.exec(source)?.[0]).filter(Boolean).join('。\n');
+  const missing = '资料里没有找到与这项物品及处理环节相符的交接规定。';
+  return {
+    excerpt: true, excerptFormat, missing, parts,
+    supportsClause(part, evidence) {
+      const check = clauses[asked.get(searchPhraseKey(part))];
+      return Boolean(check && evidence.some(source => check.test(source.text)));
+    },
+    rank(source, title) {
+      return title === '失物招领处理路径' && checks.every(check => check.test(source)) ? 1 : 0;
+    }
+  };
+}
+
 function searchFocusedRule(q) {
   const text = searchQueryText(q);
-  const fact = cardDelegationRule(text) || busScheduleRule(text) || aedReportingRule(text)
+  const fact = equipmentDisposalRule(text) || cardDelegationRule(text) || busScheduleRule(text) || aedReportingRule(text)
     || lookupAuditedFact(text) || dronePermissionRule(text) || dormVisitorOverviewRule(text) || terraceAccessRule(text)
     || reviewedPolicyLookup(text);
   if (fact) return fact;
@@ -985,7 +1066,10 @@ function searchFocusedRule(q) {
     && /监护|陪同|大人|成年人|自己.{0,6}(?:进|来)|一个人|(?:如何|能否|能不能|可以).{0,5}(?:进校|入校|来校|参观)/u.test(text)) return visitorGuardianshipRule(text);
   if (SEARCH_VIDEO.test(text) && SEARCH_REPAIR.test(text)
     && (SEARCH_CONTACT.test(text) || /(?:哪位|哪个)(?:同事|人|部门).{0,3}负责/u.test(text))
-    && !/调阅|调取|回放/u.test(text)) return MONITOR_REPAIR;
+    && !/调阅|调取|回放/u.test(text)) {
+    if (OUTSIDE_CAMPUS.test(text)) return unsupportedScope('资料里没有找到你所问地点的监控报修负责人。');
+    return MONITOR_REPAIR;
+  }
   const scoped = recordingScopeRule(text);
   if (scoped) return scoped;
   if (asksRecordingProcedure(text)) return RECORDING_PROCEDURE;
@@ -1006,7 +1090,10 @@ function searchFocusRows(rule, rows) {
     for (const f of ['answer', 'steps', 'special']) {
       for (const {text} of item[f]) {
         const found = rule.rank(text, fields.title);
-        if (found > rank) { rank = found; best = { f, text }; }
+        if (found > rank) {
+          rank = found;
+          best = { f, text: rule.excerptFormat ? rule.excerptFormat(text) : text };
+        }
       }
     }
     return rank ? [{ rank, row: { item, fields, best, score: scores.get(item.id) ?? rank } }] : [];

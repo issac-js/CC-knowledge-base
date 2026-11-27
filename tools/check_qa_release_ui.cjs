@@ -54,6 +54,7 @@ async function main() {
       for (const text of c.forbiddenVisible || []) assert.ok(!result.text.includes(text), label);
       if (c.requireClarification) {
         assert.ok(result.clarify && !result.answer, label);
+        if (c.requireNoEvidence) assert.deepEqual(result.refs, [], label);
       } else {
         assert.ok(result.answer, label);
         assert.deepEqual(result.refs.slice().sort(), c.requiredLocalCitations.slice().sort(), label);

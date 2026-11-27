@@ -884,3 +884,43 @@ test('short visitor and terrace policy queries select the relevant rules and the
   assert.equal(c.run("lookup('学生访客进宿舍规定').state"),'need');
   assert.equal(c.run("lookup('外露台进出规则').state"),'need');
 });
+
+test('equipment handoff requires the stated situation and exposes only matching clauses', () => {
+  const c = searchApp();
+  c.run(`
+    const item = makeItem('SYN-OPS','失物招领处理路径',
+      '围巾交模拟失物台。拾获充电宝不登记，直接交模拟甲；充电宝如一个月后仍无人认领，由模拟乙回收处理。非国标拖线板直接交模拟丙处理。');
+    BANK=makeBank(item);
+    const answer=q=>qaDecide(q,qaEvidence(q));
+  `);
+  for (const [q, include, omit] of [
+    ['充电宝捡到了怎么处理？', /模拟甲/, /模拟乙|模拟丙/],
+    ['请问，充电宝捡到了怎么处理，谢谢', /模拟甲/, /模拟乙|模拟丙/],
+    ['我在校内捡到一个充电宝，需要登记吗？', /模拟甲/, /模拟乙|模拟丙/],
+    ['充电宝无人认领怎么办？', /一个月后.*模拟乙/, /模拟甲|模拟丙/],
+    ['非国标拖线板怎么处理？', /模拟丙/, /模拟甲|模拟乙/],
+    ['捡到充电宝怎么办，非国标拖线板交给谁？', /模拟甲[\s\S]*模拟丙/, /模拟乙/]
+  ]) {
+    const query = JSON.stringify(q);
+    const result = c.run(`answer(${query})`);
+    assert.ok(result.localOnly,q);
+    assert.match(result.answer,include,q);
+    assert.doesNotMatch(result.answer,omit,q);
+    assert.doesNotMatch(result.evidence[0].text,/围巾/u,q);
+    assert.deepEqual(Array.from(result.citations),['SYN-OPS/answer:0'],q);
+    for (const mode of ['fwd','rev']) {
+      const preview = c.run(`searchRun(${query},'${mode}')[0]?.best.text`);
+      assert.match(preview,include,q);
+      assert.doesNotMatch(preview,omit,q);
+    }
+  }
+  for (const q of ['拖线板交给谁？','国标拖线板坏了怎么处理？','我的充电宝被偷了怎么办？',
+    '宿舍拖线板起火怎么办？','非国标拖线板要登记吗？','捡到充电宝要登记吗，能不能自己拿走？']) {
+    const result = c.run(`answer(${JSON.stringify(q)})`);
+    assert.equal(result.state,'need',q);
+    assert.ok(result.clarify,q);
+    assert.equal(result.evidence.length,0,q);
+  }
+  c.run("BANK=makeBank({...item,answer:[{text:'资料缺少实际交接句。'}]});");
+  assert.equal(c.run("answer('充电宝捡到了怎么处理？').state"),'need');
+});

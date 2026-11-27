@@ -1,0 +1,318 @@
+[
+  {
+    "question": "充电宝捡到了怎么处理？",
+    "expectedItems": ["OPS-08"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["OPS-08/answer:3"],
+    "requiredLocalCitations": ["OPS-08/answer:3"],
+    "requiredVisible": ["拾获充电宝不登记", "直接交"],
+    "forbiddenVisible": ["拖线板", "衣物", "一个月"]
+  },
+  {
+    "question": "我在校内捡到一个充电宝，需要登记吗？",
+    "expectedItems": ["OPS-08"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["OPS-08/answer:3"],
+    "requiredLocalCitations": ["OPS-08/answer:3"],
+    "requiredVisible": ["拾获充电宝不登记", "直接交"],
+    "forbiddenVisible": ["拖线板", "衣物", "一个月"]
+  },
+  {
+    "question": "拾获移动电源交给谁？",
+    "expectedItems": ["OPS-08"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["OPS-08/answer:3"],
+    "requiredLocalCitations": ["OPS-08/answer:3"],
+    "requiredVisible": ["拾获充电宝不登记", "直接交"],
+    "forbiddenVisible": ["拖线板", "衣物", "一个月"]
+  },
+  {
+    "question": "充电宝无人认领怎么办？",
+    "expectedItems": ["OPS-08"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["OPS-08/answer:3"],
+    "requiredLocalCitations": ["OPS-08/answer:3"],
+    "requiredVisible": ["一个月后", "无人认领", "回收"],
+    "forbiddenVisible": ["拖线板", "不登记", "衣物"]
+  },
+  {
+    "question": "充电宝无人认领多久回收？",
+    "expectedItems": ["OPS-08"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["OPS-08/answer:3"],
+    "requiredLocalCitations": ["OPS-08/answer:3"],
+    "requiredVisible": ["一个月后", "无人认领", "回收"],
+    "forbiddenVisible": ["拖线板", "不登记", "衣物"]
+  },
+  {
+    "question": "非国标拖线板怎么处理？",
+    "expectedItems": ["OPS-08"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["OPS-08/answer:3"],
+    "requiredLocalCitations": ["OPS-08/answer:3"],
+    "requiredVisible": ["非国标拖线板", "直接交"],
+    "forbiddenVisible": ["充电宝", "衣物"]
+  },
+  {
+    "question": "不合国标的插线板交给谁？",
+    "expectedItems": ["OPS-08"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["OPS-08/answer:3"],
+    "requiredLocalCitations": ["OPS-08/answer:3"],
+    "requiredVisible": ["非国标拖线板", "直接交"],
+    "forbiddenVisible": ["充电宝", "衣物"]
+  },
+  {
+    "question": "捡到充电宝怎么办，非国标拖线板交给谁？",
+    "expectedItems": ["OPS-08"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["OPS-08/answer:3"],
+    "requiredLocalCitations": ["OPS-08/answer:3"],
+    "requiredVisible": ["充电宝不登记", "非国标拖线板"],
+    "forbiddenVisible": ["衣物", "一个月"]
+  },
+  {
+    "question": "拖线板交给谁？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true,
+    "auditClarification": true
+  },
+  {
+    "question": "我的充电宝坏了怎么回收？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "我的充电宝被偷了怎么办？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "国标拖线板坏了怎么处理？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "非国标拖线板要登记吗？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "捡到充电宝要登记吗，能不能自己拿走？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "捡到一个充电宝和一把伞怎么处理？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "非国标拖线板和国标拖线板处理方式一样吗？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "充电宝丢了找谁认领？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "回收充电宝怎么预约？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "这是国标插线板，要交给谁处理？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "充电宝和非国标拖线板怎么处理？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["请确认"],
+    "forbiddenVisible": ["拾获充电宝不登记", "直接交", "一个月后"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "宿舍拖线板起火怎么办？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["消防"],
+    "forbiddenVisible": ["不登记", "直接交"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "充电宝能带上飞机吗？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["航空携带"],
+    "forbiddenVisible": ["拾获充电宝不登记"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "校外监控坏了找谁",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["所问地点"],
+    "forbiddenVisible": ["OPS-32"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "校外商场监控坏了找谁",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["所问地点"],
+    "forbiddenVisible": ["OPS-32"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "海外校区的摄像头坏了要找谁报修",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["所问地点"],
+    "forbiddenVisible": ["OPS-32"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "校外使用AED后要报告吗？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["所问地点"],
+    "forbiddenVisible": ["登记AED使用记录"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "AED使用后要在网上报备吗？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["报告渠道"],
+    "forbiddenVisible": ["登记AED使用记录"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "AED使用后要多久内报告？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["报告渠道"],
+    "forbiddenVisible": ["登记AED使用记录"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "没有使用AED也要登记吗？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["报告渠道"],
+    "forbiddenVisible": ["登记AED使用记录"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "AED使用后要报告吗，可以在微信里面报告吗？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["报告渠道"],
+    "forbiddenVisible": ["登记AED使用记录"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "未成年访客在其他学校也要监护吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["所问学校"],
+    "forbiddenVisible": ["FAQ-136"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "未满18岁的访客去宿舍需要监护人陪同吗",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["进宿舍"],
+    "forbiddenVisible": ["FAQ-136"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "黄浦犬伤门诊今天有号吗？",
+    "expectedItems": [],
+    "expectedState": "need",
+    "requireClarification": true,
+    "requiredVisible": ["实时号源"],
+    "forbiddenVisible": ["FAQ-117"],
+    "requireNoEvidence": true
+  },
+  {
+    "question": "学校能抽电子烟吗？",
+    "expectedItems": ["FAQ-021"],
+    "expectedState": "grounded",
+    "requireTop3": true,
+    "requiredRefs": ["FAQ-021/answer:0"],
+    "requiredLocalCitations": ["FAQ-021/answer:0"],
+    "requiredVisible": ["电子烟", "指定室外吸烟点"],
+    "forbiddenVisible": []
+  }
+]
