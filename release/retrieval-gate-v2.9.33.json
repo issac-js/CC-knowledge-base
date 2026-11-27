@@ -6,6 +6,7 @@
     "requireTop3": true,
     "requiredRefs": ["OPS-08/answer:3"],
     "requiredLocalCitations": ["OPS-08/answer:3"],
+    "verifyDrawerText": true,
     "requiredVisible": ["拾获充电宝不登记", "直接交"],
     "forbiddenVisible": ["拖线板", "衣物", "一个月"]
   },
@@ -16,6 +17,7 @@
     "requireTop3": true,
     "requiredRefs": ["OPS-08/answer:3"],
     "requiredLocalCitations": ["OPS-08/answer:3"],
+    "verifyDrawerText": true,
     "requiredVisible": ["拾获充电宝不登记", "直接交"],
     "forbiddenVisible": ["拖线板", "衣物", "一个月"]
   },
@@ -26,6 +28,7 @@
     "requireTop3": true,
     "requiredRefs": ["OPS-08/answer:3"],
     "requiredLocalCitations": ["OPS-08/answer:3"],
+    "verifyDrawerText": true,
     "requiredVisible": ["拾获充电宝不登记", "直接交"],
     "forbiddenVisible": ["拖线板", "衣物", "一个月"]
   },
@@ -36,6 +39,7 @@
     "requireTop3": true,
     "requiredRefs": ["OPS-08/answer:3"],
     "requiredLocalCitations": ["OPS-08/answer:3"],
+    "verifyDrawerText": true,
     "requiredVisible": ["一个月后", "无人认领", "回收"],
     "forbiddenVisible": ["拖线板", "不登记", "衣物"]
   },
@@ -46,6 +50,7 @@
     "requireTop3": true,
     "requiredRefs": ["OPS-08/answer:3"],
     "requiredLocalCitations": ["OPS-08/answer:3"],
+    "verifyDrawerText": true,
     "requiredVisible": ["一个月后", "无人认领", "回收"],
     "forbiddenVisible": ["拖线板", "不登记", "衣物"]
   },
@@ -56,6 +61,7 @@
     "requireTop3": true,
     "requiredRefs": ["OPS-08/answer:3"],
     "requiredLocalCitations": ["OPS-08/answer:3"],
+    "verifyDrawerText": true,
     "requiredVisible": ["非国标拖线板", "直接交"],
     "forbiddenVisible": ["充电宝", "衣物"]
   },
@@ -66,6 +72,7 @@
     "requireTop3": true,
     "requiredRefs": ["OPS-08/answer:3"],
     "requiredLocalCitations": ["OPS-08/answer:3"],
+    "verifyDrawerText": true,
     "requiredVisible": ["非国标拖线板", "直接交"],
     "forbiddenVisible": ["充电宝", "衣物"]
   },
@@ -76,6 +83,7 @@
     "requireTop3": true,
     "requiredRefs": ["OPS-08/answer:3"],
     "requiredLocalCitations": ["OPS-08/answer:3"],
+    "verifyDrawerText": true,
     "requiredVisible": ["充电宝不登记", "非国标拖线板"],
     "forbiddenVisible": ["衣物", "一个月"]
   },

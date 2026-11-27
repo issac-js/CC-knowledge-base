@@ -1,6 +1,6 @@
-# WorkBuddy 交接 · v2.9.33
+# WorkBuddy 交接 · v2.9.34
 
-当前候选分支为 `fix/qa-scope-boundaries`。线上及回滚基线为 v2.9.32，正式库逐字节一致。拾获、无人认领、非国标设备及其他相邻场景按各自条件核对，保持原文定位。[发布提示词](WORKBUDDY_PROMPT.md) · [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md)
+当前候选分支为 `fix/qa-citation-source-text`。线上及回滚基线为已修正出处正文的 v2.9.33（`016b4aba93f79820`）。候选保留范围摘录，并验证点击后看到的完整正文与来源一致。授权环境使用该线上基线对应的正确题库。[发布提示词](WORKBUDDY_PROMPT.md) · [检索验收](../docs/RETRIEVAL_ACCEPTANCE.md)
 
 以下为历史记录。
 

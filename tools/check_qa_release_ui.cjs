@@ -17,6 +17,7 @@ async function main() {
   let checked = 0;
   let clicks = 0;
   let requests = 0;
+  let sourceTextChecks = 0;
   try {
     const page = await browser.newPage({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
     const errors = [];
@@ -62,7 +63,20 @@ async function main() {
           const [id, point] = reference.split('/');
           const cited = page.locator('.cited .qa-ev-btn').and(page.locator(`[data-id=${JSON.stringify(id)}][data-pt=${JSON.stringify(point)}]`));
           await cited.click();
-          await page.locator(`#sheetBody .qa-hit[data-pt=${JSON.stringify(point)}]`).waitFor();
+          const located = page.locator(`#sheetBody .qa-hit[data-pt=${JSON.stringify(point)}]`);
+          await located.waitFor();
+          if (c.verifyDrawerText) {
+            const sameText = await located.evaluate((node, { id, point }) => {
+              const source = qaParagraphs().find(passage => passage.itemId === id && passage.pointId === point);
+              if (!source) return false;
+              const copy = node.cloneNode(true);
+              copy.querySelector('.idx')?.remove();
+              const normalize = text => text.normalize('NFKC').replace(/\s+/gu, '');
+              return normalize(copy.textContent) === normalize(source.text);
+            }, { id, point });
+            assert.ok(sameText, `${label}: drawer text differs from the cited source at ${reference}`);
+            sourceTextChecks++;
+          }
           await page.keyboard.press('Escape');
           clicks++;
         }
@@ -71,7 +85,7 @@ async function main() {
     }
     assert.equal(requests, 0, 'Verified local answers and clarification paths must make no model requests');
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ checked, clicks, modelRequests: requests }));
+    console.log(JSON.stringify({ checked, clicks, sourceTextChecks, modelRequests: requests }));
   } finally {
     await browser.close();
   }
