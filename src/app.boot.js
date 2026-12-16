@@ -378,6 +378,7 @@ function bindGlobal() {
         void qaAsk(box ? box.value : '');
         break;
       }
+      case 'qaFillFollowup': { qaFillFollowup(act.dataset.question); break; }
       case 'qaCancel': { qaCancel(); break; }
       case 'qaToSearch': {
         const box2 = document.getElementById('qaQ');

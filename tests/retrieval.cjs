@@ -235,6 +235,42 @@ test('colloquial dorm fees and split visitor registration use the requested rule
   assert.equal(c.run(`decide(${JSON.stringify(combined)}).state`),'need');
 });
 
+test('dorm fee amounts follow verified source tiers and retain scope and compound-question checks', () => {
+  const c = searchApp();
+  c.run(`
+    const dorm=makeItem('FAQ-008','宿舍未带卡登记及收费规则','登记流程：宿舍岗亭核验学生身份，OA系统完成未带卡登记后方可放行。');
+    const setFee = text => { dorm.answer[1] = {text}; BANK=makeBank(dorm); };
+    setFee('收费规则（一学期统计）：前6次免费；第7至9次每次20元；9次以上每次50元并下发警告信。');
+    const decide = q => qaDecide(q, qaEvidence(q));
+  `);
+  for (const [count, charge] of [[3,'免费'],[6,'免费'],[7,'收费 20 元'],[8,'收费 20 元'],[9,'收费 20 元'],[10,'收费 50 元，并下发警告信']]) {
+    const q = '学生未带卡第'+count+'次收费多少钱';
+    const r = c.run(`decide(${JSON.stringify(q)})`);
+    assert.equal(r.state,'grounded',q);
+    assert.equal(r.localOnly,true,q);
+    assert.equal(r.citations.join(','),'FAQ-008/answer:0,FAQ-008/answer:1',q);
+    assert.ok(r.answer.startsWith('按同一学期内宿舍未带卡登记次数，第 '+count+' 次'+charge+'。'),q);
+  }
+  for (const q of ['学生未带卡登记收费规则','宿舍未带卡登记的收费规则？','宿舍未带卡的收费规则？','寝室未带卡登记的扣费标准是什么？','未带卡几次开始罚款？','学生未带卡6次以上收费多少','宿舍忘带卡第9次以上收费多少']) {
+    const r = c.run(`decide(${JSON.stringify(q)})`);
+    assert.equal(r.state,'grounded',q);
+    assert.match(r.answer,/第 7 至 9 次每次 20 元；第 10 次起每次 50 元，并下发警告信/u,q);
+  }
+  for (const q of ['忘带卡第7次收费可以用校园卡余额抵扣吗','教学楼学生没带卡第7次要收费吗','宿舍忘带卡第7次能报销吗',
+    '忘带卡第7次收费，能延期缴交吗','宿舍忘带卡第0次要收费吗','忘带卡第7次要交钱，丢卡怎么办',
+    '宿舍未带卡登记的收费规则，扣费后能退款吗？','教职工宿舍未带卡登记的收费规则是什么？']) {
+    const r = c.run(`decide(${JSON.stringify(q)})`);
+    assert.notEqual(r.state,'grounded',q);
+    assert.ok(!r.answer && !r.citations?.length,q);
+  }
+  c.run("setFee('收费规则（一学期统计）：前5次免费；第6至8次每次25元；8次以上每次55元并下发警告信。')");
+  assert.match(c.run("decide('宿舍忘带卡第9次收费多少').answer"),/^按同一学期内宿舍未带卡登记次数，第 9 次收费 55 元/u);
+  c.run("setFee('收费规则（一学期统计）：前6次免费；第7至8次每次20元；9次以上每次50元并下发警告信。')");
+  assert.equal(c.run("decide('学生未带卡第9次收费多少钱').state"),'need');
+  c.run("setFee('收费规则：前6次免费，具体以公告为准。')");
+  assert.equal(c.run("decide('学生未带卡第7次收费多少钱').state"),'need');
+});
+
 test('an exact reviewed phrasing is visible in either ordinary search direction', () => {
   const c = searchApp();
   c.run(`
@@ -862,6 +898,9 @@ test('short visitor and terrace policy queries select the relevant rules and the
     ['我想了解宿舍访客管理','SYN-D',[0,1,2,3]],
     ['能介绍一下宿舍访客管理吗','SYN-D',[0,1,2,3]],
     ['宿舍访客最晚几点走','SYN-D',[3]],
+    ['朋友在寝室待到夜里，最迟要什么时候离场','SYN-D',[3]],
+    ['访客在住宿楼的离开截止时间','SYN-D',[3]],
+    ['By what time must visitors leave the dormitory?','SYN-D',[3]],
     ['学生访客进宿舍规定','SYN-D',[0,1,2,3]],
     ['访客进宿舍规定','SYN-D',[0,1,2,3]],
     ['外露台进出规则','SYN-T',[0]],
@@ -885,6 +924,67 @@ test('short visitor and terrace policy queries select the relevant rules and the
   assert.equal(c.run("lookup('外露台进出规则').state"),'need');
 });
 
+test('colloquial AED locations require the actual locations passage and campus scope', () => {
+  const c = searchApp();
+  c.run(`
+    const aed = makeItem('SYN-AED','AED设备分布与应急操作','AED点位：教学楼大厅和宿舍楼入口。');
+    aed.answer.push({text:'AED仅可用于模拟急救流程。'});
+    BANK = makeBank(aed);
+    const lookup = q => qaDecide(q,qaEvidence(q));
+  `);
+  for (const question of ['校区里哪几个地方装有自动体外除颤器','学校和宿舍的 AED 分别在哪些点',
+    'Where are the AED units located around campus and in residence halls?']) {
+    const result = c.run(`lookup(${JSON.stringify(question)})`);
+    assert.equal(result.state,'grounded',question);
+    assert.ok(result.localOnly,question);
+    assert.match(result.answer,/教学楼大厅和宿舍楼入口/u,question);
+    assert.deepEqual(Array.from(result.citations),['SYN-AED/answer:0'],question);
+  }
+  assert.equal(c.run("lookup('隔壁医院哪几个地方装有自动体外除颤器').state"),'need');
+  assert.equal(c.run("aedLocationRule('校区里哪几个地方装有自动体外除颤器，还可以借回家吗')"),null);
+  c.run('BANK = makeBank({...aed,answer:aed.answer.slice(1)});');
+  assert.equal(c.run("lookup('校区里哪几个地方装有自动体外除颤器').state"),'need');
+});
+
+test('expired residence permits never imply school handling or payment', () => {
+  const c = searchApp();
+  c.run(`
+    BANK = makeBank(makeItem('SYN-PERMIT','居住证办理流程','居住证有效期1年，到期前完成线上续证更新。',
+      ['居住证过期未及时更新会失效，需重新走完整登记流程。']));
+    const lookup = q => qaDecide(q,qaEvidence(q));
+  `);
+  assert.equal(c.run("lookup('居住证过了截止日需要重新办理吗').citations?.[0]"),'SYN-PERMIT/special:0');
+  assert.equal(c.run("lookup('居住证还没过有效期怎么续签').citations?.[0]"),'SYN-PERMIT/answer:0');
+  for (const question of ['居住证过有效期还能续吗，学校帮代办并承担费用吗',
+    '居住证已经到期未续，学校能报销重新办理的支出吗']) {
+    const result = c.run(`lookup(${JSON.stringify(question)})`);
+    assert.equal(result.state,'need',question);
+    assert.match(result.clarify,/代办或费用承担/u,question);
+    assert.ok(!result.answer && !result.citations?.length,question);
+  }
+});
+
+test('known sources do not authorize database facts about a different scope or a live condition', () => {
+  const c = searchApp();
+  c.run(`
+    const pass = makeItem('SYN-PASS','访客预约', '普通访客使用访客系统申请。');
+    const shuttle = makeItem('SYN-BUS','宿舍班车', '班车停靠模拟校区与宿舍。');
+    BANK = makeBank(pass,shuttle);
+    const lookup = q => qaDecide(q,qaEvidence(q));
+  `);
+  for (const [question, clarify] of [
+    ['学生访客预约链接是哪一个，能用企业微信的组织账号登录吗', /企业微信/u],
+    ['今天去宿舍的校车还剩哪些座位', /实时余座/u],
+    ['朋友住在隔壁学校的宿舍，晚间访客什么时候必须离场', /所问学校/u],
+    ['寝室的访客离场时间有没有针对跨年夜的延时例外', /延时例外/u]
+  ]) {
+    const result = c.run(`lookup(${JSON.stringify(question)})`);
+    assert.equal(result.state,'need',question);
+    assert.match(result.clarify,clarify,question);
+    assert.ok(!result.answer && !result.citations?.length,question);
+  }
+});
+
 test('equipment handoff requires the stated situation and exposes only matching clauses', () => {
   const c = searchApp();
   c.run(`
@@ -897,7 +997,7 @@ test('equipment handoff requires the stated situation and exposes only matching 
     ['充电宝捡到了怎么处理？', /模拟甲/, /模拟乙|模拟丙/],
     ['请问，充电宝捡到了怎么处理，谢谢', /模拟甲/, /模拟乙|模拟丙/],
     ['我在校内捡到一个充电宝，需要登记吗？', /模拟甲/, /模拟乙|模拟丙/],
-    ['充电宝无人认领怎么办？', /一个月后.*模拟乙/, /模拟甲|模拟丙/],
+    ['充电宝无人认领怎么办？', /模拟甲.*一个月后.*模拟乙/, /模拟丙/],
     ['非国标拖线板怎么处理？', /模拟丙/, /模拟甲|模拟乙/],
     ['捡到充电宝怎么办，非国标拖线板交给谁？', /模拟甲[\s\S]*模拟丙/, /模拟乙/]
   ]) {
@@ -923,4 +1023,158 @@ test('equipment handoff requires the stated situation and exposes only matching 
   }
   c.run("BANK=makeBank({...item,answer:[{text:'资料缺少实际交接句。'}]});");
   assert.equal(c.run("answer('充电宝捡到了怎么处理？').state"),'need');
+});
+
+test('a unique title followed by a procedure request returns all steps in order', () => {
+  const c = searchApp();
+  const result = c.run(`
+    const entry = {
+      ...makeItem('SYN-1', '模拟办理事项', '模拟概况。'),
+      steps: ['准备申报材料。', '填写申请表。', '核对并提交。', '保存回执。'].map(text => ({text}))
+    };
+    BANK=makeBank(entry);
+    const answer = q => qaDecide(q,qaEvidence(q));
+    answer('模拟办理事项的完整操作步骤是什么？');
+  `);
+  assert.equal(result.state, 'grounded');
+  assert.equal(result.localOnly, true);
+  assert.deepEqual(Array.from(result.citations), [0, 1, 2, 3].map(i => 'SYN-1/steps:' + i));
+  assert.match(result.answer, /准备申报材料[\s\S]*保存回执/u);
+  c.run("BANK=makeBank({...entry,steps:[]});");
+  assert.equal(c.run("answer('模拟办理事项的完整操作步骤是什么？').state"), 'need');
+  c.run("BANK=makeBank(entry,{...entry,id:'SYN-2'});");
+  assert.equal(c.run("Boolean(searchProcedureRequest('模拟办理事项的完整操作步骤是什么？'))"), false);
+  assert.equal(c.run("Boolean(searchProcedureRequest('模拟办理事项的完整操作步骤是什么，还能代办吗？'))"), false);
+});
+
+test('procedure matching retains the longest exact title before the suffix', () => {
+  const c = searchApp();
+  c.run(`
+    const generic = {...makeItem('SYN-SYSTEM','模拟系统','入口。'),steps:[{text:'查看入口。'}]};
+    const operating = {...generic,id:'SYN-OPERATE',title:'模拟系统操作',steps:[{text:'先登录。'},{text:'选择事项。'}]};
+    BANK=makeBank(generic,operating);
+  `);
+  assert.equal(c.run("searchProcedureRequest('模拟系统操作步骤')?.doc.item.id"), 'SYN-OPERATE');
+  assert.equal(c.run("searchProcedureRequest('模拟系统的操作步骤')?.doc.item.id"), 'SYN-SYSTEM');
+  assert.equal(c.run("searchProcedureRequest('模拟系统操作步骤可以代办吗')"), null);
+  c.run("BANK=makeBank(operating);");
+  assert.equal(c.run("searchProcedureRequest('模拟系统的操作步骤')?.doc.item.id"), 'SYN-OPERATE');
+  c.run("BANK=makeBank(generic,operating,{...operating,id:'SYN-DUP'});");
+  assert.equal(c.run("searchProcedureRequest('模拟系统操作步骤')"), null);
+});
+
+test('reviewed intents require all pinned sources and leave additional conditions unanswered', () => {
+  const c = searchApp();
+  c.run(`
+    const reviewedCard = {...makeItem('SYN-PILOT', '合成办理事项', '核验原件。'),
+      steps: [{text:'提交申请。'},{text:'保存凭证。'}]};
+    BANK = makeBank(reviewedCard);
+    QA_INTENTS.rules = [{
+      itemId: 'SYN-PILOT',
+      required: [
+        {pointId:'answer:0',sourceText:'核验原件。'},
+        {pointId:'steps:0',sourceText:'提交申请。'},
+        {pointId:'steps:1',sourceText:'保存凭证。'}
+      ]
+    }];
+    QA_INTENT_QUERIES.set('假想业务怎么办', 0);
+    const reviewedDecision = question => qaDecide(question, qaEvidence(question));
+  `);
+  const grounded = c.run("reviewedDecision('请问，假想业务怎么办？')");
+  assert.equal(grounded.localOnly, true);
+  assert.match(grounded.answer, /核验原件。[\s\S]*1．提交申请。[\s\S]*2．保存凭证。/u);
+  assert.deepEqual(Array.from(grounded.citations), ['SYN-PILOT/answer:0','SYN-PILOT/steps:0','SYN-PILOT/steps:1']);
+  for (const mode of ['fwd','rev']) {
+    assert.equal(c.run(`searchRun('假想业务怎么办','${mode}')[0]?.item.id`), 'SYN-PILOT');
+  }
+  const extra = c.run("reviewedDecision('假想业务怎么办，还能代办吗？')");
+  assert.equal(extra.state, 'need');
+  assert.equal(extra.evidence.length, 0);
+  assert.equal(extra.answer, undefined);
+  c.run("BANK=makeBank({...reviewedCard, steps:[{text:'提交申请。'},{text:'取回三张凭证。'}]});");
+  const changed = c.run("reviewedDecision('假想业务怎么办')");
+  assert.equal(changed.state, 'need');
+  assert.equal(changed.evidence.length, 0);
+  assert.match(changed.clarify, /原文已更新/u);
+});
+
+test('reviewed clause templates preserve qualifiers and reject unverified additions', () => {
+  const c = searchApp();
+  c.run(`
+    BANK = makeBank(makeItem('SYN-REVIEW', '本校模拟流程', '本校已核验人员交原件。'));
+    QA_INTENTS.rules = [{itemId:'SYN-REVIEW', required:[{pointId:'answer:0', sourceText:'本校已核验人员交原件。'}]}];
+    QA_INTENT_QUERIES.set('模拟事项怎么办', 0);
+    QA_INTENTS.templates = [
+      {parts:[['本校'],['已核验'],['','现在'],['要交什么','要提交哪些材料']], destination:0},
+      {parts:[['本校'],['未核验'],['要交什么']], destination:'请先核验。'}
+    ];
+    const byQuestion = q => qaDecide(q, qaEvidence(q));
+  `);
+  const answer = c.run("byQuestion('麻烦帮我确认，本校已核验，现在要交什么？谢谢您')");
+  assert.equal(answer.state, 'grounded');
+  assert.deepEqual(Array.from(answer.citations), ['SYN-REVIEW/answer:0']);
+  assert.equal(c.run("searchRun('本校已核验要提交哪些材料','rev')[0]?.item.id"), 'SYN-REVIEW');
+  assert.equal(c.run("qaReviewedIntent('外校已核验要交什么')"), null);
+  for (const [query, expected] of [
+    ['本校已核验要交什么？可以用复印件吗？', /额外问到/u],
+    ['本校未核验要交什么？能跳过这一步吗？', /先核验/u],
+  ]) {
+    const decision = c.run(`byQuestion(${JSON.stringify(query)})`);
+    assert.equal(decision.state, 'need');
+    assert.equal(decision.evidence.length, 0);
+    assert.match(decision.clarify, expected);
+  }
+  c.run(`QA_INTENTS.templates.push({
+    parts:[['本校'],['已核验'],['要交什么']], destination:'请确认资格。'
+  });`);
+  assert.match(c.run("byQuestion('本校已核验要交什么').clarify"), /多个业务场景/u);
+});
+
+test('explicit source requests resolve current IDs and titles without answering an extra clause', () => {
+  const c = searchApp();
+  for (const input of ['查看条目 ＳＹＮ－００１ 原文', '查看校园卡补办指南的知识库原文']) {
+    const query = JSON.stringify(input);
+    assert.equal(c.run(`searchRun(${query},'rev')[0]?.item.id`), 'SYN-001');
+    assert.equal(c.run(`qaDecide(${query},qaEvidence(${query})).citations.join(',')`), 'SYN-001/answer:0');
+  }
+  for (const input of ['查看条目 SYN-999 原文', '查看校园卡补办指南的知识库原文，能不能用他人的卡？']) {
+    const query = JSON.stringify(input);
+    assert.equal(c.run(`searchRun(${query},'fwd').length`), 0);
+    assert.equal(c.run(`qaDecide(${query},qaEvidence(${query})).state`), 'need');
+  }
+});
+
+test('local phrase mapping requires the approved question, complete evidence and matching live text', () => {
+  const c=searchApp();
+  c.run(`
+    const sample=makeItem('SYN-070','示例申请','申请人需本人到场。',['周末需预约。']);
+    sample.phrasings=['示例怎么申请？','示例资料受限吗？'];
+    QA_PHRASE_PLAN[sample.id]={0:['answer:0','special:0'],1:'internal'};
+    DEFAULT_BANK=makeBank(sample);
+    BANK=structuredClone(DEFAULT_BANK);
+    const askMapped = q => qaDecide(q,qaEvidence(q));
+  `);
+  assert.equal(c.run("askMapped('请问，示例怎么申请？谢谢').citations.join(',')"), 'SYN-070/answer:0,SYN-070/special:0');
+  assert.equal(c.run("askMapped('示例怎么申请，另外能跳过预约吗？').state"),'need');
+  assert.equal(c.run("askMapped('示例资料受限吗？').evidence.length"),0);
+  c.run("BANK.items[0].special[0].text='新条款'");
+  assert.equal(c.run("askMapped('示例怎么申请？').state"),'need');
+  c.run("BANK.items[0].phrasings.reverse()");
+  assert.equal(c.run("qaMappedPhrase('示例怎么申请？')"),null);
+});
+
+test('excerpt offsets are code points and private section previews are withheld',()=>{
+  const c=searchApp();
+  c.run(`
+    const entry=makeItem('SYN-080','业务示例','🎉示例甲；示例乙');
+    entry.phrasings=['查看示例甲'];
+    entry.answer.push({label:'管理',body:'密码：合成样本',text:'管理：密码：合成样本'});
+    QA_PHRASE_PLAN[entry.id]={0:[['answer:0',1,4]]};
+    DEFAULT_BANK=makeBank(entry);
+    BANK=structuredClone(DEFAULT_BANK);
+  `);
+  assert.equal(c.run("qaMappedPhrase('查看示例甲').answer"),'示例甲');
+  assert.equal(c.run("qaEvidence('查看示例甲')[0].text"),'示例甲');
+  assert.equal(c.run("qaEvidence('业务示例的管理').length"),0);
+  assert.equal(c.run("qaDecide('业务示例的管理',[]).state"),'need');
 });

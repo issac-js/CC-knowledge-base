@@ -230,12 +230,17 @@ function normBullet(b) {
   if (!b || typeof b !== 'object') return null;
   const text = String(b.text || b.body || '').slice(0, 4000).trim();
   if (!text) return null;
-  const l = splitLabel(text);
+  const parsed = splitLabel(text);
+  const label = typeof b.label === 'string' && b.label ? b.label.slice(0, 24) : parsed.label;
+  const body = typeof b.body === 'string' && b.body ? b.body : parsed.body;
+  const displayed = label ? label + '：' + body : body;
+  const comparable = value => value.replace(/：/gu, ':').replace(/\s/gu, '');
+  // Formatted fields may come from an older copy of the paragraph.
+  const presentation = b.text && comparable(displayed) !== comparable(text) ? parsed : {label, body};
   return {
     text,
     links: asArray(b.links).filter(x => x && typeof x.u === 'string' && /^https?:\/\//.test(x.u)).slice(0, 12).map(x => ({ t: String(x.t || '').slice(0, 120), u: x.u })),
-    label: typeof b.label === 'string' && b.label ? b.label.slice(0, 24) : l.label,
-    body: typeof b.body === 'string' && b.body ? b.body : l.body,
+    ...presentation,
     keys: []
   };
 }

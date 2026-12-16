@@ -1,10 +1,10 @@
 # E118 指挥中心业务知识库
 
-线上为 **v2.9.33**，当前候选为 **v2.9.34**。候选保留线上已修正的出处正文，并核对点击后展示的原文。正式库为 168 条、1635 段、5531 道来源绑定题。[上线及检索验收](docs/RETRIEVAL_ACCEPTANCE.md) · [WorkBuddy 发布提示词](release/WORKBUDDY_PROMPT.md)
+**v2.9.55 待发布**。使用本地已核准的 v2.9.53 配套文件直接构建，无需中间版本或下载发布附件。GitHub 只提供源码、映射和复验工具。[WorkBuddy 发布步骤](release/WORKBUDDY_PROMPT.md) · [维护交接](release/CURRENT_HANDOFF.md) · [部门访问边界](release/DEPARTMENT_ACCESS.md)
 
 更新检测读取同源版本文件并比较构建号。点击更新时先保存练习状态，并在标签页内保留可导出的练习、普通检索及 AI 问答草稿副本。保存失败会留在当前页面。
 
-构建号覆盖程序、样式、模板和题库。生产发布使用本机正式库与已审侧车，配套部署同一次构建的 `index.html` 与 `version.json`。样例 ZIP 用于隔离验收。
+默认构建只有 8 条样例。正式构建必须使用受控输入，发布时只同步同次构建的 index.html 和 version.json。
 
 - [更新机制与边界](docs/SAFE_UPDATE.md)
 - [WorkBuddy发布提示词](release/WORKBUDDY_PROMPT.md) · [交接说明](release/WORKBUDDY_HANDOFF.md)

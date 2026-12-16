@@ -7,6 +7,15 @@ test('first answers immutable, corrections separate, restore retains learning',(
 test('SRS explicit rating idempotent; assisted work cannot increase recall',()=>{const c=app();c.run(`PH=sanitizeProgress({});const a=addAttempt('FAQ-001','recall','首次',{g:2,pct:90},false);rateAttempt(a.id,3);rateAttempt(a.id,4)`);assert.equal(c.run('Object.values(PH.learning.schedule)[0].reps'),1);c.run(`const b=addAttempt('FAQ-002','recall','辅助',{g:2,pct:90},true);rateAttempt(b.id,4)`);assert.equal(c.run('PH.learning.attempts[1].rating'),1)});
 test('renaming a stable item retains progress and daily history',()=>{const c=app();c.run(`saveJSON=()=>true;PH=sanitizeProgress({cards:{'FAQ-001':{a:2,c:1,title:'旧标题',t:1}},days:{'2026-01-01':{a:2,c:1}}});applyBank(DEFAULT_BANK,'test')`);assert.equal(c.run(`PH.cards['FAQ-001'].a`),2);assert.equal(c.run(`PH.days['2026-01-01'].a`),2)});
 test('topic ids and source metadata have bounded safe shapes',()=>{const c=app();assert(c.run(`validateBank({topics:[{id:'x" onmouseover="x',name:'主题'}],items:[{id:'X',question:'题',answer:[{text:'答'}]}],source:{code:'<img>'}},'test').topics.every(t=>/^[A-Za-z0-9_-]{1,32}$/.test(t.id))`))});
+test('formatted paragraphs preserve the cited text when the stored body repeats a label or is stale', () => {
+  const c = app();
+  const full = '{text:"通行规则：全天上锁。",label:"",body:"通行规则：全天上锁。"}';
+  const stale = '{text:"验证规则：须出示新证件。",label:"旧规则",body:"只需出示旧证件。"}';
+  assert.equal(c.run(`normBullet(${full}).label`), '通行规则');
+  assert.equal(c.run(`normBullet(${full}).body`), '全天上锁。');
+  assert.equal(c.run(`normBullet(${stale}).body`), '须出示新证件。');
+  assert.equal(c.run(`normBullet(normBullet(${full})).text`), '通行规则：全天上锁。');
+});
 test('handbook import preserves adjacent FAQ and OPS entries and their references',()=>{
   const c=app();
   const body=[
@@ -343,4 +352,16 @@ test('reloaded quick practice retains the topic and type of its round',()=>{
   `);
   assert.equal(c.run('restored.topic'),c.run('first.topic'));
   assert.equal(c.run('restored.kind'),c.run('first.kind'));
+});
+
+test('QA highlights rule headings, conditions, actions and key figures', () => {
+  const c = app();
+  const answer = '登记流程：须核验学生身份，完成未带卡登记后方可放行。\n收费规则（每学期独立统计）：前 6 次免费；第 10 次每次 50 元并下发警告信。23:00。';
+  const html = c.run('qaRich(' + JSON.stringify(answer) + ', [])');
+  for (const heading of ['登记流程', '收费规则']) assert(html.includes('<b class="qa-hl">' + heading + '</b>'));
+  for (const key of ['核验学生身份', '完成未带卡登记', '方可放行', '每学期独立统计', '免费', '下发警告信'])
+    assert(html.includes('<b class="qa-key">' + key + '</b>'));
+  for (const value of ['6 次', '10 次', '50 元', '23:00'])
+    assert(html.includes('<b class="qa-num">' + value + '</b>'));
+  assert.equal(html.replace(/<\/?b(?: class="[^"]+")?>/g, ''), answer);
 });

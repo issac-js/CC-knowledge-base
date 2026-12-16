@@ -150,6 +150,7 @@ let qaIndex = null;
 function qaParagraphs() {
   if (qaIndex?.bank === BANK) return qaIndex.paragraphs;
   const paragraphs = [];
+  const sections = new Map();
   for (const item of BANK.items) {
     const terms = new Set([...(item.keywords || []), ...(item.phrasings || [])].map(x => String(x).toLowerCase()));
     for (const sec of ['answer', 'steps', 'special']) {
@@ -158,11 +159,26 @@ function qaParagraphs() {
         if (!text) return;
         paragraphs.push({ itemId: item.id, title: item.title, pointId: `${sec}:${i}`, sec, text,
           matchText: norm(text), matchTitle: norm(item.title), body: String(b.body || text).toLowerCase(), terms });
+        if (sec === 'answer' && b.label && b.body) {
+          const key = searchPhraseKey(item.title + '的' + b.label);
+          if (!sections.has(key)) sections.set(key, []);
+          sections.get(key).push(paragraphs.at(-1));
+        }
       });
     }
   }
-  qaIndex = { bank: BANK, paragraphs };
+  qaIndex = { bank: BANK, paragraphs, sections };
   return paragraphs;
+}
+
+// A fully qualified heading requests the original section, including every
+// paragraph under the same heading. Never infer permission from a partial match.
+function qaSectionSources(question) {
+  if (!question.includes('的')) return null;
+  qaParagraphs();
+  const matches = qaIndex.sections.get(searchPhraseKey(question));
+  if (!matches || matches.some(p => p.itemId !== matches[0].itemId)) return null;
+  return matches.map(p => ({ ...p, score: 100, strong: true }));
 }
 
 function qaEvidenceKey(e) { return `${e.itemId}/${e.pointId}`; }
@@ -359,6 +375,18 @@ const QA_FACT_CHECKS = [
     supports: /(?:申请|开具|领取|下载).{0,12}电子发票|电子发票.{0,12}(?:申请|开具|下载)/u },
   { asks: /教学楼.*(?:没带|未带|忘带).*(?:登记|缴费|收费)|(?:没带|未带|忘带).*教学楼.*(?:缴费|收费)/u,
     supports: /教学楼.{0,28}(?:未带|没带|忘带).{0,24}(?:缴费|收费)|(?:未带|没带|忘带).{0,24}教学楼.{0,24}(?:缴费|收费)/u },
+  { asks: /(?:补办|补卡).*(?:公交卡|交通卡).*(?:抵扣|抵掉|抵消|抵费)|(?:公交卡|交通卡).*(?:抵扣|抵掉|抵消|抵费).*(?:补办|补卡)/u,
+    supports: /(?:公交卡|交通卡).{0,24}(?:抵扣|抵用|抵费)|(?:抵扣|抵用|抵费).{0,24}(?:公交卡|交通卡)/u },
+  { asks: /(?=.*(?:校园卡|补卡))(?=.*(?:周[六日末]|星期[六日天]|礼拜[六日天]|节假日))(?=.*(?:制好|做好|拿到|拿卡|领卡|领取|出卡|当天|当日))/u,
+    supports: /(?:周[六日末]|星期[六日天]|礼拜[六日天]|节假日).{0,24}(?:制卡|领(?:取|卡)|取卡)|(?:制卡|领(?:取|卡)|取卡).{0,24}(?:周[六日末]|星期[六日天]|礼拜[六日天]|节假日)/u },
+  { asks: /(?=.*(?:校园卡|补卡))(?=.*(?:室友|他人|别人|同学)的.{0,12}(?:账号|账户))(?=.*(?:申请|补办|补卡))/u,
+    supports: /(?:他人|非本人|他本人|本人).{0,15}(?:账号|账户).{0,24}(?:申请|补办|补卡)/u },
+  { asks: /(?=.*外露台)(?=.*(?:访客|来客))(?=.*(?:长期|常驻|日常))(?=.*(?:通行|权限|门禁))/u,
+    supports: /(?=.*(?:访客|来客))(?=.*(?:长期|常驻|日常))(?=.*(?:通行|权限|门禁))/u },
+  { asks: /(?=.*停车证)(?=.*(?:邮寄|快递|寄到|寄给))/u,
+    supports: /(?:邮寄|快递|寄到|寄给)/u },
+  { asks: /(?=.*(?:宿舍|寝室))(?=.*(?:访客|来客))(?=.*(?:电子签章|电子盖章|电子印章))/u,
+    supports: /电子签章|电子盖章|电子印章/u },
   { asks: /校友(?=.*(?:家属|亲友))(?=.*(?:多少|几个|几位|几名|最多))/u,
     supports: /校友.{0,28}(?:限|可带|最多|不超过).{0,16}(?:家属|亲友)/u }
 ];
@@ -665,6 +693,47 @@ function qaExactTitleSources(owner) {
   return primary.slice(0, QA_CFG.maxEvidence).map(p => ({ ...p, score: 100, strong: true }));
 }
 
+// Safety-sensitive instructions require all reviewed sections, in source order.
+const AED_REQUIRED_SECTIONS = [
+  ['answer', /使用场景.{0,32}心脏骤停.{0,18}无反应.{0,12}无正常呼吸/u],
+  ['steps', /环境安全.{0,38}无意识.{0,12}无正常呼吸/u],
+  ['steps', /AED.{0,16}开机.{0,22}语音/iu],
+  ['steps', /粘贴电极片.{0,23}(?:分析|判断)/u],
+  ['steps', /提示电击.{0,28}无人接触.{0,30}心肺复苏/u],
+  ['steps', /急救结束.{0,35}登记AED使用记录/iu],
+  ['special', /正常呼吸.{0,28}禁止使用AED/iu],
+  ['special', /潮湿.{0,45}干燥.{0,20}触电/u]
+];
+
+function qaProcedureSources(procedure) {
+  const item = procedure.doc?.item;
+  if (!item) return [];
+  const passages = qaParagraphs().filter(p => p.itemId === item.id);
+  const steps = passages.filter(p => p.sec === 'steps');
+  if (!procedure.aed) return steps;
+  const required = AED_REQUIRED_SECTIONS.map(([section, matches]) =>
+    passages.find(p => p.sec === section && matches.test(p.text)));
+  if (required.some(p => !p)) return [];
+  const positions = required.filter(p => p.sec === 'steps').map(p => steps.indexOf(p));
+  if (positions.some((position, index) => index > 0 && position <= positions[index - 1])) return [];
+  return [required[0], ...steps, ...passages.filter(p => p.sec === 'special')];
+}
+
+function qaProcedureResult(procedure, evidence) {
+  if (!evidence.length) {
+    return {state: 'need', evidence, clarify: procedure.aed
+      ? '知识库缺少完整的 AED 操作依据。如遇现场急症，请立即拨打 120，听从急救调度员和设备语音指引。'
+      : '这个条目暂未列出可核对的操作步骤。可输入条目标题查看现有内容。'};
+  }
+  const steps = evidence.filter(p => p.sec === 'steps').map((p, i) => (i + 1) + '．' + p.text);
+  if (!procedure.aed) return qaExcerpt(evidence, ['**知识库原文步骤**', ...steps].join('\n'));
+  return qaExcerpt(evidence, [
+    '如遇现场急症，立即拨打 120，听从急救调度员和设备语音指引。',
+    evidence[0].text, '**操作步骤**', ...steps, '**注意事项**',
+    ...evidence.filter(p => p.sec === 'special').map(p => p.text)
+  ].join('\n'));
+}
+
 function qaExcerpt(evidence, answer = evidence.map(p => p.text).join('\n')) {
   return { state: 'grounded', evidence, localOnly: true, answer, citations: evidence.map(qaEvidenceKey) };
 }
@@ -696,9 +765,46 @@ function qaPhoneSources(query) {
 }
 
 function qaUnverifiedQualifier(question) {
+  if (/aed|除颤(?:仪|器)/iu.test(question) && /使用|怎么用|操作|电击/u.test(question)
+    && (/婴儿|婴幼儿|儿童|起搏器|清醒|正常呼吸|跳过.{0,8}分析/u.test(question)
+      || (/校外|外校/u.test(question) && !/报告|上报|登记|报备/u.test(question)))) {
+    return '这类具体情况需要由急救调度员核对。知识库不能据此确认可以电击。如遇现场急症，请立即拨打 120，并遵从设备语音指引。';
+  }
+  if (searchReviewedEnglishWithExtra(question)) {
+    return '资料可以核对其中一项，请把附加条件分开提问。';
+  }
+  if (/(?:校园卡|学生卡).{0,8}(?:补办|补卡)|补办.{0,8}(?:校园卡|学生卡)/u.test(question)
+    && /(?:证件|材料).{0,5}(?:核对|核验|审核)/u.test(question)
+    && /多久|几天|多长时间|几个工作日/u.test(question)) {
+    return '资料中的制卡时效无法用来确认补卡材料核验要多久。';
+  }
   const mailbox = /(?:非学校|非校园|校外|个人|私人|任意|外部).{0,4}(?:邮箱|邮件)|non[- ]?(?:school|university) (?:email|mail)|personal (?:email|mail)/iu;
   if (mailbox.test(question) && /登录|注册|认证|提交|上传|login|sign in/iu.test(question)) {
     return '资料里有相关业务入口，但还无法确认你问的邮箱能否用于登录或提交。';
+  }
+  if (/访客.{0,12}(?:预约|登记)|(?:预约|登记).{0,12}访客/u.test(question) &&
+      /企业微信/u.test(question) && /登录|注册|认证/u.test(question)) {
+    return '现有资料未说明访客系统是否支持用企业微信账号登录。';
+  }
+  if (/监控|摄像头|摄像机/u.test(question) && /实时|当前|现在|此刻|今天.{0,8}时点/u.test(question) &&
+      /在线|离线|掉线|运行状态/u.test(question)) {
+    return '知识库无法核对监控设备的实时状态。';
+  }
+  if (/校外.{0,8}小区|非校内.{0,8}小区|其他小区|外部小区/u.test(question) &&
+      /访客|来客|门禁/u.test(question)) {
+    return '资料里的访客与门禁规则适用于所列校园场所，无法核对该小区的安排。';
+  }
+  if (/宿舍|寝室|住宿楼/u.test(question) && /访客|客人|来客/u.test(question)
+    && /(?:借|借用|刷).{0,8}(?:住户|别人|他人|室友)的?(?:校园卡|门禁卡|卡)/u.test(question)) {
+    return '宿舍访客陪同条款无法用来确认能否借用他人的卡。';
+  }
+  const dormDeparture = /宿舍|寝室|住宿楼/u.test(question) && /访客|来客|朋友|做客/u.test(question) &&
+    /走|结束时间|离开|离场/u.test(question);
+  if (dormDeparture && /外校|非本校|(?:隔壁|别的|其他|另一所)学校/u.test(question)) {
+    return '资料中的访客离场时间适用于本校宿舍。请查所问学校的宿舍访客规定。';
+  }
+  if (dormDeparture && /跨年夜|节假日|春节|寒暑假|假期|周末/u.test(question) && /例外|延时|延长|延期|延迟/u.test(question)) {
+    return '资料列出了宿舍访客的常规离场时间，但未说明所问日期是否有延时例外。';
   }
   const photo = /照片|相片|图片|图像/u;
   const sharedComputer = /(?:公共|公用|共享|共用)(?:的)?(?:电脑|计算机)/u;
@@ -706,15 +812,228 @@ function qaUnverifiedQualifier(question) {
   if (sharedComputer.test(question) && photo.test(question) && photoFileAction.test(question)) {
     return '资料里没有说明能否在公共电脑上保存这些照片，或使用那里已有的照片。';
   }
-  if (/班车|接驳车|校车/u.test(question) && /实时.{0,12}(?:座|余位)|空座|余位|剩余座位|还(?:有|能).{0,8}(?:座|坐)|满(?:员|座|了)(?:吗|么|没有|没)?$/u.test(question)) {
+  if (/班车|接驳车|校车/u.test(question) && /实时.{0,12}(?:座|余位)|空座|余位|剩余座位|还(?:有|能|剩).{0,8}(?:座|坐)|满(?:员|座|了)(?:吗|么|没有|没)?$/u.test(question)) {
     return '知识库无法核对实时余座。请查当前班车服务信息。';
   }
   return '';
 }
 
 
+const QA_INTENTS = /*PRIVATE_QA_INTENTS*/{};
+
+function qaReviewedTemplateMatches(key, parts) {
+  // Keep each possible offset once. A template must consume the whole question.
+  let offsets = new Set([0]);
+  for (const alternatives of parts) {
+    const next = new Set();
+    for (const offset of offsets) {
+      for (const text of alternatives) {
+        if (key.startsWith(text, offset)) next.add(offset + text.length);
+      }
+    }
+    if (!next.size) return false;
+    offsets = next;
+  }
+  return offsets.has(key.length);
+}
+
+function qaReviewedDestination(question) {
+  const key = searchPhraseKey(question);
+  const exact = QA_INTENT_QUERIES.get(key);
+  if (exact !== undefined || !QA_INTENTS.templates?.length || key.length > 180) return exact;
+  // Remove courtesy words only at the edges. Keep place, timing and actor modifiers.
+  const plain = key
+    .replace(/^(?:(?:麻烦(?:请)?(?:帮我)?|能帮我|请帮我)(?:确认|核对|查|问)(?:一下|下)?)/u, '')
+    .replace(/谢谢您$/u, '');
+  if (plain !== key && QA_INTENT_QUERIES.has(plain)) return QA_INTENT_QUERIES.get(plain);
+  let match;
+  for (const {parts, destination} of QA_INTENTS.templates) {
+    if (!qaReviewedTemplateMatches(plain, parts)) continue;
+    if (match !== undefined && match !== destination) return '这句话对应多个业务场景，请补充适用对象或要查的事项。';
+    match = destination;
+  }
+  return match;
+}
+
+function qaReviewedIntent(question) {
+  if (!QA_INTENT_QUERIES.size) return null;
+  const match = qaReviewedDestination(question);
+  if (typeof match === 'string') return {clarify: match};
+  if (match !== undefined) return {rule: QA_INTENTS.rules[match]};
+  const raw = String(question);
+  for (const separator of raw.matchAll(/[，,；;。？！?!\n]|另外|顺便问|同时想问|还(?=能|可|要|想)|以及/gu)) {
+    const extra = raw.slice(separator.index + separator[0].length).trim();
+    if (!extra) continue;
+    const first = qaReviewedDestination(raw.slice(0, separator.index));
+    if (typeof first === 'string') return {clarify: first};
+    if (first !== undefined) return {clarify: '已有资料可以核对前一项。请把额外问到的条件单独提问。'};
+  }
+  // Quotas depend on who books and where. An unrecognised modifier cannot
+  // be answered from the default daily limit, even if it ranks first.
+  const key = searchPhraseKey(raw);
+  if (/访客/u.test(key) && /限额|名额|限量|配额|额度|人数上限|人数限制|数量上限|数量限制|人数限额|预约上限|访客上限|还能约|还能预约|还剩.{0,5}单|还可预约/u.test(key)) {
+    if (/还剩|剩余|还有|余量|余下|用完|剩多少|剩几|实时|还能约|还能预约|还可预约/u.test(key)) {
+      return {clarify: '知识库只列出常规预约限额。剩余名额请在访客预约系统中核对。'};
+    }
+    if (/宿舍|寝室|璟耀/u.test(key)) {
+      return {clarify: '请说明来访人是校外访客、本校其他楼住户还是同楼住户，以及是白天短访还是夜间来访。'};
+    }
+    if (!groupVisitSplitRule(raw)) {
+      return {clarify: '现有访客限额依据无法确认所问的附加条件。请说明预约人身份、地点和具体限制。'};
+    }
+  }
+  return null;
+}
+
+const QA_INTENT_QUERIES = new Map();
+for (const {forms, destination} of QA_INTENTS.batches ?? []) {
+  for (const form of forms) {
+    const variants = form.reduce((prefixes, part) =>
+      prefixes.flatMap(prefix => part.map(word => prefix + word)), ['']);
+    for (const phrase of variants) QA_INTENT_QUERIES.set(searchPhraseKey(phrase), destination);
+  }
+}
+
+function qaReviewedSources(rule) {
+  const entry = qaParagraphs().filter(p => p.itemId === rule.itemId);
+  const sources = rule.required.map(ref =>
+    entry.find(p => p.pointId === ref.pointId && p.text === ref.sourceText));
+  return sources.every(Boolean) ? sources.map(p => ({...p, score: 100, strong: true})) : [];
+}
+
+function qaReviewedAnswer(match) {
+  if (match.clarify) return {state: 'need', evidence: [], clarify: match.clarify};
+  const sources = qaReviewedSources(match.rule);
+  if (!sources.length) {
+    return {state: 'need', evidence: [], clarify: '这条规则的原文已更新或缺少必要段落，请核对原文。'};
+  }
+  let step = 0;
+  const answer = match.rule.required.map((ref, index) => {
+    const text = ref.quote ?? sources[index].text;
+    if (sources[index].sec !== 'steps') return text;
+    step++;
+    return step + '．' + text;
+  }).join('\n');
+  return qaExcerpt(sources, answer);
+}
+
+// The order and text of this plan are bound to the verified embedded bank.
+// An imported bank must never inherit these mappings merely by reusing IDs.
+const QA_PHRASE_PLAN = /*PRIVATE_QA_PHRASE_PLAN*/{};
+const QA_SCOPE_PROMPTS = {
+  loss: '资料要求丢卡后立即挂失，未列出不报失的具体处罚。请尽快通过校园卡服务渠道办理挂失。',
+  device: '现有条款列出录像使用要求，未说明能否移动摄像设备。请向设备管理部门核实。',
+  internal: '这项内容涉及内部系统或受限信息。请通过部门授权渠道向系统负责人核实。',
+  private: '该值班联系方式不对外提供。请使用对外服务渠道。',
+  place: '请确认是前滩校园还是璟耀宿舍，两处登记要求不同。',
+  insurance: '请说明使用哪种保险，以及是日常门诊还是紧急就医。紧急情况请立即呼叫当地急救服务。',
+  emergency: '紧急情况请立即拨打 120。资料未列出完整的调度问答流程，请遵循接线员指示。',
+  proof: '请说明需要的是无犯罪记录证明还是其他背景调查材料。',
+  scene: '请说明发生了什么、所在地点及是否有人受伤。遇到紧急危险请先联系紧急救援。',
+  detail: '资料未列出这项操作的具体步骤，请向对应业务负责人核实。',
+  missing: '现有资料没有可核对的培训材料地址，请向培训负责人核实。',
+  role: '请说明是本人取卡还是工作人员存卡。',
+  card: '请说明是本人丢失校园卡，还是捡到了别人的卡。',
+  lost: '请说明捡到的物品种类。校园卡、充电宝和一般失物的处理要求不同。',
+  system: '请说明系统名称和要完成的操作，请勿提供账号密码。',
+  printer: '请说明是业务报表打印不全，还是其他打印故障。',
+  facility: '请说明报修事项。现有条款没有完整的工单填报步骤。',
+  education: '请说明需要填写学历的业务或表单名称。',
+  duty: '请说明要联系的业务，例如宿舍、活动或校园卡。',
+  login: '请说明登录方式和报错内容，请勿提供个人凭据。',
+  hukou: '请确认是新生户口迁入、毕业迁出，还是毕业后在沪落户。',
+  id: '请说明是集体户口迁入后换证，还是其他身份证业务。',
+  photo: '现有资料未明确照片尺寸、格式等细则，请以制卡上传页面要求为准。',
+  report: '资料未列出完整的个案处理流程。请通过学校正式支持渠道咨询，无需在这里提供个案信息。',
+  safety: '如有现实危险，请先撤离到安全地点并求助。请说明需要核对哪类应急支持。',
+  front: '请说明需要联系哪一处前台或岗亭。',
+  police: '请说明地点和事项，例如校区治安、宿舍治安或户籍办理。紧急情况请立即报警。',
+  contact: '请通过部门授权通讯录核对具体联系人及可公开的号码。',
+  definition: '资料列出了拾得后的返还义务，未给出独立的法律定义。',
+  noise: '请说明噪声来源、地点和时段。资料没有给出统一分贝阈值。',
+  training: '请说明是哪项业务的培训。',
+  parking: '请说明停车场名称及停车时长。',
+  post: '请说明要联系的校门或楼栋。',
+  office: '请说明要找的办公地点或具体业务，现有条目不足以确认。',
+  hotline: '请说明需要校园安全、医疗还是心理支持热线。',
+  admission: '请说明是本科招生、研究生招生还是参观接待。',
+  hr: '请说明人事业务类型，现有条目没有统一的对外咨询电话。',
+  dept: '请先确认所属部门，并通过内部值班渠道核对通讯安排。',
+  identity: '请确认邀请人的身份以及是亲友个人来访还是有组织的团体参观。'
+};
+
+function qaPhraseKey(text) {
+  return String(text).normalize('NFKC').toLowerCase().trim()
+    .replace(/^(?:你好[, ]*|请问[, ]*|麻烦问一下[, ]*)+/u, '')
+    .replace(/[?。!\s]*(?:谢谢您?)?[?。!\s]*$/u, '').replace(/\s+/gu, '');
+}
+let qaPhraseCache;
+function qaMappedPhrase(question) {
+  if (!DEFAULT_BANK) return null;
+  if (qaPhraseCache?.bank !== BANK) {
+    const entries = new Map();
+    for (const item of DEFAULT_BANK.items) {
+      for (const [i, spec] of Object.entries(QA_PHRASE_PLAN[item.id] || {})) {
+        const key = qaPhraseKey(item.phrasings[i]);
+        if (entries.has(key)) throw new Error('审核问法归属重复');
+        entries.set(key, {item, spec, i});
+      }
+    }
+    qaPhraseCache = {bank: BANK, entries};
+  }
+  const key = qaPhraseKey(question);
+  const row = qaPhraseCache.entries.get(key);
+  if (!row) {
+    // Extra qualifiers must not turn a fixed question into blanket approval.
+    const part = key.split(/[,;。?!]|另外|顺便问|同时想问|以及/u, 1)[0];
+    if (part !== key && qaPhraseCache.entries.has(part)) {
+      return {state:'need', localOnly:true, evidence:[], clarify:'资料只支持核对原问题。请把附加条件单独提问。'};
+    }
+    return null;
+  }
+  const {item, spec, i} = row;
+  const active = itemById(item.id);
+  if (active?.title !== item.title || active.phrasings?.[i] !== item.phrasings[i]) return null;
+  const need = clarify => ({state:'need', evidence:[], clarify, localOnly:true,
+    referral: ['internal','private','contact'].includes(spec)});
+  if (typeof spec === 'string') return need(QA_SCOPE_PROMPTS[spec] || '请补充适用条件。');
+  const sources = [], lines = [];
+  let step = 0;
+  for (const target of spec) {
+    const [pointId, start, end] = Array.isArray(target) ? target : [target];
+    const [sec, idx] = pointId.split(':');
+    const text = item[sec]?.[idx]?.text?.trim();
+    const source = qaParagraphs().find(p => p.itemId === item.id && p.pointId === pointId);
+    if (!text || active[sec]?.[idx]?.text?.trim() !== text || source?.text !== text) return need('必要出处缺失或已变更，请核对原文。');
+    const quote = start === undefined ? text : Array.from(text).slice(start, end).join('');
+    if (!quote) return need('原文摘录不完整，请核对出处。');
+    sources.push(start === undefined ? {...source, score:100, strong:true} : qaEvidenceFragment(source, quote));
+    lines.push(sec === 'steps' ? (++step) + '．' + quote : quote);
+  }
+  return qaExcerpt(sources, lines.join('\n'));
+}
+
+function qaRestrictedSection(sources) {
+  return sources.some(p => /密码[：:]|用户名[：:]|授权码|\bPIN\s*\d|不对外|不可提供|(?:\d+\.){3}\d+|仅限DPS|工作人员[：:]/iu.test(p.text));
+}
+
 function qaEvidence(question, rewrittenTerms = []) {
+  const handbook = qaHandbookDecision(question);
+  if (handbook) return handbook.evidence;
+  const section = qaSectionSources(question);
+  if (section) return qaRestrictedSection(section) ? [] : section;
+  const mapped = qaMappedPhrase(question);
+  if (mapped) return mapped.evidence;
+  const original = searchSourceRequest(question);
+  if (original) {
+    const passage = original.doc && qaParagraphs().find(p => p.itemId === original.doc.item.id && p.pointId === 'answer:0');
+    return passage ? [{...passage, score: 100, strong: true}] : [];
+  }
+  const reviewed = qaReviewedIntent(question);
+  if (reviewed) return reviewed.rule ? qaReviewedSources(reviewed.rule) : [];
   const normalized = searchQueryText(question);
+  const procedure = searchProcedureRequest(normalized);
+  if (procedure) return qaProcedureSources(procedure);
   const owner = searchTitleOwner(normalized);
   const overview = owner && searchFocusedRule(owner.item.title);
   const direct = qaPhoneSources(normalized) ?? (overview?.overview ? null : qaExactTitleSources(owner));
@@ -1113,10 +1432,59 @@ function qaShortQueryBoost(q, evidence, focused) {
   return null;
 }
 
+function qaDroneLayeredAnswer(q) {
+  if (!/无人机|无人驾驶航空器|航拍/u.test(q)) return null;
+  if (/罚款|处罚|罚(?:多少|钱|金)|法律责任|黑飞|未实名|(?:怎么|如何).{0,5}(?:申请|报备|登记)|流程|步骤|电话/u.test(q)) return null;
+  if (!/前滩|校园|校区|学校|校内/u.test(q) || /公园|其他学校|校外/u.test(q)) return null;
+  if (!/(?:能不能|可不可以|能否|可否|可以|能|可|飞吗|行不行|审批|申请|规定|规则|无人机)/u.test(q)) return null;
+  const paragraphs = qaParagraphs();
+  const core = paragraphs.find(p => p.itemId === 'FAQ-032' && p.pointId === 'answer:0');
+  const penalty = paragraphs.find(p => p.itemId === 'FAQ-032' && p.pointId === 'answer:4');
+  const registration = paragraphs.find(p => p.itemId === 'OPS-11' && p.pointId === 'answer:1');
+  if (!core || !penalty || !registration) return null;
+  const evidence = [core, penalty, registration];
+  const coreText = core.text
+    .replace('属于管制空域', '**属于管制空域**')
+    .replace('必须在UOM民用无人机综合管理平台提交审批，完成起飞、降落三段报备闭环',
+      '**必须在UOM民用无人机综合管理平台提交审批，完成起飞、降落三段报备闭环**');
+  const registrationText = registration.text.replace(
+    '必须在民用无人驾驶航空器综合管理平台及随申办无人机平台实名登记，并将二维码贴于机身',
+    '**必须在民用无人驾驶航空器综合管理平台及随申办无人机平台实名登记，并将二维码贴于机身**');
+  const penaltyText = penalty.text
+    .replace('可处200元以下罚款', '**可处200元以下罚款**')
+    .replace('2026年1月1日起施行', '**2026年1月1日起施行**');
+  const answer = '结论：**未经审批，不能直接飞。**\n' + coreText
+    + '\n\n相关要求（另行核对）：\n' + registrationText + '\n' + penaltyText;
+  return { state: 'grounded', evidence, localOnly: true, answer, citations: evidence.map(qaEvidenceKey) };
+}
+
 function qaDecide(q, evidence) {
+  const handbook = qaHandbookDecision(q);
+  if (handbook) return handbook;
+  const section = qaSectionSources(q);
+  if (section) {
+    if (qaRestrictedSection(section)) return {state:'need', evidence:[], clarify:QA_SCOPE_PROMPTS.internal};
+    return qaExcerpt(section, [section[0].title + ' · 原文摘录', ...section.map(p => p.text)].join('\n'));
+  }
+  const mapped = qaMappedPhrase(q);
+  if (mapped) return mapped;
+  const original = searchSourceRequest(q);
+  if (original) {
+    if (original.extra) {
+      return {state: 'need', evidence: [], clarify: '可先查看条目原文。请把附加问题单独提问。'};
+    }
+    if (!original.doc || evidence[0]?.itemId !== original.doc.item.id || evidence[0].pointId !== 'answer:0') {
+      return {state: 'need', evidence: [], clarify: '请核对当前题库里的完整条目编号或标题。'};
+    }
+    return qaExcerpt(evidence, '以下是该条目的首段摘录。点击出处查看完整原文。\n' + evidence[0].text);
+  }
+  const reviewed = qaReviewedIntent(q);
   q = searchQueryText(q);
   const unsupported = qaUnverifiedQualifier(q);
   if (unsupported) return { state: 'need', evidence, clarify: unsupported };
+  if (reviewed) return qaReviewedAnswer(reviewed);
+  const procedure = searchProcedureRequest(q);
+  if (procedure) return qaProcedureResult(procedure, qaProcedureSources(procedure));
   if (searchPhoneKey(q)) return evidence.length
     ? qaExcerpt(evidence) : { state: 'none', evidence: [] };
   const owner = searchTitleOwner(q);
@@ -1150,6 +1518,11 @@ function qaDecide(q, evidence) {
   if (qaMissingQueryClause(q, evidence, focused)) return { state: 'need', evidence, clarify: '找到了相关资料，但还有条件缺少对应依据。请把那个条件单独提问，或打开原文核对。' };
   const clarify = qaMissingFact(q, evidence);
   if (clarify) return { state: 'need', evidence, clarify };
+  if (focused?.verifiedAnswer && required?.length) {
+    const sources = [...new Set(required)];
+    const answer = focused.verifiedAnswer(sources);
+    return answer ? qaExcerpt(sources, answer) : { state: 'need', evidence, clarify: focused.requiredMissing || focused.missing };
+  }
   // 已核对的调阅原文步骤不依赖段落覆盖率。
   const boost = qaShortQueryBoost(q, evidence, focused);
   if (boost) {
@@ -1162,6 +1535,8 @@ function qaDecide(q, evidence) {
   if (!top.strong || top.score < 3.2 || !qaMatchesRequestedFact(q, evidence.filter(e => !e.supporting))) {
     return { state: 'need', evidence, ask: QA_CONDITION.test(q) };
   }
+  const layeredDrone = qaDroneLayeredAnswer(q);
+  if (layeredDrone) return layeredDrone;
   if (focused?.excerpt) {
     const sources = [...new Set(required || [top])];
     const excerpts = focused.excerptFormat ? sources.map(source => qaEvidenceFragment(source, focused.excerptFormat(source.text))) : sources;
@@ -1259,6 +1634,14 @@ function qaReset() {
 
 function qaRenderResult() {
   if (QA.tab === 'qa' && currentView() === 'search') render();
+}
+
+function qaFillFollowup(question) {
+  const input = document.getElementById('qaQ');
+  if (!input || !question || QA.running) return;
+  QA.draft = input.value = question;
+  input.focus();
+  input.setSelectionRange(question.length, question.length);
 }
 
 async function qaAsk(q) {
@@ -1420,7 +1803,7 @@ function qaPanelHTML() {
       ${needLogin ? '<p class="tiny muted" style="margin-top:8px">当前未登录，提问前请先在「数据」页登录。</p>' : ''}
     </div>
     ${QA.error ? `<p class="qa-err small">${esc(QA.error)}</p>` : ''}
-    ${r ? qaResultHTML(r) : ''}
+    ${r ? qaResultHTML(r, QA.q) : ''}
     <details class="qa-api qa-api-bottom">
       <summary>连接与授权 <span class="tiny muted">· ${esc(qaChannelText())}</span></summary>
       <div class="qa-api-body">
@@ -1442,20 +1825,46 @@ function qaPanelHTML() {
   </section>`;
 }
 
-function qaRich(text) {
-  const NUM = /(\d{1,4}(?:[:：]\d{2})?(?:\s*[–\-~至]\s*\d{1,4}(?:[:：]\d{2})?)?\s*(?:元|单|名|天|小时|分钟|米|个|次|处|层|周|个月|年))/g;
-  const KEY = /(必须|不得|严禁|禁止|仅限|不超过|最多|至少|除外|需先|须先)/g;
-  const mark = frag => frag
-    .replace(NUM, m => '<b class="qa-num">' + m + '</b>')
-    .replace(KEY, m => '<b class="qa-key">' + m + '</b>');
-  let h = esc(String(text || ''));
-  /* 1) **粗体** → qa-hl；2) 仅在非 qa-hl 片段里高亮数字与关键词，避免嵌套 */
-  h = h.replace(/\*\*([^*\n]{1,60})\*\*/g, '<b class="qa-hl">$1</b>');
-  h = h.split(/(<b class="qa-hl">[\s\S]*?<\/b>)/).map(seg => {
-    if (seg.indexOf('<b class="qa-hl">') === 0) return seg;
-    return mark(seg);
-  }).join('');
-  return h;
+function qaRich(text, evidence) {
+  const escapeRe = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const NUM = String.raw`\d{1,2}[:：]\d{2}|\d{1,4}(?:\s*[–\-~至]\s*\d{1,4})?\s*(?:元|单|名|个?工作日|天|小时|分钟|米|个|次|处|层|周|个月|年)`;
+  const KEY = String.raw`(?:核验(?:学生|访客|本人)?身份|(?:完成)?未带卡登记|每学期独立统计|下发警告信|方可放行|全程陪同|免费|必须|不得|严禁|禁止|仅限|不超过|最多|至少|除外|需先|须先)`;
+  const labels = new Set(['登记流程', '收费规则']);
+  const GENERIC = new Set(['无人机', '无人驾驶航空器', '校园', '学校', '学生', '老师', '人员', '工作']);
+  const words = new Set();
+  for (const entry of evidence || []) {
+    const item = itemById(entry.itemId);
+    const point = /^(answer|steps|special):(\d+)$/u.exec(entry.pointId || '');
+    const label = point && item?.[point[1]]?.[Number(point[2])]?.label;
+    if (label && label.length <= 24) labels.add(label);
+    for (const word of item?.keywords || []) {
+      if (typeof word === 'string' && word.length >= 3 && word.length <= 22 && !GENERIC.has(word)) words.add(word);
+    }
+  }
+  const keyword = [...words].sort((a, b) => b.length - a.length).slice(0, 60).map(escapeRe).join('|');
+  const headings = [...labels].sort((a, b) => b.length - a.length).map(escapeRe).join('|');
+  const parts = [String.raw`\*\*([^*\n]{1,60})\*\*`, `(${NUM})`, `(${KEY})`,
+    `(^[ \\t]*(?:${headings})(?=\\s*(?:[（(]|[：:])))`];
+  if (keyword) parts.push(`(${keyword})`);
+  const re = new RegExp(parts.join('|'), 'gmu');
+  const raw = String(text || '');
+  let out = '', offset = 0, seen = new Map();
+  for (const match of raw.matchAll(re)) {
+    out += esc(raw.slice(offset, match.index));
+    if (match[1] != null) out += '<b class="qa-hl">' + esc(match[1]) + '</b>';
+    else if (match[2] != null) out += '<b class="qa-num">' + esc(match[2]) + '</b>';
+    else if (match[3] != null) out += '<b class="qa-key">' + esc(match[3]) + '</b>';
+    else if (match[4] != null) out += '<b class="qa-hl">' + esc(match[4]) + '</b>';
+    else {
+      const word = match[0];
+      const count = seen.get(word) || 0;
+      if (count < 2) out += '<b class="qa-hl">' + esc(word) + '</b>';
+      else out += esc(word);
+      seen.set(word, count + 1);
+    }
+    offset = match.index + match[0].length;
+  }
+  return out + esc(raw.slice(offset));
 }
 
 function qaAnswerLinks(evidence) {
@@ -1470,32 +1879,119 @@ function qaAnswerLinks(evidence) {
     `<li><a href="${esc(link.u)}" target="_blank" rel="noopener">${esc(linkLabel(link))}</a></li>`).join('')}</ul>` : '';
 }
 
-function qaResultHTML(r) {
+const DORM_CARD_FOLLOWUPS = [
+  { question: '宿舍没带卡怎么登记？', ref: 'FAQ-008/answer:0' },
+  { question: '宿舍未带卡的收费规则？', ref: 'FAQ-008/answer:1' },
+  { question: '学生校园卡已经挂失，回宿舍忘带卡，这次计进收费次数吗？',
+    label: '已挂失还计入次数吗？', ref: 'FAQ-008/special:0' },
+  { question: '补办校园卡要几天？', ref: 'FAQ-007/answer:1' }
+];
+
+// Each terrace area and each access or timing question has its own reviewed scope.
+// Keep the cited source available until same-scope follow-ups are reviewed.
+const QA_FOLLOWUP_SOURCE_ONLY = new Set(['FAQ-081']);
+
+function qaRelatedQuestions(source) {
+  if (QA_FOLLOWUP_SOURCE_ONLY.has(source.itemId)) return [];
+  if (source.itemId === 'FAQ-002') return DORM_VISITOR_FACTS;
+  if (source.itemId === 'FAQ-008') return DORM_CARD_FOLLOWUPS;
+  if (source.handbook) {
+    return (QA_HANDBOOK.rules || []).filter(rule => rule.entry === source.itemId).map(rule => ({
+      question: (rule.handbookOnly ? '学生手册 ' : '') + rule.forms[0],
+      ref: rule.refs[0]
+    }));
+  }
+  return (QA_INTENTS.batches || []).flatMap(({ forms, destination }) => {
+    const rule = QA_INTENTS.rules[destination];
+    if (rule?.itemId !== source.itemId) return [];
+    const question = forms[0].map(part => part[0]).join('');
+    return [{ question, ref: source.itemId + '/' + rule.required[0].pointId }];
+  });
+}
+
+function qaVerifiedFollowups(question, candidates, cited) {
+  const seen = new Set([searchPhraseKey(question)]);
+  const verified = [];
+  for (const candidate of candidates) {
+    const key = searchPhraseKey(candidate.question);
+    if (seen.has(key) || cited.has(candidate.ref)) continue;
+    seen.add(key);
+    const decision = qaDecide(candidate.question, qaEvidence(candidate.question));
+    if (decision.state !== 'grounded' || !decision.localOnly || !decision.answer || !decision.citations?.includes(candidate.ref)) continue;
+    verified.push(candidate);
+    if (verified.length === 2) break;
+  }
+  return verified;
+}
+
+function qaFollowupHTML(question, result) {
+  if (!question) return '';
+  const evidence = result.evidence || [];
+  const cited = new Set(result.citations || []);
+  const source = result.state === 'grounded' && result.answer
+    ? evidence.find(entry => cited.has(qaEvidenceKey(entry))) : null;
+  let candidates = source ? qaRelatedQuestions(source) : [];
+  if (result.state === 'need' && result.clarify) {
+    const rule = searchFocusedRule(question);
+    if (rule?.followup && [rule.missing, rule.clarify].includes(result.clarify)) candidates = [rule.followup];
+  }
+  const suggestions = qaVerifiedFollowups(question, candidates, cited);
+  const pendingStep = !result.answer && !result.clarify && evidence.find(entry => entry.sec === 'steps');
+  const procedureSource = source || (pendingStep && evidence.every(entry => entry.itemId === pendingStep.itemId) && pendingStep);
+  const item = procedureSource && itemById(procedureSource.itemId);
+  if (item && item.id !== 'FAQ-002' && !QA_FOLLOWUP_SOURCE_ONLY.has(item.id)
+      && suggestions.length < 2 && !searchProcedureRequest(question)) {
+    const request = item.title + '的完整操作步骤是什么？';
+    const procedure = searchProcedureRequest(request);
+    if (procedure && qaProcedureSources(procedure).some(p => !cited.has(qaEvidenceKey(p)))) {
+      suggestions.push({ question: request, label: '继续查该条目完整步骤' });
+    }
+  }
+
+  const buttonClass = 'chip chip-btn qa-followup-btn';
+  const buttons = [];
+  if (source && (source.handbook || qaParagraphs().some(entry => qaEvidenceKey(entry) === qaEvidenceKey(source)))) {
+    buttons.push(`<button type="button" class="${buttonClass}" data-act="qaOpenRef" data-id="${esc(source.itemId)}" data-pt="${esc(source.pointId)}">查看引用原文</button>`);
+  }
+  for (const suggestion of suggestions) {
+    const label = result.state === 'need' ? `只问${suggestion.question}` : suggestion.label || suggestion.question;
+    buttons.push(`<button type="button" class="${buttonClass}" data-act="qaFillFollowup" data-question="${esc(suggestion.question)}">${esc(label)}</button>`);
+  }
+  if (!buttons.length) return '';
+  return `${source && suggestions.length ? '<p class="small muted">你可能还会问</p>' : ''}
+    <div class="chips qa-followups" role="group" aria-label="继续查">${buttons.join('')}</div>`;
+}
+
+function qaResultHTML(r, question = '') {
   const ev = r.evidence || [];
   const cite = new Set(r.citations || []);
   const hasAnswer = r.state === 'grounded' && Boolean(r.answer);
+  const dormScope = hasAnswer && QA_HANDBOOK_ENTRIES.size && cite.has('FAQ-002/answer:3');
   const showState = r.local || r.state !== 'grounded';
-  const stateLabel = r.local && r.state === 'grounded' ? (hasAnswer ? '原文摘录' : '找到相关原文，暂无可核对的直接答案')
+  const stateLabel = r.referral ? '请向授权渠道核实' : r.local && r.state === 'grounded' ? (hasAnswer ? '原文摘录' : '找到相关原文，暂无可核对的直接答案')
     : r.state === 'need' && !r.ask && !r.clarify ? '资料不足' : qaStateLabel(r.state);
   return `
   <div class="qa-result">
     <div class="row wrap" style="gap:8px;margin-bottom:10px">
       ${showState ? `<span class="chip ${r.state === 'need' ? 'chip-warn' : ''}">${esc(stateLabel)}</span>` : ''}
       ${r.local ? '<span class="chip sm">本地检索</span>' : ''}
+      ${r.handbook ? '<span class="chip sm">2026 秋季手册 · 附件快照</span>' : ''}
       ${r.answer && !r.local ? '<span class="chip sm">模型回答</span>' : ''}
     </div>
-    ${r.answer ? `<div class="qa-answer">${qaRich(r.answer)}</div>` : ''}
+    ${dormScope ? '<p class="small muted qa-dorm-scope" style="margin-bottom:8px">以下为岗亭登记访客的离场口径。同楼住户短访和过夜可查 2026 秋季手册的对应条款。</p>' : ''}
+    ${r.answer ? `<div class="qa-answer">${qaRich(r.answer, ev)}</div>` : ''}
     ${r.answer && r.local ? qaAnswerLinks(ev.filter(e => cite.has(qaEvidenceKey(e)))) : ''}
     ${r.clarify ? `<p class="small" style="margin-top:10px">${esc(r.clarify)}</p>`
       : r.state === 'need' && r.ask ? '<p class="small" style="margin-top:10px">请补充与这件事有关的对象、条件或时间，再试一次。</p>' : ''}
     ${r.state === 'none' ? '<p class="small" style="margin-top:10px">资料里没有直接对应的规则。换个说法，或用下方普通检索按关键词查找。</p>' : ''}
+    ${qaFollowupHTML(question, r)}
     ${ev.length ? `
     <div class="qa-ev">
       <div class="block-h">${hasAnswer ? '依据段落' : '待核对段落'} <span class="sub">共 ${ev.length} 段 · 点击打开原文并定位</span></div>
       <ul class="qa-ev-list">
         ${ev.map(e => `<li class="${cite.has(qaEvidenceKey(e)) ? 'cited' : ''}">
           <button class="qa-ev-btn" data-act="qaOpenRef" data-id="${esc(e.itemId)}" data-pt="${esc(e.pointId)}">
-            <span class="qa-ev-head"><span class="q-id">${esc(e.itemId)}</span><span class="qa-ev-m">${esc(e.pointId)}</span></span>
+            <span class="qa-ev-head"><span class="q-id">${esc(e.itemId)}</span><span class="qa-ev-m">${esc(e.locator || e.pointId)}</span></span>
             <span class="qa-ev-t">${esc(e.text)}</span>
           </button>
         </li>`).join('')}

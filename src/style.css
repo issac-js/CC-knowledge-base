@@ -595,6 +595,9 @@ details.hint-zone[open] summary::before{transform:rotate(90deg)}
 .qa-err{margin-top:10px;color:var(--warn)}
 .qa-result{margin-top:16px}
 .qa-answer{white-space:pre-wrap;overflow-wrap:anywhere;padding:13px 15px;border-radius:var(--r-m);background:var(--surface-2);border:1px solid var(--line);font-size:14px;line-height:1.75}
+.qa-followups{margin-top:12px}
+.qa-followup-btn{min-width:44px;min-height:44px;max-width:100%;white-space:normal;line-height:1.45;text-align:left;overflow-wrap:anywhere}
+.qa-followup-btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .qa-ev{margin-top:16px}
 .qa-ev-list{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:8px}
 .qa-ev-list li{border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden;background:var(--surface)}
@@ -624,7 +627,7 @@ details.hint-zone[open] summary::before{transform:rotate(90deg)}
 .qa-api-bottom{margin-top:20px;background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 0}
 .qa-api-bottom summary{color:var(--muted);font-weight:500;font-size:12.5px}
 .qa-answer b.qa-hl{color:var(--brand);font-weight:700}
-.qa-answer b.qa-num{color:var(--ink);font-weight:700;background:var(--brand-soft);padding:0 3px;border-radius:4px}
+.qa-answer b.qa-num{color:var(--num);font-weight:700;background:var(--warn-soft);padding:0 3px;border-radius:4px}
 .qa-answer b.qa-key{color:var(--bad);font-weight:700}
 .qa-ev-head{display:flex;gap:8px;align-items:center}
 .qa-ev-head .qa-ev-m{font-size:11px;color:var(--muted-2)}

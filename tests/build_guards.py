@@ -1,4 +1,5 @@
 """Production guard checks with synthetic data, never the local full bank."""
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -19,6 +20,13 @@ class BuildGuards(unittest.TestCase):
         self.synthetic = {'source': {'code': 'SYNTHETIC'}, 'topics': [{'id':'test','name':'合成测试'}],
                           'items': [{'id':'SYN','title':'合成','topic':'test','question':'合成测试题','answer':[{'text':'合成答案'}]}]}
         (self.stage/'build/data.sample.json').write_text(json.dumps(self.synthetic), encoding='utf-8')
+
+    def test_sample_cannot_impersonate_approved_base(self):
+        self.assertEqual(self.run_build('--compress').returncode, 0)
+        source = self.stage/'dist'
+        result = self.run_build('--from-v2953',str(source))
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('v2.9.53', result.stderr)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -167,6 +175,57 @@ class BuildGuards(unittest.TestCase):
         template=self.stage/'src/template.html';text=template.read_text();template.write_text(text.replace('业务知识库','业务知识站',1))
         third,changed_size=build_identity();self.assertNotEqual(second,third);self.assertEqual(size,changed_size)
         fourth,_=build_identity();self.assertEqual(third,fourth)
+
+    def test_reviewed_qa_sheet_requires_matching_source_and_unique_question(self):
+        source = self.synthetic['items'][0]['answer'][0]['text']
+        row = {
+            'id': 'synthetic.rule', 'itemId': 'SYN', 'category': 'fee_time', 'intent': '合成规则',
+            'scope': dict(place='本校', actor='测试用户', condition='合成条件', excluded='例外'),
+            'forms': [[['问一问'], ['费用']]],
+            'required': [{'pointId': 'answer:0', 'role': 'rule',
+                          'sourceSha256': hashlib.sha256(source.encode()).hexdigest()}],
+        }
+        sheet = self.stage / 'build/qa.intents.json'
+        def save(*rows):
+            sheet.write_text(json.dumps({'schemaVersion': 1, 'rules': list(rows)}), encoding='utf-8')
+        save(row)
+        result = self.run_build('--qa-intents', str(sheet))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        html = (self.stage / 'dist/index.html').read_bytes()
+        save(row, {**row, 'id': 'synthetic.duplicate'})
+        result = self.run_build('--qa-intents', str(sheet))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('问法撞到不同意图', result.stderr)
+        save({**row, 'required': [{**row['required'][0], 'sourceSha256': '0'*64}]})
+        result = self.run_build('--qa-intents', str(sheet))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('原文已变', result.stderr)
+        self.assertEqual((self.stage / 'dist/index.html').read_bytes(), html)
+
+    def test_reviewed_templates_keep_required_parts_and_unique_owners(self):
+        source = self.synthetic['items'][0]['answer'][0]['text']
+        row = {
+            'id': 'synthetic.template', 'itemId': 'SYN', 'category': 'procedure', 'intent': '合成范围',
+            'scope': dict(place='本校', actor='测试用户', condition='已办', excluded='未办'),
+            'forms': [[['合成问法']]],
+            'templates': [[['本校'], ['已办'], ['', '一般'], ['要交什么']]],
+            'required': [{'pointId': 'answer:0', 'role': 'rule',
+                          'sourceSha256': hashlib.sha256(source.encode()).hexdigest()}],
+        }
+        path = self.stage / 'build/qa.intents.json'
+
+        def build(*rows):
+            path.write_text(json.dumps({'schemaVersion': 1, 'rules': list(rows)}), encoding='utf-8')
+            return self.run_build('--qa-intents', str(path))
+
+        result = build(row)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = build({**row, 'templates': [[['', '已办'], ['要交什么']]]})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('至少须保留两个必填位置', result.stderr)
+        result = build(row, {**row, 'id': 'synthetic.collision', 'forms': [[['另一问法']]]})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('组合问句模板归属冲突', result.stderr)
 
     def test_compressed_raw_size_guard_and_repeatability(self):
         (self.stage/'build/data.json').write_text(json.dumps(self.synthetic),encoding='utf-8')

@@ -33,3 +33,6 @@ Thumbs.db
 # Local generated quick bank and source coverage; may contain internal material
 /build/quick.*
 /build/.browser-fixture/
+
+# Authorized local inputs
+/build/qa.*.json

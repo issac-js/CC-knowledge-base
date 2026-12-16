@@ -1,0 +1,84 @@
+{
+  "retrieval-gate-v2.9.27.json": {
+    "3": {
+      "forbiddenVisible": [
+        "未通过核对"
+      ],
+      "requiredLocalCitations": [
+        "FAQ-032/answer:0",
+        "OPS-11/answer:1",
+        "FAQ-032/answer:4"
+      ],
+      "requiredVisible": [
+        "未经审批，不能直接飞",
+        "UOM",
+        "相关要求",
+        "实名登记",
+        "罚款"
+      ]
+    }
+  },
+  "retrieval-gate-v2.9.29.json": {
+    "4": {
+      "forbiddenVisible": [],
+      "requiredLocalCitations": [
+        "FAQ-032/answer:0",
+        "OPS-11/answer:1",
+        "FAQ-032/answer:4"
+      ],
+      "requiredVisible": [
+        "管制空域",
+        "UOM",
+        "未经审批，不能直接飞",
+        "相关要求",
+        "实名登记",
+        "罚款"
+      ]
+    },
+    "5": {
+      "forbiddenVisible": [],
+      "requiredLocalCitations": [
+        "FAQ-032/answer:0",
+        "OPS-11/answer:1",
+        "FAQ-032/answer:4"
+      ],
+      "requiredVisible": [
+        "管制空域",
+        "UOM",
+        "未经审批，不能直接飞",
+        "相关要求",
+        "实名登记",
+        "罚款"
+      ]
+    }
+  },
+  "retrieval-gate-v2.9.30.json": {},
+  "retrieval-gate-v2.9.33.json": {
+    "3": {
+      "forbiddenVisible": [
+        "拖线板",
+        "衣物"
+      ],
+      "requiredVisible": [
+        "一个月后",
+        "无人认领",
+        "回收",
+        "不登记",
+        "Stanley"
+      ]
+    },
+    "4": {
+      "forbiddenVisible": [
+        "拖线板",
+        "衣物"
+      ],
+      "requiredVisible": [
+        "一个月后",
+        "无人认领",
+        "回收",
+        "不登记",
+        "Stanley"
+      ]
+    }
+  }
+}

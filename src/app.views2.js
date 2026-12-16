@@ -315,6 +315,19 @@ function asksRecordingProcedure(text) {
   return /^(?:校园|校内)?(?:监控|录像|摄像头|摄像机|监控录像)$/u.test(detail);
 }
 
+function recordingApplicationFieldsRule(text) {
+  const key = searchPhraseKey(text);
+  const request = /^(?:(?:请问)?(?:校园|校内|学校)?监控(?:录像)?(?:调阅|调看|查看|调取)申请(?:表)?|填(?:写)?监控调阅申请(?:表)?|(?:申请|想)看(?:学校|校园|校内)(?:摄像记录|监控录像)时书面申请里|要?提交(?:一份)?书面的?(?:校园|校内)(?:监控|录像)(?:查看|调阅)(?:请求|申请)|(?:用|提交)书面申请(?:调阅|调取|查看)(?:校园|校内)?(?:摄像|校园|监控)?录像)(?:(?:里|中|上)?(?:需要|应该|得|须|要|必须)?(?:写明|写清|写|交代|填写|注明|说明)(?:哪些|什么)(?:内容|信息|要素|事项|条件)?|(?:需要|应该|得|须|要|必须)?(?:写明|写清|填写|注明)用途和什么)(?:吗|呢)?$/u;
+  const outside = /校外|外校|(?:其他|别的)(?:学校|校区|校园)/u;
+  if (outside.test(key) && request.test(key.replace(outside, ''))) {
+    return unsupportedScope('资料里的调阅申请适用于本校，无法确认所问地点的填写要求。');
+  }
+  if (!request.test(key)) return null;
+  return verifiedEntryRule(/^监控(?:录像)?调阅申请$/u,
+    [/^申请前提.{0,12}书面调阅申请.{0,15}调阅时间.{0,8}地点.{0,10}(?:使用)?目的/u],
+    '资料里没有找到可核对的校园监控调阅申请填写内容。', {parts: [text]});
+}
+
 function recordingScopeRule(text) {
   if (!/(?:调阅|调取|查阅|调看).{0,6}(?:监控|录像)|(?:监控|录像).{0,6}(?:调阅|调取|查阅|调看)/u.test(text)) return null;
   const dorm = /宿舍|寝室|璟耀/u.test(text);
@@ -348,6 +361,13 @@ function reviewedEntryRule(title, required, missing, extra = {}) {
     { required, requiredMissing: missing, ...extra });
 }
 
+function verifiedEntryRule(title, required, missing, extra = {}) {
+  return reviewedEntryRule(title, required, missing, {
+    ...extra,
+    verifiedAnswer: sources => sources.map(source => source.text).join('\n')
+  });
+}
+
 const OUTSIDE_CAMPUS = /校外(?!人员|访客|来宾)|外校|海外校区|(?:其他|别的|另一所)(?:学校|校区|校园)|商场|小区/u;
 
 function unsupportedScope(missing) {
@@ -360,22 +380,57 @@ const DORM_FEE_REQUEST = /收费|扣费|缴费|交费|罚款|免费|费用|多�
 const DORM_ENTRY_REQUEST = /(?:怎么|如何|怎样)(?:进|登记)|还能进|能不能进|能进去|放行|登记|手续/u;
 const DORM_FEE_SOURCE = /(?:收费规则|免费).{0,55}(?:\d+\s*元|收费)/u;
 const DORM_ENTRY_SOURCE = /身份.{0,25}(?:登记|放行)/u;
+const DORM_FEE_TIERS = /^收费规则[（(]一学期统计[）)][:：]\s*前(\d+)次免费[；;]\s*第(\d+)(?:至|到|-)(\d+)次每次(\d+)元[；;]\s*(\d+)次以上每次(\d+)元(并下发警告信)?[。.]\s*(.*)$/u;
+const DORM_COUNT_FEE = /^(?:(?:一|本|这个)学期)?(?:第(\d+)次(以上)?|(\d+)次以上|超过(\d+)次)(.*)$/u;
 
 const DORM_CLAUSE_CONTEXT = /^(?:请问|如果|假如|(?:那|这|本)次|这种情况(?:下)?|那|今天|现在|接着|还|我|(?:学生|同学)(?!卡)|(?:在|进|到|回)?(?:宿舍|寝室)(?:楼|门口|门禁|住的同学)?|(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带)(?:校园|学生|门禁)?卡(?:了)?|(?:校园|学生|门禁)?卡(?:未带|没(?:有)?带|没拿|忘(?:了|记)?带)(?:了)?|没卡|先)/u;
-const DORM_FEE_CLAUSE = /^(?:(?:要不要|要|会不会|会|是否|需要|需不需要|用不用|收不收|交不交|扣不扣|可不可以|可以|能否|能不能)?(?:收费|扣费|罚款|交钱|付钱|收钱|扣钱|花钱|免费|钱|有费用)|(?:怎么|如何|怎样)(?:收费|扣费|算费用)|(?:每次)?(?:要|交|付|收|扣|花)?多少钱|(?:收费|扣费)多少|(?:收费|扣费)(?:标准|规则)(?:是什么|在哪里|在哪查)?|(?:第几次|从第几次)(?:开始)?(?:收费|扣费)|(?:前)?几次(?:免费|不收费))(?:吗|么|呢)?$/u;
+const DORM_FEE_CLAUSE = /^(?:(?:要不要|要|会不会|会|是否|需要|需不需要|用不用|收不收|交不交|扣不扣|可不可以|可以|能否|能不能)?(?:收费|扣费|罚款|交钱|付钱|收钱|扣钱|花钱|免费|钱|有费用)|(?:怎么|如何|怎样)(?:收费|扣费|算费用)|(?:每次)?(?:要|交|付|收|扣|花)?多少钱|(?:收费|扣费)多少|(?:登记(?:的)?|的)?(?:收费|扣费)(?:标准|规则)(?:是什么|在哪里|在哪查)?|(?:第几次|从第几次)(?:开始)?(?:收费|扣费)|(?:前)?几次(?:免费|不收费))(?:吗|么|呢)?$/u;
 const DORM_ENTRY_CLAUSE = /^(?:(?:怎么|如何|怎样)(?:进去?|登记|办理|放行)|(?:能|能不能|可以|是否可以)(?:进去?|放行)|(?:登记|放行)(?:的)?(?:流程|手续)(?:是什么|怎么走)?|(?:办理|登记)(?:什么|哪些)手续)(?:吗|么|呢)?$/u;
 
-function dormCardClause(part) {
+function dormCardClauseText(part) {
   let clause = norm(part.normalize('NFKC')).replace(/缴费|交费/gu, '交钱')
     .replace(/^(?:到|去)(?:宿舍|寝室)?(?:岗亭|值班台)/u, '')
     .replace(/(?:谢谢|谢啦|的话|的情况下)$/u, '');
   // Strip only the known dorm/no-card context at the start of the question.
   // Any remaining operation must match the entire request, not just a fee word.
   while (DORM_CLAUSE_CONTEXT.test(clause)) clause = clause.replace(DORM_CLAUSE_CONTEXT, '');
+  return clause;
+}
+
+function dormCardFeeCount(clause) {
+  const match = DORM_COUNT_FEE.exec(clause);
+  if (!match) return null;
+  const [, nth, above, atLeast, greaterThan, rest] = match;
+  const request = dormCardClauseText(rest);
+  if (request && !DORM_FEE_CLAUSE.test(request) && !/^(?:扣费|收费|费用|罚)(?:标准|规则)?(?:是多少|是多少元|要多少|多少钱|吗|呢)$/u.test(request)) return null;
+  const count = Number(nth || atLeast || greaterThan);
+  return Number.isSafeInteger(count) && count > 0 ? { count, range: Boolean(above || atLeast || greaterThan) } : null;
+}
+
+function dormCardClause(part) {
+  const clause = dormCardClauseText(part);
   if (!clause) return 'context';
-  if (DORM_FEE_CLAUSE.test(clause)) return 'fee';
+  if (DORM_FEE_CLAUSE.test(clause) || /^(?:第)?几次开始(?:罚款|收费|扣费)(?:吗|呢)?$/u.test(clause) || dormCardFeeCount(clause)) return 'fee';
   if (DORM_ENTRY_CLAUSE.test(clause)) return 'entry';
   return null;
+}
+
+function dormFeeText(sources, countRequest) {
+  const fee = sources.find(source => DORM_FEE_SOURCE.test(source.text));
+  const match = fee && DORM_FEE_TIERS.exec(fee.text.normalize('NFKC'));
+  if (!match) return countRequest ? '' : sources.map(source => source.text).join('\n');
+  const [free, firstPaid, lastPaid, middleAmount, upperBoundary, upperAmount] = match.slice(1, 7).map(Number);
+  if (![free, firstPaid, lastPaid, middleAmount, upperBoundary, upperAmount].every(Number.isSafeInteger)
+    || free < 1 || firstPaid !== free + 1 || lastPaid < firstPaid || upperBoundary !== lastPaid) return '';
+  const warning = match[7] ? '，并下发警告信' : '';
+  const {count, range} = countRequest || {};
+  let note = '';
+  if (count && !range) {
+    const charge = count <= free ? '免费' : count <= lastPaid ? `收费 ${middleAmount} 元` : `收费 ${upperAmount} 元${warning}`;
+    note = `按同一学期内宿舍未带卡登记次数，第 ${count} 次${charge}。`;
+  }
+  const tiers = `收费规则（每学期独立统计）：前 ${free} 次免费；第 ${firstPaid} 至 ${lastPaid} 次每次 ${middleAmount} 元；第 ${lastPaid + 1} 次起每次 ${upperAmount} 元${warning}。`;
+  return [note, ...sources.map(source => source === fee ? tiers + match[8] : source.text)].filter(Boolean).join('\n');
 }
 
 function dormCardParts(text) {
@@ -391,18 +446,36 @@ function dormCardParts(text) {
   });
 }
 
+function dormCardFreeAllowanceRule(text) {
+  const key = searchPhraseKey(text);
+  const request = /^(?:本学期|每学期)?(?:在册住宿学生|住校生|学生)?(?:(?:头|前)(?:几|多少)(?:回|次))?(?:未带|没(?:有)?带|忘(?:了|记)?带?)(?:校园|学生)?卡(?:(?:进|入|回)(?:宿舍|寝室))?(?:的)?(?:(?:头|前)?(?:几|多少)(?:回|次)(?:免费|不收费|不用(?:交|缴)钱)|免费登记(?:有)?(?:几|多少)次|不用(?:交|缴)钱)(?:吗|呢)?$/u;
+  if (!request.test(key) || !/免费登记|(?:几|多少)(?:回|次)/u.test(key)) return null;
+  return verifiedEntryRule(/宿舍.{0,6}未带卡/u, [DORM_FEE_SOURCE],
+    '资料里没有找到可核对的宿舍未带卡免费次数。');
+}
+
 function dormCardLookupRule(text) {
-  if (!DORM_SCOPE.test(text) || !OMITTED_CARD.test(text) || /挂失|被盗|丢失|借卡|代刷|审批/u.test(text)) return null;
-  const fee = DORM_FEE_REQUEST.test(text), entry = DORM_ENTRY_REQUEST.test(text);
-  if (!fee && !entry) return null;
-  const required = [entry && DORM_ENTRY_SOURCE, fee && DORM_FEE_SOURCE].filter(Boolean);
+  if (!OMITTED_CARD.test(text) || /挂失|被盗|被偷|丢卡|遗失|丢失|补卡|借卡|转借|代刷|审批/u.test(text)) return null;
   const parts = dormCardParts(text);
-  const unsupported = parts.some(part => !dormCardClause(part));
-  return entryFactRule(/宿舍.{0,6}未带卡/u, fee && entry ? /收费规则|免费|身份/u : required[0],
+  const countRequests = parts.map(part => dormCardFeeCount(dormCardClauseText(part))).filter(Boolean);
+  const fee = DORM_FEE_REQUEST.test(text) || countRequests.length > 0;
+  const entry = DORM_ENTRY_REQUEST.test(text);
+  if (!DORM_SCOPE.test(text) && !fee) return null;
+  if (!fee && !entry) return null;
+  if (fee && (OUTSIDE_CAMPUS.test(text) || /教学楼|图书馆|实验室|体育馆|办公室|教学区|教职工|校友/u.test(text))) {
+    return unsupportedScope('资料只说明了学生进入宿舍时未带卡的收费规则，无法确认所问场所或身份是否适用。');
+  }
+  const counted = countRequests.length > 0;
+  const required = [(entry || counted) && DORM_ENTRY_SOURCE, fee && DORM_FEE_SOURCE].filter(Boolean);
+  const unsupported = parts.some(part => !dormCardClause(part)) || countRequests.length > 1;
+  return entryFactRule(/宿舍.{0,6}未带卡/u, fee && (entry || counted) ? /收费规则|免费|身份/u : required[0],
     '资料里没有找到宿舍未带卡的对应规则。', {
       required,
       requiredMissing: '找到了相关条款，但还缺少你问到的另一部分依据。可以分开查登记方式和收费标准。',
       clarify: unsupported ? '找到了宿舍未带卡的登记或收费规则，但你问的具体条件缺少对应依据。请把那个条件单独提问，或打开原文核对。' : '',
+      followup: unsupported && parts.some(part => dormCardClause(part) === 'fee')
+        ? { question: '宿舍未带卡的收费规则？', ref: 'FAQ-008/answer:1' } : undefined,
+      verifiedAnswer: fee ? sources => dormFeeText(sources, countRequests[0]) : undefined,
       parts,
       supportsClause(part, passages) {
         const kind = dormCardClause(part);
@@ -413,14 +486,23 @@ function dormCardLookupRule(text) {
 }
 
 function groupVisitSplitRule(text) {
-  const visitor = /访客|来访|客人|亲友|参观|访校|团体/u.test(text);
-  const split = /拆分|拆开|拆成|分组|分成.{0,6}(?:组|拨|批)|借.{0,12}名额/u.test(text);
+  const visitor = /访客|来访|客人|亲友|参观|访校|团体|来(?:看|逛)学校/u.test(text);
+  const split = /拆分|拆开|拆成|分组|分成.{0,6}(?:组|拨|批)|借.{0,12}名额|分批.{0,12}名额/u.test(text);
   const group = /团体|多人|学生|超过\s*(?:3|三)|(?:[4-9]|\d{2,}|[四五六七八九十多])\s*(?:个|位|名|人)|(?:访客|来访者|客人|亲友)有?\s*(?:[4-9]|\d{2,}|[四五六七八九十多])/u.test(text);
-  if (!visitor || !(split || (group && /分开.{0,3}(?:约|登记|报备)|分别.{0,3}(?:登记|预约|报备)|各自.{0,8}名额/u.test(text)))) return null;
+  const differentForms = /(?:分成|拆成)(?:不同|多|几|数个)(?:张|个|份)?个人登记(?:单|表)?/u.test(text);
+  const borrowedQuota = /(?:借|借用).{0,12}(?:访客|登记)(?:额度|名额)/u.test(text)
+    && /(?:同一|同个)(?:队|组|批|团|群)/u.test(text);
+  if ((split || differentForms || borrowedQuota) && visitor && OUTSIDE_CAMPUS.test(text)) {
+    return unsupportedScope('资料仅说明本校的学生访客拆分登记规则，无法核对所问校外场所。');
+  }
+  if (!visitor || !(split || differentForms || borrowedQuota || (group && /分开.{0,3}(?:约|登记|报备)|分别.{0,3}(?:登记|预约|报备)|各自.{0,8}名额/u.test(text)))) return null;
   const clarify = /教职工|教师|老师|校友|员工/u.test(text)
     ? '资料里找到的是学生访客拆分登记的规定。请确认负责登记的是学生还是其他身份。' : '';
   return entryFactRule(/访客.{0,10}团体参观/u, /拆分.{0,8}(?:登记|团体)|团体.{0,12}拆分/u,
-    '资料里没有找到学生访客拆分登记的规定。', { clarify });
+    '资料里没有找到学生访客拆分登记的规定。', {
+      clarify,
+      parts: /^(?:[四五六七八九十]|[4-9]|\d{2,})个人来(?:看|逛)学校[，,]把他们分批用(?:几个|多个|不同)学生的名额登记(?:可行|可以)吗[?？]?$/u.test(text) ? [text] : undefined
+    });
 }
 
 function cardFailureChoiceRule(text) {
@@ -464,12 +546,24 @@ function shuttleLostPropertyRule(text) {
   };
 }
 
+const RESIDENCE_EXPIRED = /错过.{0,10}(?:续期|续证|续办)(?:日期|期限|截止日)|过期|过(?:了)?截止日|已(?:经)?到期|过(?:了)?有效期|有效期.{0,3}(?:已过|过了)|已(?:经)?(?:失效|作废)|(?:失效|作废)(?:了|后|还能|怎么|如何)|到期.{0,6}(?:没(?:有)?|未|一直未)(?:续|更新)/u;
+
 function residenceValidityRule(text) {
-  if (!/居住证/u.test(text) || !/续期|续签|续证|续办|更新|有效期|时效|过期|失效|作废|到期没续/u.test(text)) return null;
+  if (!/居住证/u.test(text) || !(/续期|续签|续证|续办|更新|有效期|时效|失效|作废/u.test(text) || RESIDENCE_EXPIRED.test(text))) return null;
+  const beforeExpiry = /^(?:上海)?居住证(?:还未|未|尚未|还没)过期,?(?:能不能|是否可以|可不可以|能否|可以|能)(?:办|办理|进行)?线上续(?:证|办|期)(?:吗|呢)?$/u;
+  if (beforeExpiry.test(searchPhraseKey(text))) {
+    return verifiedEntryRule(/居住证.{0,8}办理/u, [/到期前.{0,18}线上续证/u],
+      '资料里没有找到到期前线上续证的说明。', {parts: [text]});
+  }
+  const expired = RESIDENCE_EXPIRED.test(text)
+    && !/(?:没(?:有)?|未)(?:过期|过(?:有效期|截止日)|失效|作废)|还没到期|尚未到期/u.test(text);
+  if (/代办|代为办理|替我办理|报销|承担费用|垫付|代付/u.test(text)) {
+    const rule = unsupportedScope('现有资料说明了居住证的有效期和续办规则，但未核实你问到的代办或费用承担条件。');
+    if (expired) rule.followup = { question: '居住证过期后怎么办？', ref: 'FAQ-019/special:1' };
+    return rule;
+  }
   if (/材料|凭证|身份证|链接|网址|电话|地址|费用|收费|提前|几天/u.test(text)) return null;
   const valid = /(?:有效期|时效).{0,6}(?:多久|多长|多少|几年)|(?:多久|多长).{0,4}(?:有效期|时效)|有效期.{0,4}是/u.test(text);
-  const expired = /过期|已(?:经)?到期|(?:已经|已)过(?:了)?有效期|有效期.{0,3}(?:已过|过了)|已(?:经)?(?:失效|作废)|(?:失效|作废)(?:了|后|还能)|到期.{0,4}(?:没续|未续)/u.test(text)
-    && !/没(?:有)?(?:过期|失效|作废)|未(?:过期|失效|作废)|还没到期|尚未到期/u.test(text);
   const duration = /有效期.{0,10}\d+\s*(?:[年月天]|日)/u;
   const after = /过期.{0,28}(?:失效|重新)/u;
   const renew = /(?:到期前|有效期).{0,18}(?:续期|续证)/u;
@@ -490,7 +584,7 @@ function residenceValidityRule(text) {
         if (asksRegistration(part)) return passages.some(p => registration.test(p.text));
         if (/有效期|时效/u.test(part) && /多久|多长|多少|几年/u.test(part))
           return passages.some(p => duration.test(p.text));
-        if (/过期|失效|作废|到期.{0,4}(?:没续|未续)/u.test(part) && /怎么办|怎么|如何|重新|还能/u.test(part))
+        if (RESIDENCE_EXPIRED.test(part) && /怎么办|怎么|如何|重新|还能/u.test(part))
           return passages.some(p => after.test(p.text));
         return false;
       }
@@ -500,7 +594,7 @@ function residenceValidityRule(text) {
 function practicalLookupRule(text) {
   const resident = residenceValidityRule(text);
   if (resident) return resident;
-  const lookup = groupVisitSplitRule(text) || dormCardLookupRule(text) || cardFailureChoiceRule(text) || shuttleLostPropertyRule(text);
+  const lookup = groupVisitSplitRule(text) || dormCardFreeAllowanceRule(text) || dormCardLookupRule(text) || cardFailureChoiceRule(text) || shuttleLostPropertyRule(text);
   if (lookup) return lookup;
   if (/毕业/u.test(text) && /门禁|校园卡.{0,5}(?:进门|开门)|刷卡.{0,4}进/u.test(text)
     && /多久|截止|到什么时间|什么时候|哪天|还能用/u.test(text)) {
@@ -668,8 +762,38 @@ function clinicFocusedRule(text) {
   };
 }
 
+const SEARCH_REVIEWED_ENGLISH = [
+  [/^(?:after reporting (?:my|a) (?:campus|student|nyu) card (?:as )?lost and applying for (?:a |the )?replacement[, ]+)how long (?:is (?:card )?production|does (?:card )?production take)$/iu, '补办校园卡要多久'],
+  [/^(?:can|may) (?:an|my) authori[sz]ed (?:person|representative) (?:collect|pick up) (?:my|the|a) (?:replacement|reissued) (?:campus|student|nyu) card$/iu, '授权人员可以代为领取补办校园卡吗'],
+  [/^(?:can|may) (?:a|the) (?:residence hall|dormitory|dorm) (?:visitor|guest) (?:walk around|move around|be inside) without (?:the|their) (?:resident|host)$/iu, '宿舍访客需要住户陪同吗'],
+  [/^(?:what is|what's) (?:the )?height limit (?:in|at|for) (?:the )?campus underground (?:car park|garage|parking garage)$/iu, '前滩校内车库入口限高是多少'],
+  [/^(?:is|do i need) (?:prior )?(?:airspace|flight) approval(?: required)? for (?:a )?(?:small|micro|lightweight) drone (?:at|on|in) (?:the )?qiantan campus$/iu, '前滩校区小型无人机需要审批吗'],
+  [/^who (?:may|can|is allowed to) (?:enter|access) (?:the )?(?:exterior|outer|outdoor) terrace$/iu, '外露台平时能进的是什么人'],
+  [/^(?:can|may) (?:a )?student(?:'s)? (?:badge|card|campus card) (?:unlock|open|access) (?:the )?(?:inner|interior) terrace(?: during (?:open|opening) hours)?$/iu, '内露台在开放时段是否只有教职工能刷卡'],
+  [/^who (?:handles|takes|receives) (?:a )?(?:found|lost) (?:power strip|extension strip) (?:that )?(?:does not meet|doesn't meet|fails to meet) (?:the )?(?:national|chinese national) standards?$/iu, '非国标拖线板怎么处理'],
+  [/^who (?:handles|takes|receives) (?:a )?found power bank$/iu, '捡到的充电宝交给谁'],
+  [/^what happens to (?:an )?unclaimed power bank after (?:a|one) month$/iu, '充电宝无人认领怎么办'],
+  [/^what (?:must|should|do) i (?:need to )?include in (?:a )?written (?:request|application) to (?:review|view) (?:campus|school) (?:cctv|surveillance) (?:footage|recordings?)$/iu, '监控调阅申请要写什么内容'],
+  [/^(?:what (?:is|are) the (?:procedure|steps)|what (?:do|should) i do) after (?:my|a|the) shanghai residence permit has (?:already )?expired$/iu, '居住证过期后怎么办'],
+  [/^how many (?:dorm|dormitory|residence hall) (?:entries|visits) without (?:my|a|the) (?:campus|student|nyu) card (?:are|remain) free (?:each|per) semester$/iu, '宿舍未带卡前几次免费'],
+  [/^(?:can|may) students (?:split|divide) (?:a|the) (?:tour|visitor) group (?:across|into) (?:multiple|separate) individual (?:visitor )?registrations$/iu, '学生能拆分团体访客登记吗']
+];
+
+function searchReviewedEnglishWithExtra(text) {
+  if (!/^[a-z]/iu.test(text)) return false;
+  for (const boundary of text.matchAll(/[,;.!?]|\s+(?:and|also|or)\s+/giu)) {
+    const prefix = text.slice(0, boundary.index).trim();
+    const extra = text.slice(boundary.index + boundary[0].length).trim();
+    if (extra && SEARCH_REVIEWED_ENGLISH.some(([test]) => test.test(prefix))) return true;
+  }
+  return false;
+}
+
+// Map complete requests so that added conditions cannot disappear during normalization.
 const SEARCH_ENGLISH = [
   [/^(?:where (?:is|are|can i find) (?:the )?(?:aed(?:s)?|defibrillator(?:s)?)|(?:campus )?aed locations?)(?: on campus| in (?:the )?campus)?$/iu, '校内AED除颤仪在哪'],
+  [/^where (?:are|can i find) (?:the )?(?:aed units|automatic external defibrillators?)(?: located)? (?:on|around) campus(?: and in (?:the )?residence halls)?$/iu, '校内AED除颤仪在哪'],
+  [/^(?:when|by what time) (?:must|do(?:es)?) (?:a |the )?(?:visitor|visitors|guest|guests)(?: have to)? leave (?:the )?(?:residence halls?|dorms?|dormitory)$/iu, '宿舍访客最晚几点走'],
   [/^(?:(?:what is|what's) (?:the )?(?:parking )?garage height limit|height limit (?:for|of) (?:the )?(?:parking )?garage)$/iu, '校内车库限高是多少'],
   [/^(?:how (?:do|can) i (?:replace|reissue) (?:a |my |the )?(?:lost )?(?:campus|student|nyu) card|(?:lost )?(?:campus|student|nyu) card replacement)(?:怎么做)?$/iu, '校园卡丢了怎么补办'],
   [/^how long (?:does|will) it take to (?:replace|reissue|receive|get) (?:a |my |the )?(?:replacement |new |lost )?(?:campus|student|nyu) card$/iu, '补办校园卡要多久'],
@@ -697,10 +821,74 @@ function searchTextHasPhone(text, phone) {
     .some(match => searchPhoneKey(match[0]) === phone);
 }
 
+const DORM_GUEST_ACCOMPANIMENT = [
+  /^(?:带进|领进)(?:宿舍|寝室|住宿楼)的(?:朋友|客人|访客)(?:可不可以|能不能|可以|能)(?:离开(?:房主|住户|宿主))?(?:自己|单独)在楼里(?:走|走动|活动)(?:吗|呢)?$/u,
+  /^(?:住在)?(?:宿舍|寝室)(?:的)?(?:同学|住户|学生)(?:是否|要不要|需要|必须|要)(?:一直|全程)(?:跟着|陪同|陪着)(?:来访的)?(?:客人|访客|朋友)(?:吗|呢)?$/u,
+  /^(?:我)?把(?:朋友|客人|访客)(?:领|带)进(?:宿舍|寝室|住宿楼)后(?:可不可以|能不能|可以|能)留(?:他|她|他们|访客)在(?:里面|楼里)(?:自己|单独)(?:走动|活动)(?:吗|呢)?$/u,
+  /^(?:在)?(?:宿舍|寝室|住宿楼)(?:里)?接待(?:朋友|客人|访客),?(?:住户|房主|住宿学生)(?:能否|能不能|可以|能)(?:中途|提前)(?:离开|走)(?:吗|呢)?$/u,
+  /^(?:宿舍|寝室|住宿楼)(?:有)?(?:来客|访客|客人|朋友),?(?:住户|房主|住宿学生)(?:能否|能不能|可以|能)(?:中途|提前)(?:离开|走)(?:吗|呢)?$/u
+];
+
+const CARD_PRODUCTION_PARAPHRASES = [
+  /^(?:校园卡|学生卡)(?:弄丢|遗失|丢了)(?:后)?(?:重新申领|补办|补领)(?:之后|后)?(?:的)?(?:制作周期|制卡周期|制卡时效)(?:是)?(?:多久|几天|多少个?工作日)(?:吗|呢)?$/u,
+  /^(?:新)?(?:校园卡|学生卡)从(?:递交|提交)(?:补领|补办|换领)申请到(?:做好|制好)(?:得|要|需)?等(?:多久|几天|多少个?工作日)(?:吗|呢)?$/u,
+  /^(?:补发|补办|补制)的(?:校园卡|学生卡)(?:什么时候|何时)(?:能|会)?(?:做好|制好|完成制作)(?:吗|呢)?$/u,
+  /^(?:学校卡|校园卡|学生卡)(?:重新制一张|补制一张),?从(?:提交)?申请(?:算起|开始)(?:要|得|需)?等(?:几天|多久|多少个?工作日)(?:吗|呢)?$/u
+];
+
+const REVIEWED_CHINESE_PARAPHRASES = [
+  [DORM_GUEST_ACCOMPANIMENT, '宿舍访客需要住户陪同吗'],
+  [CARD_PRODUCTION_PARAPHRASES, '补办校园卡要多久'],
+  [[/^(?:留宿区|住宿区|住宿楼|宿舍|寝室)(?:来了|来|有)(?:来访的)?(?:客人|访客|朋友),?(?:到了)?(?:晚上|夜里)?(?:最晚)?几点(?:得|要|必须)(?:送走|离开|走)(?:吗|呢)?$/u,
+    /^(?:璟耀)?(?:宿舍|寝室|住宿楼)访客(?:的)?(?:离开|离场)截止时间(?:是|为)?(?:几点|什么时候)$/u], '宿舍访客最晚几点走'],
+  [[/^(?:补发|补办|补制)的?(?:校园卡|学生卡|卡片|卡)(?:做好|制好|完成)后(?:能否|能不能|可不可以|可以|能)(?:请|让)授权(?:人员|人|代表)(?:代为|代)?(?:领取|取卡|领卡)(?:吗|呢)?$/u,
+    /^(?:补制|补发|补办)(?:的)?(?:卡片|校园卡|学生卡)的?(?:领卡人|取卡人|领取人)(?:必须|一定)(?:是)?持卡人本人(?:吗|呢)?$/u], '授权人员可以代为领取补办校园卡吗'],
+  [[/^我带的是(?:微型|小型|轻型)(?:的)?无人驾驶(?:飞行器|航空器),?前滩(?:校区|校园)起飞(?:是否|是不是)(?:也)?要(?:申报|报备|审批)(?:吗|呢)?$/u,
+    /^前滩(?:校区|校园)(?:无人)?飞行器(?:很小|比较小)(?:也)?要走uom审批(?:吗|呢)?$/iu], '前滩校区小型无人机需要审批吗'],
+  [[/^(?:本校)?前滩(?:校区|校园)(?:想)?用无人机拍照,?(?:能|能否|可以|可不可以)直接放飞(?:不|不用)(?:申报|报备|审批)(?:吗|呢)?$/u], '前滩校区无人机可以直接放飞吗'],
+  [[/^(?:学校)?前滩(?:校区|校内|校园)(?:的)?地下(?:车位|停车位|车库|停车场)(?:的)?入口(?:能|可)(?:容许|允许|容纳)多高的?(?:车辆|车)(?:吗|呢)?$/u], '前滩校内车库入口限高是多少'],
+  [[/^(?:(?:给)?心脏(?:进行)?电击(?:用的)?(?:的)?(?:那个)?(?:急救机器|急救设备|仪器))(?:在)?(?:学校|校内|校园)(?:都)?(?:放|配备|安装)在?(?:哪里|哪儿|哪些地方)(?:吗|呢)?$/u,
+    /^(?:AED|除颤仪|除颤器)在(?:本校|学校|校内|校园)(?:的)?(?:哪些|哪几个)(?:地点|地方|位置)(?:吗|呢)?$/iu], '校内AED除颤仪在哪']
+];
+
+const DORM_COUNTED_FEE_PARAPHRASES = [
+  /^(?:出门)?把(?:校园卡|学生卡)留(?:在)?(?:宿舍|寝室)(?:里)?(?:了)?,?(?:本?学期(?:里|内)?|一学期)第([一二三四五六七八九十]|[1-9]\d*)次回(?:宿舍|寝室)(?:要|会)?(?:扣|收|交)(?:多少|多少钱)(?:吗|呢)?$/u,
+  /^(?:一学期|本学期|每学期)第([一二三四五六七八九十]|[1-9]\d*)次(?:没带|忘带|未带)(?:校园|学生)?卡回(?:宿舍|寝室),?(?:扣费|收费)(?:标准)?(?:是)?多少(?:吗|呢)?$/u
+];
+
+function searchReviewedChinese(text) {
+  const key = searchPhraseKey(text);
+  for (const [patterns, query] of REVIEWED_CHINESE_PARAPHRASES) {
+    if (patterns.some(pattern => pattern.test(key))) return query;
+  }
+  for (const pattern of DORM_COUNTED_FEE_PARAPHRASES) {
+    const count = pattern.exec(key)?.[1];
+    if (!count) continue;
+    const index = '一二三四五六七八九十'.indexOf(count);
+    return '宿舍未带卡第' + (index < 0 ? count : index + 1) + '次收费多少钱';
+  }
+  return '';
+}
+
 function searchQueryText(value) {
   const text = String(value || '').normalize('NFKC').trim();
   const plain = text.replace(/[?.！!。？]+$/u, '').replace(/\s+/gu, ' ');
-  return searchPhoneKey(plain) || SEARCH_ENGLISH.find(([test]) => test.test(plain))?.[1] || text;
+  return searchPhoneKey(plain)
+    || SEARCH_REVIEWED_ENGLISH.find(([test]) => test.test(plain))?.[1]
+    || SEARCH_ENGLISH.find(([test]) => test.test(plain))?.[1] || searchReviewedChinese(plain) || text;
+}
+
+// An explicit request to open the original source accepts only a complete
+// current entry ID or title. Extra conditions never widen this route.
+function searchSourceRequest(query) {
+  const key = searchPhraseKey(query);
+  const request = /^(?:查看条目([a-z]+[0-9]+[a-z]?)原文|查看(.+?)的知识库原文)(.*)$/u.exec(key);
+  if (!request) return null;
+  const [, id, title, rest] = request;
+  if (rest) return {extra: true};
+  const index = buildIndex();
+  const doc = id ? index.docs.find(({item}) => searchPhraseKey(item.id) === id) : index.titles.get(title);
+  return {doc};
 }
 
 function searchTitleOwner(query) {
@@ -712,6 +900,45 @@ function searchTitleOwner(query) {
   if (!topic) return null;
   // Any additional conditions stay in the query. Only a complete existing title is accepted.
   return titles.get(topic) || (topic.endsWith('吗') && titles.get(topic.slice(0, -1))) || null;
+}
+
+const AED_PROCEDURE_TITLE = 'AED设备分布与应急操作';
+const AED_SUBJECT = String.raw`(?:校园|校内|本校)?(?:aed(?:设备)?|(?:自动)?(?:体外)?除颤(?:仪|器))`;
+const AED_USE_ACTION = String.raw`(?:(?:要)?(?:怎么|如何)(?:使用|操作|用)|(?:完整)?(?:使用|操作)(?:的)?(?:流程|步骤|方法|注意事项)(?:是什么|有哪些)?|使用时(?:有)?(?:什么讲究|什么注意事项|什么需要注意|哪些注意事项)|使用时(?:要|应|需要)?注意什么)`;
+const AED_USE_REQUEST = new RegExp(
+  `^(?:${AED_SUBJECT}(?:的)?${AED_USE_ACTION}|(?:如何|怎么)(?:使用|操作|用)${AED_SUBJECT})(?:吗|呢)?$`, 'iu'
+);
+const AED_USE_ENGLISH = /^(?:how (?:do|should) (?:i|you) (?:use|operate) (?:an?|the) aed|how to (?:use|operate) (?:an?|the) aed|aed (?:operating|usage) (?:procedure|steps))[?.!。！？]*$/iu;
+
+function searchProcedureRequest(text) {
+  const key = searchPhraseKey(text);
+  const {titles} = buildIndex();
+  const aedKey = searchPhraseKey(AED_PROCEDURE_TITLE);
+  if (AED_USE_REQUEST.test(key) || AED_USE_ENGLISH.test(text)) {
+    return {doc: titles.get(aedKey), aed: true};
+  }
+  // A word such as 操作 can belong to the title or to the question suffix.
+  // Consider the longest exact title first and stop on ambiguous titles.
+  const ending = /(?:的)?(?:完整)?(?:操作步骤|操作流程|办理步骤|办理流程|处理流程|处理步骤|使用流程|使用步骤|步骤)(?:是什么|有哪些|是怎样的)?$/u;
+  const tail = ending.exec(key);
+  if (!tail) return null;
+
+  let systemTitle = '';
+  for (let end = key.length - 2; end >= tail.index && end > 0; end--) {
+    const rest = key.slice(end);
+    if (ending.exec(rest)?.index !== 0) continue;
+    const title = key.slice(0, end);
+    if (titles.has(title)) {
+      const doc = titles.get(title);
+      return doc ? {doc, aed: title === aedKey} : null;
+    }
+    // System names may omit the final 操作 in the entry title.
+    if (!systemTitle && title.endsWith('系统') && /^(?:的)?(?:完整)?操作/u.test(rest)) {
+      systemTitle = title + '操作';
+    }
+  }
+  const doc = systemTitle && titles.get(systemTitle);
+  return doc ? {doc, aed: false} : null;
 }
 
 function asksCampusGarageHeight(text) {
@@ -782,38 +1009,50 @@ function dronePermissionRule(text) {
   };
 }
 
+const DORM_VISITOR_FACTS = [
+  { question: '宿舍访客怎么登记？', ref: 'FAQ-002/answer:1', source: /^预约渠道.{0,32}线上预约.{0,32}现场登记/u, name: '登记方式' },
+  { question: '宿舍访客需要住户陪同吗？', ref: 'FAQ-002/answer:2', source: /^陪同要求.{0,40}全程.{0,12}陪同/u, name: '陪同要求' },
+  { question: '宿舍访客最晚几点离场？', ref: 'FAQ-002/answer:3', source: /^离场时限.{0,36}\d{1,2}[:：]\d{2}.{0,12}离开/u, name: '离场时限' }
+];
+
 function dormVisitorOverviewRule(text) {
   const key = searchPhraseKey(text);
   const overview = /^(?:(?:学生(?:的|带)?)?访客(?:(?:进|入)校(?:后)?)?(?:可以|能否|能不能|能)?(?:进入|进|入)?(?:宿舍|寝室)|(?:璟耀)?(?:宿舍|寝室)访客)(?:的)?(?:进出|出入|入楼|门禁)?(?:的)?(?:规定|规则|要求|管理)?(?:吗|么|呢)?$/u;
-  const departure = /^(?:(?:璟耀)?(?:宿舍|寝室)访客|(?:学生)?访客(?:进|进入)(?:宿舍|寝室))(?:的)?(?:最晚几点(?:走|离开|离场)|几点(?:必须)?(?:走|离开|离场)|离场时限|什么时候(?:必须)?(?:离开|离场))(?:吗|么|呢)?$/u.test(key);
-  if (!departure && !overview.test(key)) return null;
-  const departureSource = /^离场时限.{0,36}\d{1,2}[:：]\d{2}.{0,12}离开/u;
-  const required = [
-    /^预约前提.{0,32}在册.{0,16}住宿权限/u,
-    /^预约渠道.{0,32}线上预约.{0,32}现场登记/u,
-    /^陪同要求.{0,40}全程.{0,12}陪同/u,
-    departureSource
-  ];
-  return reviewedEntryRule(/^(?:璟耀)?宿舍访客管理/u, departure ? [departureSource] : required,
-    departure ? '资料里没有找到可核对的宿舍访客离场时限。' : '宿舍访客的预约、陪同或离场规定缺少部分依据。请打开原文核对。',
-    { overview: !departure, excerptNote: departure ? '' : '以下是宿舍访客规定。' });
+  const departure = /^(?:(?:璟耀)?(?:宿舍|寝室|住宿楼)访客|(?:学生)?访客(?:进|进入)(?:宿舍|寝室))(?:的)?(?:最晚几点(?:走|离开|离场)|几点(?:必须)?(?:走|离开|离场)|离场时限|什么时候(?:必须)?(?:离开|离场)|离开截止时间)(?:吗|么|呢)?$/u.test(key)
+    || /^访客在(?:宿舍|寝室|住宿楼)(?:里的?|的)?(?:离开|离场)截止时间(?:是几点|是什么时候)?$/u.test(key)
+    || /^(?:(?:朋友|访客)在(?:宿舍|寝室)(?:待到(?:晚上|夜里))?|来(?:宿舍|寝室)做客)(?:最(?:迟|晚)(?:什么时候|几点)(?:要|得|必须)?(?:走|离场|离开)|最(?:迟|晚)(?:要|得|必须)?(?:什么时候|几点)(?:走|离场|离开)|有(?:结束|离场)时间吗)$/u.test(key);
+  const fact = departure ? DORM_VISITOR_FACTS[2] : DORM_VISITOR_FACTS.find(entry => searchPhraseKey(entry.question) === key);
+  if (!fact && !overview.test(key)) return null;
+  const required = fact ? [fact.source] : [/^预约前提.{0,32}在册.{0,16}住宿权限/u, ...DORM_VISITOR_FACTS.map(entry => entry.source)];
+  return reviewedEntryRule(/^(?:璟耀)?宿舍访客管理/u, required,
+    fact ? `资料里没有找到可核对的宿舍访客${fact.name}。` : '宿舍访客的预约、陪同或离场规定缺少部分依据。请打开原文核对。',
+    { overview: !fact, excerptNote: fact ? '' : '以下是宿舍访客规定。' });
 }
 
 function terraceAccessRule(text) {
   const key = searchPhraseKey(text);
+  const innerPermission = /^内露台[：:].{0,90}教职工.{0,16}学生/u;
+  if (/^(?:(?:普通)?学生(?:的卡)?(?:可以|能不能|能)刷开内露台(?:吗|呢)?|(?:校内高层)?内露台(?:(?:在开放时段)?(?:哪些|什么)(?:身份|人)(?:可以|能)刷卡(?:进去|进入)?|(?:在开放时段)?(?:是否|是不是)只有教(?:工|职工)能刷卡|刷卡开放时(?:对学生放行|学生(?:能|可以)进))(?:吗|呢)?)$/u.test(key)) {
+    return verifiedEntryRule(/^外露台.{0,6}内露台.{0,6}门禁$/u,[innerPermission],
+      '资料里没有找到可核对的内露台刷卡权限说明。');
+  }
+  const outer = /^外露台[：:].{0,90}全天.{0,10}(?:上锁|锁闭).{0,32}授权/u;
+  const outerRequest = /^(?:室外的?)?外露台(?:的)?(?:门(?:平常|平时)(?:上锁|锁住|锁闭)还是开放|(?:是)?(?:一直|全天)(?:上锁|锁住|锁闭)(?:还是(?:有)?(?:每日|每天)?开放(?:时段|时间))?|(?:平时)?(?:能进的是(?:什么|哪些)人|(?:什么|哪些)人(?:能|可以)进(?:入)?)|(?:有没有可能|能否|能不能|可不可以|可以)申请(?:添加)?门禁权限)(?:吗|呢)?$/u;
+  if (outerRequest.test(key)) {
+    return verifiedEntryRule(/^外露台.{0,6}内露台.{0,6}门禁$/u, [outer],
+      '资料里没有找到可核对的外露台通行权限或开放规则。');
+  }
   const area = /^(内(?:外)?露台|外露台|露台)(?:(?:与|和|及)?(内露台|外露台))?/u.exec(key);
   if (!area) return null;
   const request = key.slice(area[0].length).replace(/^的/u, '');
   const hours = /^(?:锁闭时段|几点锁门|什么时候锁门|何时锁闭)(?:吗|呢)?$/u.test(request);
   if (!hours && !/^(?:(?:门禁|进出|出入|进入|通行|开放)(?:规定|规则|要求|管理|权限)?|规定|规则|要求|管理|权限|(?:能|可以)进去?吗)?$/u.test(request)) return null;
-  const outer = /^外露台[：:].{0,90}全天.{0,10}(?:上锁|锁闭).{0,32}授权/u;
-  const inner = /^内露台[：:].{0,90}教职工.{0,16}学生/u;
   const timetable = /^内露台锁闭时段[：:].{0,140}\d{1,2}[:：]\d{2}/u;
   const both = (area[2] && area[2] !== area[1]) || area[1] === '内外露台' || area[1] === '露台';
   const required = [];
   if (both || area[1] === '外露台') required.push(outer);
   if (both || area[1] === '内露台') {
-    if (!hours) required.push(inner);
+    if (!hours) required.push(innerPermission);
     required.push(timetable);
   }
   return reviewedEntryRule(/外露台.{0,6}内露台.{0,6}门禁|内露台.{0,6}外露台.{0,6}门禁/u, required,
@@ -878,7 +1117,27 @@ function reviewedPolicyLookup(text) {
   return null;
 }
 
+function aedLocationRule(text) {
+  if (!/\bAED\b|除颤器|除颤仪/iu.test(text)) return null;
+  if (!/在(?:哪|什么地方)|哪(?:几|些|个|里|儿)|分布|点位|位置|布(?:置)?在|装(?:有)?在哪/u.test(text)) return null;
+  if (OUTSIDE_CAMPUS.test(text) || /校区外|学校外|医院|公园|地铁站|酒店/u.test(text)) {
+    return unsupportedScope('资料只列出了本校的 AED 点位，无法核对你问到的地点。');
+  }
+  const key = searchPhraseKey(text).replace(/(?:自动)?体外除颤(?:仪|器)|除颤(?:仪|器)|\bAED\b(?:设备|机)?/giu, '');
+  const request = key.replace(/^(?:请问|请帮我查(?:一下)?|想查(?:一下)?|帮我查(?:一下)?|要看一下|我想知道)/u, '')
+    .replace(/^(?:学校(?:和宿舍)?|校内|校园(?:内|里)?|(?:前滩)?校区(?:内|里)?|宿舍(?:楼)?)/u, '')
+    .replace(/^(?:里|内|的)/u, '').replace(/(?:吗|呢)$/u, '');
+  if (!/^(?:(?:分别|都)?(?:放|布|安装|配备)?在(?:哪(?:里|儿|些(?:点|地方|位置)?|几个地方)?|什么地方)|哪(?:几|些)个?(?:地方|位置|点)(?:安装|配备|装)?有|(?:的)?(?:分布|点位|位置)(?:在哪(?:里|儿)?|有哪些)?|分布在(?:哪些(?:地方|位置|点)?|哪里))$/u.test(request)) return null;
+  return reviewedEntryRule(/AED.{0,8}(?:设备|分布)/iu, [/^AED点位[：:]/iu],
+    '资料里没有找到可核对的 AED 点位。');
+}
+
 function lookupAuditedFact(text) {
+  const garageHeight = searchPhraseKey(text);
+  if (/^(?:查一下|请问)?(?:本校前滩|前滩校内|前滩校区)(?:地下)?(?:停车库|停车场|车库)(?:限制的最高车辆高度是多少米?|的?车辆高度上限(?:是多少)?|入口(?:的)?限高(?:是多少)?)(?:吗|呢)?$/u.test(garageHeight)) {
+    return verifiedEntryRule(/^车库管理$/u,[/^车库位于前滩校园.{0,110}车库限高\s*\d+(?:\.\d+)?\s*米/u],
+      '资料里没有找到可核对的前滩校内车库限高。');
+  }
   const garage = /车库|停车场/u.test(text);
   if (garage && /限高|高度限制|多高|\d+(?:\.\d+)?\s*(?:厘米|米)|[一二两三四五六七八九]米[一二两三四五六七八九]?/u.test(text)) {
     if (!asksCampusGarageHeight(text)) {
@@ -903,6 +1162,8 @@ function lookupAuditedFact(text) {
   }
   const cardTiming = cardReplacementTimingRule(text);
   if (cardTiming) return cardTiming;
+  const aedLocation = aedLocationRule(text);
+  if (aedLocation) return aedLocation;
   if (/AED|除颤仪/iu.test(text) && /在哪|哪里|哪儿|分布|点位|位置/u.test(text)
     && !/以及|另(?:外|有)|，|,/u.test(text)) {
     return entryFactRule(/AED.{0,8}(?:设备|分布)/iu, /(?:分布|点位|放置|位置|配置).{0,55}(?:楼|层|岗亭)|(?:楼|层).{0,55}(?:AED|除颤仪)/iu,
@@ -970,8 +1231,9 @@ function busScheduleRule(text) {
 function cardDelegationRule(text) {
   if (!/校园卡|补卡/u.test(text)) return null;
   const pickupOnly = /^(?:请问)?(?:授权人员|别人|家长|他人)(?:可以|能否|能不能|能)(?:代为|代)?(?:领取|领|取)(?:补办的?|补发的?)?(?:校园卡|补办的卡|补卡)[吗么呢？?。]*$/u;
-  if (pickupOnly.test(text)) {
-    return entryFactRule(CARD_REPLACEMENT_TITLE, /本人或授权人员.{0,32}领取/u,
+  const pickupAfterIssue = /^(?:校园卡(?:重新制好|补制完成)|补发的校园卡做好后)(?:我不在)?(?:能否|能|可以)?(?:请|让)?授权(?:其他人|他人|人|人员)(?:去拿|取卡|代为领取)(?:可以)?(?:吗|呢)?$/u;
+  if (pickupOnly.test(text) || pickupAfterIssue.test(searchPhraseKey(text))) {
+    return verifiedEntryRule(CARD_REPLACEMENT_TITLE, [/本人或授权人员.{0,32}领取/u],
       '资料里没有找到授权他人领取补办校园卡的规定。');
   }
   if (!/代办|代理办理|代为(?:申请|补办)|替.{0,5}(?:申请|补办)|(?:家长|他人|别人|同学).{0,3}(?:身份证|证件)/u.test(text)) return null;
@@ -994,8 +1256,8 @@ function aedReportingRule(text) {
 
 const EQUIPMENT_HANDOFF = /^(?:怎么(?:办|处理|上交|弄)|如何(?:处理|上交)|交给谁|交谁|找谁处理|处理)?$/u;
 const EQUIPMENT_ACTIONS = {
-  found: /^(?:怎么登记|如何登记|(?:要不要|需不需要|需要|是否)登记(?:吗)?|要登记吗|不登记吗)$/u,
-  unclaimed: /^(?:怎么回收|如何回收|多久回收|几天后回收|回收)$/u
+  found: /^(?:怎么登记|如何登记|(?:要不要|需不需要|需要|是否|要)走?(?:常规)?(?:录入)?(?:失物)?登记(?:吗)?|不登记吗)$/u,
+  unclaimed: /^(?:怎么回收|如何回收|多久回收|几天后回收|回收|(?:隔多久|什么时候|何时)(?:转|交)?回收|(?:要|应)?由(?:谁|哪位)(?:负责)?(?:统一)?(?:处理|回收))$/u
 };
 
 function equipmentActionMatches(kind, action) {
@@ -1003,21 +1265,28 @@ function equipmentActionMatches(kind, action) {
 }
 
 function equipmentDisposalIntent(part, previous) {
-  const text = searchPhraseKey(part).replace(/^(?:我|我们)?(?:(?:在)?(?:校内|校园|学校|宿舍)(?:里|内)?)?/u, '');
-  if (previous && text && equipmentActionMatches(previous, text)) return previous;
-  const found = /^(?:(?:捡到|拾到|拾获|捡了)了?的?(?:一(?:个|只|件))?(?:充电宝|移动电源)|(?:充电宝|移动电源)(?:被)?(?:捡到|拾到|拾获)了?)/u;
-  const unclaimed = /^(?:(?:拾获的|捡到的)?(?:充电宝|移动电源)(?:长期|一个月后|满一个月)?(?:还|仍)?(?:无(?:人|人来)认领|没人(?:来)?认领|未被认领)|(?:无人认领|没人认领)的(?:充电宝|移动电源))/u;
-  const nonstandard = /^(?:非国标|不符合(?:国家标准|国标)|不合国标)的?(?:拖线板|插线板|排插)/u;
+  const text = searchPhraseKey(part)
+    .replace(/^(?:我|我们)?(?:(?:在)?(?:校内|校园|学校|宿舍)(?:里|内)?)?/u, '')
+    .replace(/^失物是/u, '').replace(/^有人交来/u, '').replace(/(?:吗|呢)$/u, '')
+    .replace(/便携式充电电源/gu, '移动电源');
+  const action = value => value.replace(/^(?:(?:正确|按校内规定|校内规定|规定|正常|应该|应当|最终|按|应|须|得))+/u, '');
+  const handoff = /^(?:移交给谁|移交的对象是谁|交到谁手里|找哪位交接|什么人接收|谁接收)$/u;
+  if (previous && text && (equipmentActionMatches(previous, action(text)) || handoff.test(action(text)))) return previous;
+  const found = /^(?:(?:捡到|拾到|拾获|拾得|捡了|捡来)了?的?(?:一(?:个|只|件))?(?:充电宝|移动电源)|(?:充电宝|移动电源)(?:被)?(?:捡到|拾到|拾获)了?)/u;
+  const unclaimed = /^(?:(?:拾获的|捡到的|捡来的)?(?:充电宝|移动电源)((?:放着)?一直|长期|一个月后|满一个月)?(?:还|仍)?(?:无(?:人|人来)(?:认领|领取)|没人(?:来)?(?:认领|拿|领取)|未被认领)|(?:无人(?:来)?认领|没人认领)的(?:充电宝|移动电源)|失主(?:迟迟|一直)?没来领(?:充电宝|移动电源))/u;
+  const nonstandard = /^(?:(?:确认|发现)|(?:捡到|拾到)(?:一(?:个|只|件))?)?(?:非国标|不是国标|不符合(?:国家标准|国标)|不合国标)的?(?:拖线板|插线板|排插)(?:(?:拾获|拾到|捡到)后)?/u;
   for (const [kind, prefix] of [['found', found], ['unclaimed', unclaimed], ['strip', nonstandard]]) {
     const matched = prefix.exec(text);
-    if (matched && equipmentActionMatches(kind, text.slice(matched[0].length))) return kind;
+    if (!matched) continue;
+    const remainder = action(text.slice(matched[0].length));
+    if (equipmentActionMatches(kind, remainder) || handoff.test(remainder)) return kind;
   }
   return '';
 }
 
 function equipmentDisposalRule(text) {
-  if (!/充电宝|移动电源|拖线板|插线板|排插/u.test(text)
-    || !/处理|回收|认领|登记|交|捡|拾|怎么办|怎么弄|被盗|被偷|起火|冒烟|带上飞机/u.test(text)) return null;
+  if (!/充电宝|移动电源|便携式充电电源|拖线板|插线板|排插/u.test(text)
+    || !/处理|回收|认领|登记|交|捡|拾|接收|怎么办|怎么弄|被盗|被偷|起火|冒烟|带上飞机|带回家|使用|能用/u.test(text)) return null;
   const parts = text.split(/[，,；;。！？!?\n]|另外|顺便/u).filter(part => searchPhraseKey(part));
   const kinds = [];
   for (const part of parts) kinds.push(equipmentDisposalIntent(part, kinds.at(-1)));
@@ -1029,13 +1298,28 @@ function equipmentDisposalRule(text) {
     return unsupportedScope('请确认是在查拾获或无人认领的充电宝，还是明确为非国标的拖线板。其他情形需要另查。');
   }
   const clauses = {
-    found: /拾获充电宝不登记[，,]\s*直接交[^。！？；;\r\n]+/u,
-    unclaimed: /充电宝[^。！？；;\r\n]*一个月后[^。！？；;\r\n]*无人认领[^。！？；;\r\n]*回收处理[^。！？；;\r\n]*/u,
-    strip: /非国标拖线板[^。！？；;\r\n]*直接交[^。！？；;\r\n]*处理[^。！？；;\r\n]*/u
+    found: /(拾获充电宝不登记[，,]\s*直接交[^。！？；;\r\n]+)/u,
+    unclaimed: /(拾获充电宝不登记[，,]\s*直接交[^。！？；;\r\n]+)[；;]([^。！？；;\r\n]*一个月后[^。！？；;\r\n]*无人认领[^。！？；;\r\n]*回收处理[^。！？；;\r\n]*)/u,
+    strip: /(非国标拖线板[^。！？；;\r\n]*直接交[^。！？；;\r\n]*处理[^。！？；;\r\n]*)/u
   };
   const checks = [...new Set(kinds)].map(kind => clauses[kind]);
   const asked = new Map(parts.map((part, index) => [searchPhraseKey(part), kinds[index]]));
-  const excerptFormat = source => checks.map(check => check.exec(source)?.[0]).filter(Boolean).join('。\n');
+  const excerptFormat = source => {
+    const ordered = new Set(kinds);
+    if (ordered.has('unclaimed')) ordered.delete('found');
+    return [...ordered].map(kind => {
+    const matched = clauses[kind].exec(source);
+    if (!matched) return '';
+    if (kind === 'unclaimed') {
+      const detail = matched[2]
+        .replace('一个月后仍无人认领', '**一个月后仍无人认领**')
+        .replace('赵老师', '**赵老师**')
+        .replace('2026.8.12', '**2026.8.12**');
+      return '**' + matched[1] + '**；' + detail;
+    }
+    return '**' + matched[1] + '**';
+  }).filter(Boolean).join('\n');
+  };
   const missing = '资料里没有找到与这项物品及处理环节相符的交接规定。';
   return {
     excerpt: true, excerptFormat, missing, parts,
@@ -1070,6 +1354,8 @@ function searchFocusedRule(q) {
     if (OUTSIDE_CAMPUS.test(text)) return unsupportedScope('资料里没有找到你所问地点的监控报修负责人。');
     return MONITOR_REPAIR;
   }
+  const fields = recordingApplicationFieldsRule(text);
+  if (fields) return fields;
   const scoped = recordingScopeRule(text);
   if (scoped) return scoped;
   if (asksRecordingProcedure(text)) return RECORDING_PROCEDURE;
@@ -1104,9 +1390,28 @@ function searchFocusRows(rule, rows) {
 }
 
 function searchRun(q, mode, aliases) {
+  const handbookRows = qaHandbookSearch(q);
+  if (handbookRows !== null) return handbookRows;
+  const source = searchSourceRequest(q);
+  if (source) {
+    const doc = source.doc;
+    return doc ? [{item: doc.item, fields: doc.fields, score: 100, best: {f: 'title'}}] : [];
+  }
   let query = searchQueryText(q);
   const exact = buildIndex().docs.find(({ item }) => item.id.toLowerCase() === query.toLowerCase()) || searchTitleOwner(query);
   if (exact) return [{ item: exact.item, fields: exact.fields, score: 100, best: { f: 'question' } }];
+  const reviewed = typeof qaReviewedIntent === 'function' && qaReviewedIntent(q)?.rule;
+  const passage = reviewed && qaReviewedSources(reviewed)[0];
+  if (passage) {
+    const {item, fields} = buildIndex().docs.find(doc => doc.item.id === passage.itemId);
+    return [{item, fields, score: 100, best: {f: passage.sec, text: reviewed.required[0].quote ?? passage.text}}];
+  }
+  const procedure = searchProcedureRequest(query);
+  if (procedure?.doc) {
+    const {item, fields} = procedure.doc;
+    const step = item.steps[0];
+    return [{item, fields, score: 100, best: step ? {f: 'steps', text: step.text} : {f: 'question'}}];
+  }
   const links = typeof qaScopedLinkSources === 'function' ? qaScopedLinkSources(query) : null;
   if (links?.length) {
     const ids = new Set(links.map(link => link.itemId));
@@ -1212,17 +1517,18 @@ function viewSearch() {
         <div class="res-h">
           <span class="q-id">${r.item.id}</span>
           <b>${esc(r.item.title)}</b>
-          <span class="chip sm">${esc(topicName(r.item.topic))}</span>
+          <span class="chip sm">${r.item.handbook ? '学生行为准则' : esc(topicName(r.item.topic))}</span>
         </div>
         <p class="res-snippet">${snippet(r.best.text ?? r.fields[r.best.f], searchTerms(q), r.best.idx)}</p>
         <div class="res-meta">
-          <span class="chip sm chip-brand">命中字段：${FIELD_LABEL[r.best.f] || r.best.f}</span>
+          <span class="chip sm chip-brand">${r.item.handbook ? '手册原文' : '命中字段：' + (FIELD_LABEL[r.best.f] || r.best.f)}</span>
           ${r.item.keywords.slice(0, 4).map(k => `<span class="chip sm">${esc(k)}</span>`).join('')}
           <span class="spacer"></span>
           <button class="chip chip-btn sm" data-open="${r.item.id}">查看全文 →</button>
         </div>
       </div>`).join('') : `<div class="empty"><b>没有找到匹配条目</b>试试更短的关键词，或切换到${SRCH.mode === 'fwd' ? '反向查询' : '正向查询'}。</div>`}
   </section>` : ''}
+  ${qaHandbookCatalogHTML()}
 
   ${SRCH.mode === 'rev' && related.length ? `
   <section class="card">
@@ -1318,6 +1624,15 @@ function viewData() {
 
 /* ---------------- 详情抽屉 ---------------- */
 function openSheet(id, opener) {
+  const handbook = qaHandbookEntry(id);
+  if (handbook) {
+    sheetState.id = id;
+    $('#sheetTitle').textContent = id + ' · ' + handbook.title;
+    $('#sheetBody').innerHTML = qaHandbookDrawerHTML(handbook);
+    $('#sheetFoot').hidden = true;
+    showSheet(opener);
+    return;
+  }
   const item = itemById(id);
   if (!item) return;
   sheetState.id = id;

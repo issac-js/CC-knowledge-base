@@ -30,7 +30,7 @@ OUT = os.path.join(BASE, 'E118指挥中心业务知识库.html')
 
 js_parts = [
     'lib/ts-fsrs.js', 'app.core.js', 'app.learning.js', 'app.teaching.js', 'app.quick-data.js', 'app.quick-progress.js', 'app.quick.js', 'app.arena.js', 'app.views.js', 'app.views2.js', 'app.export.js',
-    'app.import.js', 'app.cloud.js', 'app.qa.js', 'app.boot.js', 'app.update.js',
+    'app.import.js', 'app.cloud.js', 'app.handbook.js', 'app.qa.js', 'app.boot.js', 'app.update.js',
 ]
 
 
@@ -108,8 +108,17 @@ def main():
     parser.add_argument('--require-arena-ready', action='store_true', help='每条缺少可独立回忆的白话题时停止练习场生产构建')
     parser.add_argument('--compress', action='store_true', help='题库 gzip+base64 内嵌（体积约 -80%%，需 DecompressionStream）')
     parser.add_argument('--person-aliases', type=Path, help='授权环境的人员别名 JSON')
+    parser.add_argument('--qa-intents', type=Path, help='授权环境的问答结构化审核表')
+    parser.add_argument('--qa-handbook', type=Path, help='独立的学生行为准则来源与问答规则')
     parser.add_argument('--require-quick-coverage', action='store_true', help='缺条目或缺原文段落映射则停止构建')
+    parser.add_argument('--from-v2953', type=Path, help='从已核准 v2.9.53 的配套目录重建完整版本')
     args = parser.parse_args()
+    if args.from_v2953:
+        if any((args.qa_intents, args.qa_handbook, args.person_aliases, args.quick_bank, args.rewrite_bank)):
+            parser.error('不能混用已核准版本和外部输入')
+        args.compress = args.require_full = args.require_arena_ready = True
+        args.require_practical_coverage = args.require_quick_coverage = True
+        args.expected_count = 168
     tpl = open(os.path.join(SRC, 'template.html'), encoding='utf-8').read()
     css = open(os.path.join(SRC, 'style.css'), encoding='utf-8').read()
     js = '\n\n'.join(open(os.path.join(SRC, f), encoding='utf-8').read() for f in js_parts)
@@ -130,10 +139,15 @@ def main():
             inline = json.dumps(mapping, ensure_ascii=True).replace('<', '\\u003c')
             js = js.replace(marker, inline)
 
-    data_path, is_sample = pick_data()
+    if args.from_v2953:
+        from tools.qa_upgrade import load_pair, compile_upgrade
+        data, original_payload, values = load_pair(args.from_v2953)
+        is_sample = False
+    else:
+        data_path, is_sample = pick_data()
+        data = json.load(open(data_path, encoding='utf-8'))
     if args.require_full and is_sample:
         raise SystemExit('拒绝生产构建：缺少本地 build/data.json；样例包不能覆盖线上完整题库')
-    data = json.load(open(data_path, encoding='utf-8'))
     if args.expected_count is not None and len(data.get('items', [])) != args.expected_count:
         raise SystemExit('题库条数与预期不符，已停止构建')
     from tools.quick_bank import apply_overlay
@@ -151,12 +165,42 @@ def main():
             raise SystemExit('练习场缺少可独立回忆的已审核题：'+', '.join(missing))
     apply_reviewed_phrase_owners(data)
     audit_search_index(data)
+    if args.from_v2953:
+        js = compile_upgrade(js, data, values)
+    if args.qa_intents:
+        from tools.qa_intents import compile_intents
+        try:
+            sheet = json.loads(args.qa_intents.read_text(encoding='utf-8-sig'))
+            intents, phrase_count = compile_intents(sheet, data, search_phrase_key)
+        except (OSError, ValueError) as e:
+            raise SystemExit('问答审核表校验失败：' + str(e))
+        marker = '/*PRIVATE_QA_INTENTS*/{}'
+        if js.count(marker) != 1:
+            raise SystemExit('问答审核表构建占位符数量错误')
+        js = js.replace(marker, json.dumps(intents, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c'))
+        print(f"reviewed QA intents: {len(intents['rules'])} rules, {phrase_count} normalized queries")
+    if args.qa_handbook:
+        from tools.qa_handbook import compile_handbook
+        try:
+            handbook = compile_handbook(json.loads(args.qa_handbook.read_text(encoding='utf-8-sig')), data, search_phrase_key)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            raise SystemExit('学生行为准则校验失败：' + str(e))
+        marker = '/*PRIVATE_QA_HANDBOOK*/{}'
+        if js.count(marker) != 1:
+            raise SystemExit('学生行为准则构建占位符数量错误')
+        js = js.replace(marker, json.dumps(handbook, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c'))
+        print(f"handbook: {len(handbook['entries'])} entries, {len(handbook['passages'])} passages, {len(handbook['rules'])} intents")
     ver_m = re.search(r"APP_VERSION\s*=\s*'([^']+)'", js)
     app_version = ver_m.group(1) if ver_m else '0.0.0'
     raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     if len(raw)>8*1024*1024:
         raise SystemExit('题库还原后的JSON超过8MB，请先精简重复题，不能只检查压缩体积')
-    if args.compress:
+    if args.from_v2953:
+        if gzip.decompress(base64.b64decode(original_payload)) != raw:
+            raise SystemExit('题库与授权基线不同')
+        payload = original_payload
+        bank_enc = 'gzip-base64'
+    elif args.compress:
         compressed = bytearray(gzip.compress(raw, 9, mtime=0))
         # Some Python/zlib versions use a platform-specific gzip OS byte.
         compressed[9] = 255
