@@ -24,7 +24,7 @@ async function main() {
     await page.goto(url+'#/search');
     await page.locator('[data-qatab="qa"]').click();
     const result = await page.evaluate(plan=>{
-      if (APP_VERSION !== '2.9.55' || BANK.items.length !== 168) throw Error('Unexpected release');
+      if (APP_VERSION !== '2.9.56' || BANK.items.length !== 168) throw Error('Unexpected release');
       const stats = {titles:0,phrases:0,answers:0,needs:0,mappedAnswers:0,mappedNeeds:0,
         citations:0,variants:0,compound:0,sections:0,restricted:0};
       const decide=q=>qaLocalResult(qaDecide(q, qaEvidence(q)));
@@ -64,7 +64,10 @@ async function main() {
             check(buttons.join('|')===r.citations.join('|'),'citation cards '+i);
             stats.citations+=buttons.length;
             if(spec!==undefined){
-              check(Array.isArray(spec) && spec.length===buttons.length,'source count '+i);
+              const extra = item.id==='FAQ-042' && i===0
+                ? ['apartment','lighting','strips','hallway'].map(k=>'HB-FAQ-042/ev.fire.'+k) : [];
+              check(Array.isArray(spec) && spec.length+extra.length===buttons.length &&
+                buttons.slice(spec.length).join('|')===extra.join('|'),'source count '+i);
               spec.forEach((v,n)=>{
                 const [key,start,end]=Array.isArray(v)?v:[v];
                 const [section,index]=key.split(':');
@@ -108,7 +111,7 @@ async function main() {
     },plan);
     console.log(JSON.stringify(result));
     assert.deepEqual(result,{titles:168,phrases:802,answers:708,needs:94,mappedAnswers:626,
-      mappedNeeds:91,citations:1813,variants:717,compound:717,sections:554,restricted:26});
+      mappedNeeds:91,citations:1817,variants:717,compound:717,sections:554,restricted:26});
     let clicks=0;
     for (const [q,ids] of [
       ['访客限额',[1,2]], ['学生访客限额',[1]], ['教职工访客限额',[2]],

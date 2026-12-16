@@ -111,7 +111,7 @@ def main():
     parser.add_argument('--qa-intents', type=Path, help='授权环境的问答结构化审核表')
     parser.add_argument('--qa-handbook', type=Path, help='独立的学生行为准则来源与问答规则')
     parser.add_argument('--require-quick-coverage', action='store_true', help='缺条目或缺原文段落映射则停止构建')
-    parser.add_argument('--from-v2953', type=Path, help='从已核准 v2.9.53 的配套目录重建完整版本')
+    parser.add_argument('--from-v2953', '--from-release', type=Path, help='从已核准 v2.9.53 或 v2.9.55 的配套目录重建完整版本')
     args = parser.parse_args()
     if args.from_v2953:
         if any((args.qa_intents, args.qa_handbook, args.person_aliases, args.quick_bank, args.rewrite_bank)):

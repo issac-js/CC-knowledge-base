@@ -1,4 +1,4 @@
-"""Rehydrate the reviewed release from a locally held, byte-pinned v2.9.53 pair.
+"""Rehydrate the reviewed release from a locally held, byte-pinned v2.9.53 or v2.9.55 pair.
 
 Only indexes and matching logic travel with the source. Never evaluate old JS.
 """
@@ -14,6 +14,10 @@ BASE = ('2.9.53', 'aed2406542fec952', 1787405,
         'e93a0cec59285d10d8822105d733e25651a8c9b3cb11ca86b7662b68b73196ab')
 
 
+BASE55 = ('2.9.55', 'a36b92531ac8f8a6', 1848979,
+          'ece69ef4ea8b5fbc2c7954d9394d79b6305215e4eb0acad66143adfbf594d159')
+
+
 def read(path):
     return json.loads(path.read_text(encoding='utf-8-sig'))
 
@@ -26,13 +30,23 @@ def require(condition, message):
 def load_pair(folder):
     raw = (folder / 'index.html').read_bytes()
     meta = read(folder / 'version.json')
-    require(tuple(meta.get(k) for k in ('version', 'buildId', 'bytes', 'sha256')) == BASE
-            and (len(raw), hashlib.sha256(raw).hexdigest()) == BASE[2:], '需要经过核验的 v2.9.53 配套文件')
+    identity = tuple(meta.get(k) for k in ('version', 'buildId', 'bytes', 'sha256'))
+    require(identity in (BASE, BASE55)
+            and (len(raw), hashlib.sha256(raw).hexdigest()) == identity[2:], '需要经过核验的 v2.9.53 或 v2.9.55 配套文件')
     html = raw.decode('utf-8')
     payload = re.search(r'<script id="bank-data"[^>]*>(.*?)</script>', html, re.S)[1]
     bank = json.loads(gzip.decompress(base64.b64decode(payload, validate=True)))
     names = ('QA_PERSON_EXTRA', 'QA_NAME_ALIAS_EXTRA', 'QA_INTENTS', 'QA_HANDBOOK')
     values = {key: json.loads(re.search(r'(?m)^const '+key+r' = (.*);$', html)[1]) for key in names}
+    if identity == BASE55:
+        # The pinned .55 release appended reviewed intents to .53. Rebuild once.
+        for key, count in [('rules', 25), ('batches', 54), ('templates', 23)]:
+            del values['QA_INTENTS'][key][count:]
+        book = values['QA_HANDBOOK']
+        old = book['rules'].pop()
+        require(old['id'] == 'dorm.fire.power-overview', '手册版本不匹配')
+        for form in old['forms']:
+            del book['phrases'][form]
     return bank, payload, values
 
 
@@ -90,16 +104,26 @@ def compile_upgrade(js, data, values):
     intents['templates'].extend(short['templates'])
 
     handbook = values['QA_HANDBOOK']
-    # Reuse the two separately sourced power limits, keeping private wording local.
-    power = ['ev.fire.apartment', 'ev.fire.common']
-    rules = [next(r for r in handbook['rules'] if r['required'] == [ev]) for ev in power]
-    forms = ['宿舍用电限制','宿舍电器功率限制','宿舍用电功率要求','宿舍用电规定']
-    for form in forms:
-        handbook['phrases'][form] = len(handbook['rules'])
-    handbook['rules'].append(dict(id='dorm.fire.power-overview', entry=rules[0]['entry'],
-        forms=forms, patterns=[], required=power, refs=[r['refs'][0] for r in rules],
-        conditions=[c for r in rules for c in r['conditions']],
-        answer='。'.join(r['answer'].split('。')[0] for r in rules)+'。具体设备还需核对禁用品类和现场规定。'))
+    require(handbook['pdfSha256'] == 'cc8ff6952c19c99579a2d7e35497bcdc0ef487efc062ed9e233056a7d187e231',
+            '手册附件版本不匹配')
+    fire = next(e for e in handbook['entries'] if e['id'] == 'HB-FAQ-042')
+    for suffix, page, clause, text, summary in [
+        ('lighting', 16, 6, 'Halogen lighting equipment', '禁用卤素照明设备。'),
+        ('strips', 16, 10, 'Power strips plugged into other power strips', '禁止插线板串联。'),
+        ('hallway', 17, 12, 'Appliances plugged into outlets on the floor hallways', '禁止在楼层走廊插座上连接电器。')
+    ]:
+        pid = 'ev.fire.' + suffix
+        ref = fire['id'] + '/' + pid
+        section = f'IV.A.6.a.({clause})'
+        require(ref not in fire['refs'], '重复手册依据')
+        fire['refs'].append(ref)
+        handbook['passages'].append(dict(id=pid, entry=fire['id'], source='CSH-F26-POL',
+            pageStart=page, pageEnd=page, clause=section, text=text, summary=summary,
+            sha256=hashlib.sha256(text.encode()).hexdigest(), point=pid, ref=ref, locator=f'p. {page} · {section}'))
+    require(len(handbook['passages']) == 32 and all(hashlib.sha256(p['text'].encode()).hexdigest()
+            == p['sha256'] for p in handbook['passages']), '手册原文核对失败')
+    handbook['fireLocal'] = [dict(ref=f'FAQ-042/answer:{n}', text=point(items['FAQ-042'], f'answer:{n}'))
+                             for n in (0, 4)]
 
     plan = read(ROOT / 'release/qa-phrase-map.json')
     require(validate_map(items, plan) == 717, '问法审核记录数量变化')

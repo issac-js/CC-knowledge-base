@@ -1,6 +1,6 @@
 # E118 指挥中心业务知识库
 
-**v2.9.55 待发布**。使用本地已核准的 v2.9.53 配套文件直接构建，无需中间版本或下载发布附件。GitHub 只提供源码、映射和复验工具。[WorkBuddy 发布步骤](release/WORKBUDDY_PROMPT.md) · [维护交接](release/CURRENT_HANDOFF.md) · [部门访问边界](release/DEPARTMENT_ACCESS.md)
+**v2.9.56 待发布**。使用本地已核准的 v2.9.53 或 v2.9.55 配套文件直接构建，无需中间版本或下载发布附件。GitHub 只提供源码、映射和复验工具。[WorkBuddy 发布步骤](release/WORKBUDDY_PROMPT.md) · [维护交接](release/CURRENT_HANDOFF.md) · [部门访问边界](release/DEPARTMENT_ACCESS.md)
 
 更新检测读取同源版本文件并比较构建号。点击更新时先保存练习状态，并在标签页内保留可导出的练习、普通检索及 AI 问答草稿副本。保存失败会留在当前页面。
 

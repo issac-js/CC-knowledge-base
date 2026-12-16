@@ -1,4 +1,4 @@
-# WorkBuddy 交接 · v2.9.55
+# WorkBuddy 交接 · v2.9.56
 
 请按[当前交接](CURRENT_HANDOFF.md)和[发布流程](WORKBUDDY_PROMPT.md)执行。下文为历史记录，不用于当前发布。
 

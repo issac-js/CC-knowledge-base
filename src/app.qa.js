@@ -964,7 +964,7 @@ const QA_SCOPE_PROMPTS = {
 
 function qaPhraseKey(text) {
   return String(text).normalize('NFKC').toLowerCase().trim()
-    .replace(/^(?:你好[, ]*|请问[, ]*|麻烦问一下[, ]*)+/u, '')
+    .replace(/^(?:你好[, ]*|请问[, ]*|麻烦问一下[, ]*|(?:我)?想问(?:一下|下)?[, ]*|请帮我查(?:一下|下)[, ]*)+/u, '')
     .replace(/[?。!\s]*(?:谢谢您?)?[?。!\s]*$/u, '').replace(/\s+/gu, '');
 }
 let qaPhraseCache;
@@ -982,11 +982,13 @@ function qaMappedPhrase(question) {
     qaPhraseCache = {bank: BANK, entries};
   }
   const key = qaPhraseKey(question);
-  const row = qaPhraseCache.entries.get(key);
+  const alternate = value => value.replace(/寝室/gu,'宿舍');
+  const lookup = value => qaPhraseCache.entries.get(value) || qaPhraseCache.entries.get(alternate(value));
+  const row = lookup(key);
   if (!row) {
     // Extra qualifiers must not turn a fixed question into blanket approval.
     const part = key.split(/[,;。?!]|另外|顺便问|同时想问|以及/u, 1)[0];
-    if (part !== key && qaPhraseCache.entries.has(part)) {
+    if (part !== key && lookup(part)) {
       return {state:'need', localOnly:true, evidence:[], clarify:'资料只支持核对原问题。请把附加条件单独提问。'};
     }
     return null;
@@ -1017,6 +1019,54 @@ function qaRestrictedSection(sources) {
   return sources.some(p => /密码[：:]|用户名[：:]|授权码|\bPIN\s*\d|不对外|不可提供|(?:\d+\.){3}\d+|仅限DPS|工作人员[：:]/iu.test(p.text));
 }
 
+// Reuse only an unambiguous original title. Aliases are bound to an ID and
+// verified against the installed title, never matched as free substrings.
+const QA_TOPIC_ALIASES = new Map([
+  ['校友入校','FAQ-003'],['医疗转运','FAQ-005'],['校园卡失效排查','FAQ-006'],
+  ['校园班车','FAQ-012'],['物品出门单','FAQ-015'],['校园禁烟','FAQ-021'],
+  ['代刷门禁卡','FAQ-031'],['吊顶漏水','FAQ-036'],['兵役登记','FAQ-037'],
+  ['媒体采访预约','FAQ-043'],['大型活动专用日历','FAQ-046'],['实验室安全','FAQ-058'],
+  ['失物招领','OPS-08'],['宿舍监控调阅','OPS-20'],['户政支持','OPS-31'],
+  ['宿舍噪音','FAQ-079'],['校园小动物','FAQ-083'],['光污染投诉','FAQ-101'],
+  ['实验室危险废物','FAQ-102']
+]);
+function qaTopicRequest(question) {
+  if (!BANK?.items?.length) return null;
+  const key = searchPhraseKey(question);
+  const {titles,phraseOwners} = buildIndex();
+  if (titles.has(key) || phraseOwners.has(key)) return null;
+  const prefix = /^(?:麻烦介绍一下|我想了解一下|能不能讲讲|讲讲|说说|帮忙介绍一下|给我讲讲|想知道)/u;
+  const suffix = /(?:是怎么规定的|有哪些规定|具体规定|怎么规定的|是什么|是啥|的规定|的相关要求|有哪些要求|有哪些注意事项|呢)$/u;
+  const match = input => {
+    const plain = input.replace(prefix,'');
+    const stem = titles.has(plain) ? plain : plain.replace(suffix,'');
+    if (stem!==input && titles.has(stem)) return titles.get(stem);
+    if (phraseOwners.has(stem)) return null;
+    const id = QA_TOPIC_ALIASES.get(stem);
+    const found = id && itemById(id);
+    if (!found || !searchPhraseKey(found.title).startsWith(stem)) return null;
+    return titles.get(searchPhraseKey(found.title));
+  };
+  const extra = String(question).split(/另外|顺便问|同时想问|以及|能否免|可以免/u)[0];
+  const separated = searchPhraseKey(extra);
+  const owner = match(key);
+  const need = clarify=>({state:'need',localOnly:true,evidence:[],clarify});
+  if (!owner) {
+    if (separated !== key && (match(separated) || titles.get(separated))) {
+      return need('请把额外条件单独提问，条目概览不能确认例外情形。');
+    }
+    return null;
+  }
+  // A real title cannot re-enter this route. Retain the existing scoped
+  // title logic and block broad sensitive excerpts on new aliases.
+  const title = owner.item.title;
+  const answer = qaDecide(title,qaEvidence(title));
+  if (!answer.localOnly || !answer.answer || qaRestrictedSection(answer.evidence)
+      || !answer.citations?.[0]?.startsWith(owner.item.id+'/')) {
+    return need('请说明要查的具体事项。涉及内部资料时，请通过部门授权渠道核实。');
+  }
+  return answer;
+}
 function qaEvidence(question, rewrittenTerms = []) {
   const handbook = qaHandbookDecision(question);
   if (handbook) return handbook.evidence;
@@ -1024,6 +1074,8 @@ function qaEvidence(question, rewrittenTerms = []) {
   if (section) return qaRestrictedSection(section) ? [] : section;
   const mapped = qaMappedPhrase(question);
   if (mapped) return mapped.evidence;
+  const topic = qaTopicRequest(question);
+  if (topic) return topic.evidence;
   const original = searchSourceRequest(question);
   if (original) {
     const passage = original.doc && qaParagraphs().find(p => p.itemId === original.doc.item.id && p.pointId === 'answer:0');
@@ -1468,6 +1520,8 @@ function qaDecide(q, evidence) {
   }
   const mapped = qaMappedPhrase(q);
   if (mapped) return mapped;
+  const topic = qaTopicRequest(q);
+  if (topic) return topic;
   const original = searchSourceRequest(q);
   if (original) {
     if (original.extra) {
@@ -1914,10 +1968,11 @@ function qaVerifiedFollowups(question, candidates, cited) {
   const verified = [];
   for (const candidate of candidates) {
     const key = searchPhraseKey(candidate.question);
-    if (seen.has(key) || cited.has(candidate.ref)) continue;
+    if (seen.has(key) || (!candidate.power && cited.has(candidate.ref))) continue;
     seen.add(key);
     const decision = qaDecide(candidate.question, qaEvidence(candidate.question));
     if (decision.state !== 'grounded' || !decision.localOnly || !decision.answer || !decision.citations?.includes(candidate.ref)) continue;
+    if (candidate.power && decision.power !== candidate.power) continue;
     verified.push(candidate);
     if (verified.length === 2) break;
   }
@@ -1931,6 +1986,15 @@ function qaFollowupHTML(question, result) {
   const source = result.state === 'grounded' && result.answer
     ? evidence.find(entry => cited.has(qaEvidenceKey(entry))) : null;
   let candidates = source ? qaRelatedQuestions(source) : [];
+  if (source && result.power) {
+    // A boundary check can cite the same clause as a summary but is a separate intent.
+    candidates = [
+      {question:'宿舍公共空间800瓦能用吗？',power:'rating',ref:QA_FIRE_REF+'common'},
+      {question:'宿舍套间合计2000瓦合规吗？',power:'total',ref:QA_FIRE_REF+'apartment'},
+      {question:'宿舍能用电热毯吗？',power:'device',ref:QA_FIRE_REF+'apartment'},
+      {question:'宿舍插线板能串联吗？',power:'strips',ref:QA_FIRE_REF+'strips'}
+    ].filter(c=>c.power !== result.power);
+  }
   if (result.state === 'need' && result.clarify) {
     const rule = searchFocusedRule(question);
     if (rule?.followup && [rule.missing, rule.clarify].includes(result.clarify)) candidates = [rule.followup];
@@ -1939,7 +2003,7 @@ function qaFollowupHTML(question, result) {
   const pendingStep = !result.answer && !result.clarify && evidence.find(entry => entry.sec === 'steps');
   const procedureSource = source || (pendingStep && evidence.every(entry => entry.itemId === pendingStep.itemId) && pendingStep);
   const item = procedureSource && itemById(procedureSource.itemId);
-  if (item && item.id !== 'FAQ-002' && !QA_FOLLOWUP_SOURCE_ONLY.has(item.id)
+  if (item && !result.power && item.id !== 'FAQ-002' && !QA_FOLLOWUP_SOURCE_ONLY.has(item.id)
       && suggestions.length < 2 && !searchProcedureRequest(question)) {
     const request = item.title + '的完整操作步骤是什么？';
     const procedure = searchProcedureRequest(request);

@@ -1178,3 +1178,30 @@ test('excerpt offsets are code points and private section previews are withheld'
   assert.equal(c.run("qaEvidence('业务示例的管理').length"),0);
   assert.equal(c.run("qaDecide('业务示例的管理',[]).state"),'need');
 });
+
+test('residence power separates apartment totals, individual devices, exclusions and emergencies', () => {
+  const c=searchApp();
+  c.run("QA_HANDBOOK.fireLocal=[{text:'local A'},{text:'local B'}]");
+  const lookup=q=>c.run('qaPowerLookup('+JSON.stringify(q)+',searchPhraseKey('+JSON.stringify(q)+'),false)');
+  assert.equal(lookup('请问，宿舍用电，谢谢！').power,'overview');
+  assert.equal(lookup('学生公寓用电有什么要求').power,'overview');
+  assert.match(lookup('寝室套间合计2000瓦合规吗').answer,/不符合/);
+  assert.match(lookup('宿舍公区800瓦能用吗').answer,/未超过/);
+  assert.match(lookup('宿舍公区800.01瓦能用吗').answer,/超过限值，禁止/);
+  assert.match(lookup('宿舍能用700瓦的电热毯吗').answer,/禁止使用电热毯/);
+  assert.ok(lookup('校外宿舍用电').clarify);
+  assert.ok(lookup('宿舍公区用电可以免审批吗').clarify);
+  assert.equal(lookup('宿舍拖线板起火怎么办'),null);
+  assert.equal(lookup('宿舍访客是校外人员'),null);
+});
+
+test('new topic wrappers reuse only a unique title and keep extra conditions', () => {
+  const c=searchApp();
+
+  const lookup=q=>c.run('qaTopicRequest('+JSON.stringify(q)+')');
+  assert.ok(lookup('麻烦介绍一下校园卡补办指南').citations[0].startsWith('SYN-001/'));
+  assert.equal(lookup('麻烦介绍一下校园卡补办指南，另外可以免审批吗').state,'need');
+  assert.equal(lookup('校外校园卡补办指南'),null);
+  c.run("BANK = makeBank(...BANK.items, makeItem('SYN-006','校园卡补办指南','冲突来源'))");
+  assert.equal(lookup('麻烦介绍一下校园卡补办指南'),null);
+});

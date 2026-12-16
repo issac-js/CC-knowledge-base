@@ -1,4 +1,4 @@
-"""Build and verify v2.9.55 locally. Never publishes or writes to the live dist."""
+"""Build and verify v2.9.56 locally. Never publishes or writes to the live dist."""
 import argparse
 import hashlib
 import json
@@ -11,8 +11,8 @@ from tempfile import TemporaryDirectory
 
 from qa_upgrade import ROOT, load_pair, read, require
 
-TARGET = ('2.9.55', 'a36b92531ac8f8a6', 1848979,
-          'ece69ef4ea8b5fbc2c7954d9394d79b6305215e4eb0acad66143adfbf594d159')
+TARGET = ('2.9.56', 'f6f5bffa41330840', 1865686,
+          '293c34a394df173874f76686b38e0e2ed781fa44ec4de97a9c3be034fb807f31')
 HISTORY = 'c169c8011745ec3a274616657102707128c1db13381d48f2e9ae4821aa656fce'
 
 
@@ -53,7 +53,7 @@ def check_gates(stage, base, candidate):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--baseline', type=Path, required=True, help='v2.9.53 原始配套目录')
+    parser.add_argument('--baseline', type=Path, required=True, help='v2.9.53 或 v2.9.55 原始配套目录')
     parser.add_argument('--output', type=Path, required=True, help='新的本地隔离目录')
     parser.add_argument('--offline', action='store_true', help='同时验收 file://，正式发布前必选')
     opts = parser.parse_args()
@@ -69,17 +69,18 @@ def main():
         (stage / 'build').mkdir()
         dist = stage / 'dist'
         for _ in range(2):
-            run(sys.executable, 'build.py', '--from-v2953', base, cwd=stage)
+            run(sys.executable, 'build.py', '--from-release', base, cwd=stage)
             check_pair(dist)
         candidate = dist / 'index.html'
         check_gates(stage, base / 'index.html', candidate)
+        run('node', 'tools/check_qa_topics.cjs', candidate)
         run('node', 'tools/check_qa_coverage.cjs', candidate, *(['--offline'] if opts.offline else []))
         check_pair(dist)
         output.mkdir(parents=True)
         for name in ('index.html', 'version.json'):
             shutil.copyfile(dist / name, output / name)
         check_pair(output)
-    print('PASS v2.9.55', '含离线验收' if opts.offline else '未执行 file:// 验收', output)
+    print('PASS v2.9.56', '含离线验收' if opts.offline else '未执行 file:// 验收', output)
 
 
 if __name__ == '__main__':

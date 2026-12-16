@@ -129,7 +129,7 @@ function buildIndex(force) {
 }
 
 function searchPhraseKey(text) {
-  return norm(String(text).normalize('NFKC').replace(/^(?:你好[，, ]*|请问[，, ]*)+/u, '').replace(/[。？！?！\s]*谢谢[。？！?！\s]*$/u, ''));
+  return norm(String(text).normalize('NFKC').replace(/^(?:你好[，, ]*|请问[，, ]*)+/u, '').replace(/[。？！?!\s]*谢谢[。？！?!\s]*$/u, ''));
 }
 
 // Prefer the detailed procedure over a summary for aliases that name the same
