@@ -82,6 +82,43 @@ async function check(file, baseline) {
     assert.equal(stats.intro.count,168);
     assert.equal(stats.book.count,14);
     assert.equal(stats.phrasing.count,717);
+    const variants=[
+      ['宿舍用电有什么限制','overview'],
+      ['宿舍用电有啥要求','overview'],
+      ['寝室用电注意事项','overview'],
+      ['宿舍的用电安全要求','overview'],
+      ['寝室里能不能用电饭煲','device'],
+      ['电热毯能带进寝室吗','device'],
+      ['学生宿舍用电规定有哪些','overview'],
+      ['宿舍功率上限是多少','limits'],
+      ['宿舍用电上限','limits'],
+      ['宿舍电器功率不能超过多少瓦','limits'],
+      ['学生公寓公共区域可以用900瓦的吹风机吗','rating'],
+      ['套间总功率上限','apartment'],
+      ['宿舍公共空间电器最多可以多少瓦','common'],
+      ['宿舍套间电器总功率不得超过多少','apartment'],
+      ['宿舍公共区域超过800W允许吗','common'],
+      ['宿舍套间总功率正好2000W可以吗','total'],
+      ['寝室能用多大功率的电器','limits'],
+      ['宿舍禁用电器清单','types'],
+      ['宿舍公共空间800W的吹风机能不能用','rating'],
+      ['电饭煲在宿舍能用吗','device'],
+      ['宿舍可以用吹风机吗','need'],
+      ['宿舍禁止使用的电器有哪些','types'],
+      ['寝室电器要求','overview'],
+      ['公寓用电','need'],
+      ['宿舍用电安全注意事项','overview'],
+    ];
+    const variantsOK=await page.evaluate(cases=>cases.map(([q,type])=>{
+      const r=qaLocalResult(qaDecide(q,qaEvidence(q)));
+      if(type==='need')return r.state==='need' && !!r.clarify && !r.answer && !r.citations.length;
+      if(!r.localOnly || !r.answer || !r.citations.length || r.power!==type)return false;
+      const words={overview:['2,000 W','800 W','卤素','串联'],limits:['2,000 W','800 W'],
+        device:['禁用','禁止'],common:['800 W'],apartment:['2,000 W'],types:['卤素','电热毯'],
+        total:['2000 W','不符合'],rating:[q.includes('900')?'超过限值，禁止':'未超过']};
+      return type==='device'?words.device.some(w=>r.answer.includes(w)):words[type].every(w=>r.answer.includes(w));
+    }),variants);
+    assert.equal(variantsOK.filter(Boolean).length,25,'power variants '+variantsOK.indexOf(false));
     let clicks=0,filled=0;
     const ask=async q=>{
       await page.evaluate(()=>{QA.lastAt=0;QA.result=null;});
@@ -171,7 +208,7 @@ async function check(file, baseline) {
         if(r.state!=='need'||r.answer||r.evidence.length) throw Error('missing source');
       } finally {QA_HANDBOOK_PASSAGES.set(key,p);}
     });
-    console.log(JSON.stringify({positive:items.length,negative:negatives.length,clicks,filled,requests}));
+    console.log(JSON.stringify({variants:variantsOK.length,positive:items.length,negative:negatives.length,clicks,filled,requests}));
     assert.equal(requests,0);
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}

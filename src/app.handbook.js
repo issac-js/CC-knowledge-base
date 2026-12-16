@@ -145,7 +145,11 @@ const QA_FIRE_PRODUCT = new RegExp('^(?:可以|允许|能不能|能|可不可以
   + QA_FIRE_PRODUCTS.map(([,names]) => names).join('|') + ')(?:可以|允许|能不能|能|可不可以|可否)?(?:带入|使用|带|用|放|装)?(?:吗|么|行不行)?$', 'u');
 
 function qaPowerLookup(raw, plain, scoped) {
-  if (!QA_HANDBOOK.fireLocal || !/宿舍|寝室|公寓/u.test(plain)) return null;
+  if (!QA_HANDBOOK.fireLocal) return null;
+  // An omitted residence is only inferred for a general suite limit,
+  // never when deciding whether a named appliance or site is permitted.
+  if (/^套间(?:内)?(?:电器)?总功率(?:限制|上限|要求|是多少)?$/u.test(plain)) plain='学生宿舍'+plain;
+  if (!/宿舍|寝室|公寓/u.test(plain)) return null;
   const intro = '按 2026 秋季手册，校内学生宿舍适用以下规定。\n';
   const apt = '套间内所有房间的电器功率**合计须低于 2,000 W**，不能按每间房分别计算。';
   const common = '宿舍公共空间禁止使用**超过 800 W** 的高功率电器。';
@@ -158,7 +162,12 @@ function qaPowerLookup(raw, plain, scoped) {
     entry:QA_FIRE_ID, power:intent, refs:refs.map(r => typeof r === 'string' ? QA_FIRE_REF + r : r), answer
   });
   if (/起火|着火|失火|火灾|冒烟|烧焦|触电|漏电|爆炸|救援|报警|紧急|充电器|充电宝|电动自行车|电瓶车|报修|维修|失物|捡到|拾获|非国标|交给谁/u.test(plain)) return null;
-  const key = qaTopicWords(plain);
+  const key = qaTopicWords(plain)
+    .replace(/有(?:啥|什么|哪些)(?:限制|要求|规定)$/u, '规定')
+    .replace(/(?:上限|限制)是多少(?:瓦)?$/u, '上限')
+    .replace(/(?:不能|不得|不应)超过多少(?:瓦)?$/u,'上限')
+    .replace(/禁用电器清单$/u,'禁用电器')
+    .replace(/(?:能用|允许使用|可以使用)多大功率的电器$/u,'电器功率上限');
   const subject = /^(?:本校|校内|学校|学生|璟耀)?(?:宿舍楼?|寝室|学生公寓|校内公寓|公寓)(?:里|内)?(?:的)?/u;
   const location = key.replace(/^(?:在|能否在|能在|可以在|允许在)/u,'');
   const text = location.replace(subject,'')
@@ -170,7 +179,7 @@ function qaPowerLookup(raw, plain, scoped) {
     return need('这些用电条款适用于校内学生宿舍。所问地点请向当地管理方核实。');
   }
   if (!school) {
-    const reversed = /^(.+?)(?:能不能|允许|能|可以)?(?:带到|带进|在)(学生公寓|公寓|寝室|宿舍)(?:使用|用)?(?:吗)?$/u.exec(key);
+    const reversed = /^(.+?)(?:能不能|允许|能|可以)?(?:带到|带进|在)(学生公寓|公寓|寝室|宿舍)(?:可以|能不能|能|允许)?(?:使用|用)?(?:吗)?$/u.exec(key);
     if (reversed && QA_FIRE_PRODUCT.test(reversed[1])) {
       return qaPowerLookup(raw, reversed[2]+reversed[1], scoped);
     }
@@ -194,7 +203,7 @@ function qaPowerLookup(raw, plain, scoped) {
     }
     return reply('overview',refs,lines.join('\n'));
   }
-  if (/^(?:用电限制|(?:电器|用电)?(?:的)?(?:功率|瓦数)(?:限制|上限|规定|要求|是多少|多少|限制是多少)?|(?:用电)?(?:最大|最多)?(?:能用|允许)?多少瓦)$/u.test(text)) {
+  if (/^(?:用电(?:限制|上限)|(?:电器|用电)?(?:的)?(?:功率|瓦数)(?:限制|上限|规定|要求|是多少|多少|限制是多少)?|(?:用电)?(?:最大|最多)?(?:能用|允许)?多少瓦)$/u.test(text)) {
     return reply('limits',['apartment','common'],intro+apt+'\n'+common+'\n'+caution+
       '手册还禁止电暖器、电热毯、电热垫、空调、冰箱及明火或电热丝设备等。');
   }
@@ -217,6 +226,10 @@ function qaPowerLookup(raw, plain, scoped) {
   const rest = text.slice(zone?.[0].length || 0);
   const isTotal = /总(?:功率|共)|合计|加起来|一共/u.test(rest);
   if (area === 'common' && isTotal) return need('公共空间条款针对单台电器，未给出公共空间的合计限值。');
+  if (area==='common' && /^(?:电器|设备)?(?:功率)?(?:超过|大于)(?:800|八百)(?:w|瓦)(?:允许|可以|能用|允许使用|可以用|可以使用|行)(?:吗|么)?$/u.test(rest)
+      && !/[.。+<>-]/u.test(raw.normalize('NFKC').replace(/[。]$/u,''))) {
+    return reply('common',['common'],intro+common);
+  }
   const unit = /(\d+)(?:w|瓦)/u;
   const numbers = [...raw.normalize('NFKC').toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/gu,'$1')
     .matchAll(/(\d+(?:\.\d+)?)\s*(?:w|瓦)/gu)];
@@ -228,7 +241,7 @@ function qaPowerLookup(raw, plain, scoped) {
         numbers[0][1].replace('.','') !== unit.exec(rest)[1] ||
         !/^\d{1,5}(?:\.\d{1,3})?$/u.test(numbers[0][1])) return need('请给出一个明确的功率数值和使用位置。');
     watts = Number(numbers[0][1]);
-    device = rest.replace(unit,'').replace(/的(?=电器|设备|电饭|吹风)/u,'');
+    device = rest.replace(/(?:正好|刚好|恰好|正好是|恰好是|刚好是)(?=[0-9])/u,'').replace(unit,'').replace(/的(?=电器|设备|电饭|吹风)/u,'');
   }
   const product = QA_FIRE_PRODUCT.exec(device)?.[1];
   if (product && !['电器','设备'].includes(product)) {
@@ -252,7 +265,7 @@ function qaPowerLookup(raw, plain, scoped) {
     }
     return reply('rating',['common'],intro+common+'\n'+watts+' W '+(watts>800?'**超过限值，禁止使用**。':'未超过这一限值。'+caution));
   }
-  if (area && /^(?:电器|用电|设备)?(?:的)?(?:总)?(?:功率|瓦数|用电)(?:限制|上限|规定|要求|是多少|多少|限制是多少|怎么算|是多少瓦)?$|^(?:最多|最大)?(?:能用|允许|可以用)?多少瓦$/u.test(rest)) {
+  if (area && /^(?:电器|用电|设备)?(?:的)?(?:总)?(?:功率|瓦数|用电)(?:限制|上限|规定|要求|是多少|多少|限制是多少|怎么算|是多少瓦)?$|^(?:电器|设备)?(?:最多|最大)?(?:能用|允许|可以用|可以|能)?多少瓦$/u.test(rest)) {
     return reply(area,[area],intro+(area==='common'?common:apt)+caution);
   }
   return need('请说明使用地点、具体电器及功率。现有规定无法确认附加条件或例外。');

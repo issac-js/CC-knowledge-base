@@ -11,8 +11,8 @@ from tempfile import TemporaryDirectory
 
 from qa_upgrade import ROOT, load_pair, read, require
 
-TARGET = ('2.9.56', 'f6f5bffa41330840', 1865686,
-          '293c34a394df173874f76686b38e0e2ed781fa44ec4de97a9c3be034fb807f31')
+TARGET = ('2.9.56', 'ea41d8d927e3b546', 1866800,
+          'df260de34430aa2dcdd98d0974b1055c3f45801e583648ceaabd166fc8e1ccba')
 HISTORY = 'c169c8011745ec3a274616657102707128c1db13381d48f2e9ae4821aa656fce'
 
 
